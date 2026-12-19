@@ -21,5 +21,5 @@ One independent sound on the Device, with its own Engine. Never a Strudel patter
 _Avoid_: Track, channel, voice
 
 **Binding**:
-The link between a knob on the Device and a slider in the Strudel code.
+The link between a knob on the Device and a slider in the Strudel code. It follows the slider when the code changes.
 _Avoid_: Mapping, assignment

@@ -13,6 +13,7 @@ typedef enum { NEUTRAL, LADDER, SCREAM, ACID } Filt;
 typedef enum { SAW, SUPERSAW, REESE, PULSE, LEAD, FM, SINE, SAWS, HOLLOW, METAL, SOFTFM, SYNC, PWM, GROWL, RAW } Osc;
 
 static int OS = 2;
+static int SNAP = 0, BRIGHT = 0, FAT = 0, BUS = 0; // third round: four ways to hit harder
 static float DIST = 0; // Strudel's distort amount, after filter and envelope
 static float SR;
 static unsigned seed = 1;
@@ -41,7 +42,7 @@ static float lp1(float *z, float x, float G) { float v = (x - *z) * G, y = v + *
 static float filt(FS_ *s, Filt type, float x, float g, float r, float drv) {
   float *z = s->z, G = g / (1.f + g), H = 1.f / (1.f + g);
   if (PRE && type != NEUTRAL) {
-    float a = 1.f - expf(-2.f * PI * 9000.f / SR); // constant per rate; precompute on the Device
+    float a = 1.f - expf(-2.f * PI * (BRIGHT ? 18000.f : 9000.f) / SR); // constant per rate; precompute on the Device
     z[5] += (x - z[5]) * a; z[6] += (z[5] - z[6]) * a; x = z[6];
   }
   switch (type) {
@@ -103,6 +104,8 @@ static void voice(float *L, float *R, int n, const Patch *p, Ev e, Filt f, float
   float ph[7], sp = 0, pm = 0, tune = loose ? rnd() * 5.f : 0.f, cutv = loose ? 1.f + .05f * rnd() : 1.f;
   for (int i = 0; i < 7; i++) ph[i] = (loose || p->osc == SUPERSAW) ? .5f + .5f * rnd() : .13f * i;
   for (int i = 0; i < 7; i++) ph[i] = clampf(ph[i], 0.f, .9999f);
+  if (SNAP) for (int i = 0; i < 7; i++) ph[i] = .5f + .07f * i * (p->osc == SUPERSAW); // same strong start every note
+  float fp[3] = {.5f, .5f, .5f};
   float f0 = mtof(e.note), amp = 0, fe = 1.f, drift = 0, dt_ = 0, dr1 = 0, dr2 = 0;
   float fk = expf(-1.f / (p->fdec * SR)), dk = expf(-1.f / (p->d * .35f * SR)), rk = expf(-1.f / (p->r * .3f * SR));
   float ds = 1.f, stereo = p->spread > 0;
@@ -112,7 +115,9 @@ static void voice(float *L, float *R, int n, const Patch *p, Ev e, Filt f, float
     float t = i / SR;
     if (loose && i % 64 == 0) dt_ = rnd() * 14.f;
     drift += (dt_ - drift) * (12.f / SR);
-    float hz = f0 * (1.f + (tune + (loose ? drift * 8.f : 0.f)) * 5.78e-4f), dt = hz / SR, l = 0, r = 0;
+    float hz = f0 * (1.f + (tune + (loose ? drift * 8.f : 0.f)) * 5.78e-4f), dt, l = 0, r = 0;
+    if (SNAP) hz *= 1.f + 1.2f * expf(-t / .006f);
+    dt = hz / SR;
     switch (p->osc) {
     case SAW: l = saw(adv(&ph[0], dt), dt); break;
     case SINE: l = sinf(2 * PI * adv(&ph[0], dt)); break;
@@ -149,9 +154,11 @@ static void voice(float *L, float *R, int n, const Patch *p, Ev e, Filt f, float
       dr1 += (l - dr1) * (2 * PI * 18.f / SR); l -= dr1;
       dr2 += (r - dr2) * (2 * PI * 18.f / SR); r -= dr2;
     }
+    if (FAT) { float a = .5f * dt, b = dt * 1.008f, d = dt * .9925f;
+      float m = .55f * saw(adv(&fp[0], a), a) + .4f * saw(adv(&fp[1], b), b) + .4f * saw(adv(&fp[2], d), d); l = .8f * l + m; r = .8f * r + m; }
     if (p->sub > 0) l += p->sub * sinf(2 * PI * adv(&sp, dt * .5f));
     if (i % 16 == 0) {
-      float c = p->cut * (cutmod ? cutmod(e.t + t) : 1.f) * exp2f(p->env * fe * e.vel) * cutv;
+      float c = p->cut * (cutmod ? cutmod(e.t + t) : 1.f) * exp2f(p->env * fe * e.vel + (SNAP ? 1.5f * expf(-t / .012f) : 0.f)) * cutv * (BRIGHT ? 2.2f : 1.f);
       g = tanf(PI * clampf(c, 20.f, 17000.f) / SR);
     }
     fe *= fk;
@@ -161,6 +168,7 @@ static void voice(float *L, float *R, int n, const Patch *p, Ev e, Filt f, float
       if (t < p->a) amp += 1.f / (p->a * SR); else { ds *= dk; amp = p->s + (1.f - p->s) * ds; }
     } else amp *= rk;
     amp = clampf(amp, 0, 1);
+    if (SNAP) { float b = 1.f + 1.3f * expf(-t / .014f); l *= b; r *= b; }
     float v = amp * (.45f + .55f * e.vel) * .4f;
     if (DIST > 0) { float k = expf(DIST) - 1.f, q = l * amp, w = r * amp; v /= amp > 1e-9f ? amp : 1.f;
       l = (1.f + k) * q / (1.f + k * fabsf(q)); r = (1.f + k) * w / (1.f + k * fabsf(w)); }
@@ -269,10 +277,18 @@ int main(int c, char **v) {
     if (p == 5) { static const Osc o[] = {SYNC, PWM, RAW, GROWL, SAWS}; P.osc = o[q]; P.cut = 1600; P.res = .5f; P.env = 1.3f; P.fdec = .15f; P.d = .5f; P.s = .75f;
       static const int m[32] = {64,0,64,67,0,64,62,0, 64,0,64,70,0,69,67,0, 64,0,64,67,0,64,62,0, 59,0,62,64,0,76,74,71}; nev = 0;
       for (int i = 0; i < 32; i++) if (m[i]) on(i * 2, i % 8 == 6 ? 3.6f : 1.7f, m[i], i % 4 ? .8f : 1.f); }
+    int ver = c > 9 ? atoi(v[8]) : 0; // 0 as before, 1 snap, 2 bright, 3 fat, 4 shared saturation, 5 all
+    SNAP = ver == 1 || ver == 5; BRIGHT = ver == 2 || ver == 5; FAT = ver == 3 || ver == 5; BUS = ver >= 4;
+    if (SNAP) P.a = .0004f;
+    if (BRIGHT) { P.fdec *= 1.8f; P.res += .12f; }
     int n = (int)(LOOP * FS), N = 2 * n; float *L = calloc(N * OS, 4), *R = calloc(N * OS, 4), *l = calloc(N, 4), *r = calloc(N, 4);
     for (int pass = 0; pass < 2; pass++) for (int i = 0; i < nev; i++) {
       Ev e = ev[i]; e.t += pass * LOOP; seed = 77 + i; voice(L, R, N * OS, &P, e, f, DRV[d], 1, 0); }
-    decimate(L, l, N); decimate(R, r, N); put(v[8], l + n, r + n, n);
+    if (BUS) { // the whole Part through one saturation, so notes of a chord grind together
+      double q = 0; for (int i = 0; i < N * OS; i++) q += L[i] * L[i] + R[i] * R[i];
+      float gn = 1.1f / sqrtf(q / (2 * N * OS));
+      for (int i = 0; i < N * OS; i++) { L[i] = .4f * (sat(gn * L[i] + .25f) - .2449f); R[i] = .4f * (sat(gn * R[i] + .25f) - .2449f); } }
+    decimate(L, l, N); decimate(R, r, N); put(v[c - 1], l + n, r + n, n);
   } else if (!strcmp(v[1], "drums")) {
     int p = atoi(v[2]); sequence(p); int n = (int)(LOOP * FS); float *o = calloc(2 * n, 4);
     drums(p, o, 2 * n); put(v[3], o + n, o + n, n);

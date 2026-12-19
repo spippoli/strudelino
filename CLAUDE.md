@@ -35,7 +35,6 @@ Settle these with the user and record each as an ADR in `docs/adr/`. Do not pick
 
 - Engines, polyphony and number of parts
 - USB protocol: MIDI CC/NRPN, SysEx or a mix
-- How knobs bind to sliders, and what happens when the code changes
 - Library name, API and hosting
 
 ## Facts to design around
@@ -51,7 +50,7 @@ Settle these with the user and record each as an ADR in `docs/adr/`. Do not pick
 
 - External code loads with `await import('https://…')`. Single quotes are required: double quotes and backticks become mini-notation.
 - Use the page's globals (`Pattern`, `register`, `registerControl`, `WebMidi`…) and never bundle Strudel packages: a second copy does not share patterns with the page. These globals are not a versioned API, so check for them at load and fail with a clear message.
-- `slider()` has no MIDI input. Its value changes through a `cm-slider` window message, which does not move the on-screen slider or update the number in the code. Slider ids appear to derive from the position in the code, so they can change on edit. **Knob-to-slider is the riskiest integration: prototype it first.**
+- `slider()` has no MIDI input. Its value changes through a `cm-slider` window message, which does not move the on-screen slider or update the number in the code. Slider ids appear to derive from the position in the code, so they can change on edit. A library can move all three together through the page's editor: see `docs/adr/0001-knobs-drive-strudel-sliders.md`.
 - Stock `.midi()` sends MIDI Start for events at cycle 0. Stock `midin()` sends saved CC values back to the device on connect. Stock `midikeys()` ignores note-off.
 - There is no teardown hook on stop or re-evaluation.
 - Chrome and Edge are the targets. Firefox is best effort.

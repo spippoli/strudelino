@@ -7,7 +7,7 @@
     number: 'live', // live | settle | never : when the number in the code follows the knob
     bind: 'sticky', // sticky | order : what a knob holds on to when the code changes
     undo: 'gesture', // gesture | none : does Ctrl+Z take back a knob turn
-    sweep: 64, // detents for the full range, turned slowly
+    sweep: 256, // detents for the full range, turned slowly
     accel: 'mild', // off | mild | strong
     curve: 'auto', // auto (log for wide positive ranges) | linear
   };

@@ -34,12 +34,12 @@ def emit(key, y):
 PAT = {1: (0, 2, 4), 5: (0, 2, 3), 4: (0,)}
 jobs = [(p, s, v) for p in PAT for s in PAT[p] for v in range(6)]
 def job(j):
-    p, s, v = j; y = finish(run('play2', p, s, 2, 1, 0, 2, v), -17); emit(f'{p}{s}{v}', y)
+    p, s, v = j; y = finish(run('play2', p, s, 2, 1, 0, 2, v), -19); emit(f'{p}{s}{v}', y)
     m = y.mean(1); f = np.fft.rfftfreq(len(m), 1 / FS); P = abs(np.fft.rfft(m)) ** 2
     e = np.sqrt(np.convolve(m ** 2, np.ones(220) / 220, 'same'))
     return abs(y).max(), (f * P).sum() / P.sum(), 10 * np.log10(P[f > 2000].sum() / P.sum()), 20 * np.log10(e.max() / np.sqrt((m ** 2).mean()))
 with ThreadPoolExecutor() as ex: r = list(ex.map(job, jobs))
 print('pattern source version | peak, centroid Hz, energy over 2 kHz dB, loudest 5 ms over average dB')
 for j, x in zip(jobs, r): print(*j, '| %.2f %5.0f %6.1f %5.1f' % x)
-for p in PAT: emit(f'd{p}', finish(run('drums', p), -17))
+for p in PAT: emit(f'd{p}', finish(run("drums", p), -19))
 open('out3/index.html', 'w').write(open('page3.html').read())

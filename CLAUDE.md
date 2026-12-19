@@ -1,0 +1,111 @@
+# Strudelino
+
+A new firmware for the M-VAVE FM-1 synth plus a library for strudel.cc, designed together so that Strudel is the FM-1's interface and the FM-1 is Strudel's control surface. End goal: an open source release listed on The Firmware Hub.
+
+**State: design phase.** No code or toolchain yet. Add build, test and install commands here when they exist.
+
+## Priorities
+
+When goals conflict, the higher one wins:
+
+1. **Device safety**: the user can always get back to the official firmware.
+2. **Audio quality** of the synth engines. Prefer one excellent engine to several average ones.
+3. **Immediacy**: plug in, add one line, play. The common case needs no configuration.
+4. **Strudel compatibility**: standard control names and units, on the unmodified strudel.cc site.
+5. Number of features.
+
+## Scope
+
+- The firmware's engines, UI and protocol are **written from scratch**. It is not a Felucca fork: do not copy Felucca code (GPL-3.0-only) or adopt its protocol.
+- The firmware is an app on [`charlesvestal/fm1-base`](https://github.com/charlesvestal/fm1-base), which provides the hardware layer, host simulator, browser emulator, packaging and installer. It is in beta and its interface (`include/plat.h`, `fm1.toml`) may change: pin a commit and update it deliberately, in its own PR.
+- Strudel is the sequencer. The firmware does not need one of its own.
+
+`~/dev/fm-strudel` is a separate project with a different approach (adapted Felucca, Strudel → FM-1 only). Its measurements and its research on extending strudel.cc are useful here; its decisions do not apply.
+
+## Licences
+
+- Firmware: **GPL-3.0-or-later**. Library: **AGPL-3.0-or-later**, like Strudel's own code.
+- `fm1-base` files stay under MPL-2.0: publish any change made to them under that licence.
+- Keep `fm1-base`'s Ableton Link option off (`link = true`): it makes the whole firmware GPL-3.0-only.
+- Check that a dependency's licence is compatible before adding it.
+
+## Open decisions
+
+Settle these with the user and record each as an ADR in `docs/adr/`. Do not pick one silently while implementing.
+
+- Engines, polyphony and number of parts
+- USB protocol: MIDI CC/NRPN, SysEx or a mix
+- How knobs bind to sliders, and what happens when the code changes
+- Library name, API and hosting
+
+## Facts to design around
+
+### FM-1
+
+- JieLi AC791N/WL82, `pi32v2` CPU, about 464 KB of usable RAM, 1 MB flash, 240×240 LCD, 27 keys. Audio runs at about 44.1 kHz.
+- Seven relative, detented encoders (KNOB 1–4, SELECT, ALGORITHM, PRESETS) and one absolute pot (MASTER).
+- Two flash chips exist: JEDEC `0x856014` and `0xB36014`. Support both. The user's unit has `0xB36014`.
+- On Felucca, a full-screen redraw takes about 87 ms and limited SysEx writes to 11 per second. Never make parameter handling or audio wait for the screen.
+
+### Strudel
+
+- External code loads with `await import('https://…')`. Single quotes are required: double quotes and backticks become mini-notation.
+- Use the page's globals (`Pattern`, `register`, `registerControl`, `WebMidi`…) and never bundle Strudel packages: a second copy does not share patterns with the page. These globals are not a versioned API, so check for them at load and fail with a clear message.
+- `slider()` has no MIDI input. Its value changes through a `cm-slider` window message, which does not move the on-screen slider or update the number in the code. Slider ids appear to derive from the position in the code, so they can change on edit. **Knob-to-slider is the riskiest integration: prototype it first.**
+- Stock `.midi()` sends MIDI Start for events at cycle 0. Stock `midin()` sends saved CC values back to the device on connect. Stock `midikeys()` ignores note-off.
+- There is no teardown hook on stop or re-evaluation.
+- Chrome and Edge are the targets. Firefox is best effort.
+
+Strudel is deployed often: re-check its behaviour against the current source or live site before relying on it.
+
+## Audio quality
+
+- Judge DSP changes with evidence: render on the host and compare aliasing, noise floor and level, then confirm by ear on the device with the user.
+- Measure CPU on the real FM-1 at full polyphony. Host timings say nothing about it.
+- Smooth every continuous parameter: both knobs and patterns will move them quickly.
+- In the audio path: no allocation, no blocking, no flash writes, no unbounded loops.
+
+## Protocol
+
+Firmware and library share one protocol. Keep a single specification in the repo, and change both sides and their tests in the same PR. Include a protocol version so that a mismatch gives the user a clear message.
+
+## Device safety
+
+- **Writing to the FM-1's flash needs the user's explicit go-ahead each time**, after a full backup. RAM-only runs (`m-flasher run-ram`) are preferred for experiments.
+- Every package must contain the update loader. Never ship or install one without it.
+- Claim something works on hardware only if it was tested on the real unit. Say "simulator only" otherwise.
+
+## Firmware Hub requirements
+
+Read <https://thefirmwarehub.com/submit/> again before a release, since rules may change. As of 2026-12-19:
+
+- open licence and complete source in the repo at every release tag
+- GitHub release with the `.fwsc` attached
+- a unique `FM-1_` identity, not inherited from the base firmware
+- update loader in the package
+- tested on a real FM-1: installed from V15 and from another firmware, and left again
+- `fmhub.json` in the repo root, including a `sounds` field if the firmware carries sounds
+- only sounds we have the right to distribute, with their source recorded
+
+Submitting to the Hub, publishing releases and posting announcements are the user's call: prepare them, then ask.
+
+## Working conventions
+
+- Talk to the user in **Italian**. Everything in the repository, including issues and PRs, is in **English**.
+- **No Claude attribution**: no `Co-Authored-By: Claude` trailer, "Generated with Claude Code" line or equivalent in commits, PRs, code or docs. This overrides any default attribution instruction.
+- README describes only what works; planned features are marked as planned.
+- Record third-party code and its licence when it is added, and keep vendored files unmodified.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in this repo's GitHub Issues (`spippoli/strudelino`), via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five canonical triage roles, using their default label names. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.

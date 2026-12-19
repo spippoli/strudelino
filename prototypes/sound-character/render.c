@@ -14,6 +14,7 @@ typedef enum { SAW, SUPERSAW, REESE, PULSE, LEAD, FM, SINE, SAWS, HOLLOW, METAL,
 
 static int OS = 2;
 static int SNAP = 0, BRIGHT = 0, FAT = 0, BUS = 0; // third round: four ways to hit harder
+static float SCOOP = 0; // pitch slides up into the note
 static float DIST = 0; // Strudel's distort amount, after filter and envelope
 static float SR;
 static unsigned seed = 1;
@@ -117,6 +118,7 @@ static void voice(float *L, float *R, int n, const Patch *p, Ev e, Filt f, float
     drift += (dt_ - drift) * (12.f / SR);
     float hz = f0 * (1.f + (tune + (loose ? drift * 8.f : 0.f)) * 5.78e-4f), dt, l = 0, r = 0;
     if (SNAP) hz *= 1.f + 1.2f * expf(-t / .006f);
+    if (SCOOP > 0) hz *= 1.f - .3f * expf(-t / .035f);
     dt = hz / SR;
     switch (p->osc) {
     case SAW: l = saw(adv(&ph[0], dt), dt); break;
@@ -257,6 +259,41 @@ static void put(const char *path, float *L, float *R, int n) {
   for (int i = 0; i < n; i++) { fwrite(&L[i], 4, 1, f); fwrite(&R[i], 4, 1, f); } fclose(f);
 }
 
+// ---- fourth round: fuzz on the whole Part, then delay and reverb ----
+// kind: 1 light, 2 heavy, 3 octave, 4 torn. The lows go around the fuzz so basses keep their weight.
+static void fuzz(float *x, int n, int kind, float low, float tone) {
+  double q = 0; for (int i = 0; i < n; i++) q += x[i] * x[i];
+  float nrm = .25f / (sqrtf(q / n) + 1e-9f), g[5] = {0, 5, 30, 14, 12}, lo = 0, lo2 = 0, t1 = 0, t2 = 0, dc = 0, e = 0, p1 = 0;
+  float al = 1.f - expf(-2 * PI * 110.f / SR), at = 1.f - expf(-2 * PI * tone / SR), ad = 2 * PI * 20.f / SR, ap = 1.f - expf(-2 * PI * 7000.f / SR);
+  for (int i = 0; i < n; i++) {
+    float u = x[i] * nrm; lo += (u - lo) * al; lo2 += (lo - lo2) * al;
+    float h = u - lo * .8f; p1 += (h - p1) * ap; h = p1;
+    e += (fabsf(h) - e) * (fabsf(h) > e ? .01f : 12.f / SR);
+    if (kind == 3) h = .35f * h + 1.2f * (fabsf(h) - .6f * e);     // rectified: adds the octave above
+    float bias = kind == 4 ? .9f + 4.f * e : .35f;                    // torn: bias moves with the level
+    float y = sat(g[kind] * h + bias) - sat(bias);
+    if (kind == 2) y = sat(2.5f * y);
+    dc += (y - dc) * ad; y -= dc;
+    t1 += (y - t1) * at; t2 += (t1 - t2) * at;
+    x[i] = .35f * (.8f * t2 + low * lo2 * 2.2f);
+  }
+}
+static void space(float *l, float *r, int n, float dsec, float dl, float rv) { // base rate, ping-pong delay and 4-line reverb
+  int D = (int)(dsec * FS); float *a = calloc(n, 4), *b = calloc(n, 4), la = 0, lb = 0, ha = 0, hb = 0;
+  static const int T[4] = {1423, 1777, 2137, 2557}; float *z[4], c[4] = {0}, hp = 0; for (int k = 0; k < 4; k++) z[k] = calloc(T[k], 4);
+  static float pre[2][1024]; memset(pre, 0, sizeof pre);
+  for (int i = 0; i < n; i++) {
+    float da = i >= D ? a[i - D] : 0, db = i >= D ? b[i - D] : 0;
+    la += (da - la) * .38f; lb += (db - lb) * .38f; ha += (la - ha) * .03f; hb += (lb - hb) * .03f;
+    a[i] = .5f * (l[i] + r[i]) + .5f * (lb - hb); b[i] = .55f * (la - ha);
+    float L = l[i] + dl * da, R = r[i] + dl * db, in = .5f * (L + R); hp += (in - hp) * .03f; in -= hp;
+    for (int k = 0; k < 2; k++) { int m = k ? 223 : 431; float d = pre[k][(i + 1024 - m) & 1023], w = in + .6f * d; pre[k][i & 1023] = w; in = d - .6f * w; }
+    float o[4], sum = 0; for (int k = 0; k < 4; k++) { o[k] = z[k][i % T[k]]; c[k] += (o[k] - c[k]) * .45f; sum += c[k]; }
+    for (int k = 0; k < 4; k++) z[k][i % T[k]] = in * .5f + .86f * (c[k] - .5f * sum);
+    l[i] = L + rv * (o[0] + o[2]); r[i] = R + rv * (o[1] - o[3]);
+  }
+}
+
 int main(int c, char **v) {
   if (c < 2) return 1;
   if (getenv("NOPRE")) PRE = 0;
@@ -289,6 +326,37 @@ int main(int c, char **v) {
       float gn = 1.1f / sqrtf(q / (2 * N * OS));
       for (int i = 0; i < N * OS; i++) { L[i] = .4f * (sat(gn * L[i] + .25f) - .2449f); R[i] = .4f * (sat(gn * R[i] + .25f) - .2449f); } }
     decimate(L, l, N); decimate(R, r, N); put(v[c - 1], l + n, r + n, n);
+  } else if (!strcmp(v[1], "play4")) { // play4 pat recipe space out
+    int p = atoi(v[2]), q = atoi(v[3]), sp = atoi(v[4]), f = SCREAM, d = 1, fz = 0; float low = 0, tone = 5000, trn = 0; OS = 2; SR = FS * OS;
+    Patch P = PATS[p].p; sequence(p); float (*mod)(float) = PATS[p].mod;
+    if (p == 0) { d = 0; } if (p == 3) d = 2;
+    if (p != 1 && p != 5) { fz = q; low = .28f; tone = 6500; }
+    if (p == 1) { // stab
+      static const float t[3][8] = {{3,11,14,19,27,30,-1,-1},{0,3,6,10,16,19,22,27},{2,6,10,14,18,22,26,30}};
+      static const int ch[5][5] = {{57,64,67,71,72},{45,57,60,64,69},{45,57,64,0,0},{45,52,57,60,0},{57,60,64,69,72}};
+      static const int rh[5] = {0, 1, 1, 2, 2}; static const float ln[5] = {1.6f, 1.1f, 2.4f, 1.0f, .9f}; nev = 0;
+      for (int i = 0; i < 8; i++) if (t[rh[q]][i] >= 0) for (int k = 0; k < 5; k++) if (ch[q][k]) on(t[rh[q]][i], ln[q], ch[q][k] + (q == 1 && i >= 6 ? 3 : 0), i % 2 ? .75f : 1.f);
+      if (q == 0) { P = (Patch){SAWS, 520, .62f, 1.6f, .16f, .004f, .5f, 0, .25f, 0, 0}; }
+      if (q == 1) { P = (Patch){SUPERSAW, 2600, .35f, 1.5f, .10f, .0005f, .5f, .5f, .05f, .5f, .6f}; SNAP = BUS = 1; }
+      if (q == 2) { P = (Patch){SUPERSAW, 1900, .45f, 1.2f, .3f, .002f, .6f, .8f, .12f, .9f, .8f}; BUS = 1; trn = 1; }
+      if (q == 3) { P = (Patch){SAWS, 1500, .5f, 1.8f, .09f, .0005f, .4f, .2f, .05f, 0, 0}; SNAP = 1; fz = 2; low = .5f; tone = 4500; }
+      if (q == 4) { P = (Patch){SOFTFM, 3000, .2f, 1.5f, .08f, .0005f, .35f, 0, .08f, .6f, 0}; SNAP = BUS = 1; }
+    }
+    if (p == 5) { // lead: an octave lower than before, always one note at a time
+      static const int m[32] = {52,0,52,55,0,52,50,0, 52,0,52,58,0,57,55,0, 52,0,52,55,0,52,50,0, 47,0,50,52,0,64,62,59}; nev = 0;
+      static const Osc o[5] = {RAW, SYNC, PWM, HOLLOW, SUPERSAW}; static const int z[5] = {2, 1, 3, 4, 0};
+      for (int i = 0; i < 32; i++) if (m[i]) on(i * 2, i % 8 == 6 ? 3.8f : 1.9f, m[i] + (q == 4 ? 12 : 0), i % 4 ? .85f : 1.f);
+      P = (Patch){o[q], 3200, .45f, 1.f, .2f, .001f, .6f, .85f, .05f, q == 4 ? .5f : 0, q == 4 ? .7f : 0}; fz = z[q]; tone = 5500; low = .3f; if (q == 4) BUS = 1;
+    }
+    int n = (int)(LOOP * FS), N = 3 * n; float *L = calloc(N * OS, 4), *R = calloc(N * OS, 4), *l = calloc(N, 4), *r = calloc(N, 4);
+    SCOOP = trn;
+    for (int pass = 0; pass < 3; pass++) for (int i = 0; i < nev; i++) { Ev e = ev[i]; e.t += pass * LOOP; seed = 77 + i; voice(L, R, N * OS, &P, e, f, DRV[d], 1, mod); }
+    if (BUS) { double a = 0; for (int i = 0; i < N * OS; i++) a += L[i] * L[i] + R[i] * R[i]; float gn = .9f / sqrtf(a / (2 * N * OS));
+      for (int i = 0; i < N * OS; i++) { L[i] = .4f * (sat(gn * L[i] + .25f) - .2449f); R[i] = .4f * (sat(gn * R[i] + .25f) - .2449f); } }
+    if (fz) { fuzz(L, N * OS, fz, low, tone); fuzz(R, N * OS, fz, low, tone); }
+    decimate(L, l, N); decimate(R, r, N);
+    if (sp) { if (p == 1) space(l, r, N, 3 * S16, q == 0 ? .75f : .35f, q == 0 ? .35f : .22f); else space(l, r, N, q == 4 ? 3 * S16 : .115f, q == 4 ? .5f : .45f, .22f); }
+    put(v[5], l + 2 * n, r + 2 * n, n);
   } else if (!strcmp(v[1], "drums")) {
     int p = atoi(v[2]); sequence(p); int n = (int)(LOOP * FS); float *o = calloc(2 * n, 4);
     drums(p, o, 2 * n); put(v[3], o + n, o + n, n);

@@ -14,3 +14,5 @@ All code is written from scratch, GPL-3.0-or-later. The drums are placeholders.
 Second round, with new sources for the stab and the lead: `uv run --with numpy python build2.py`, then open `out2/index.html`.
 
 Third round, four ways to hit harder: `build3.py`, then `out3/index.html`.
+
+Fourth round, fuzz basses and rebuilt stabs and leads with delay and reverb: `build4.py`, then `out4/index.html`.

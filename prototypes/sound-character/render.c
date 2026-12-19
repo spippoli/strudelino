@@ -10,9 +10,10 @@
 #define PI 3.14159265f
 #define MAXOS 4
 typedef enum { NEUTRAL, LADDER, SCREAM, ACID } Filt;
-typedef enum { SAW, SUPERSAW, REESE, PULSE, LEAD, FM, SINE } Osc;
+typedef enum { SAW, SUPERSAW, REESE, PULSE, LEAD, FM, SINE, SAWS, HOLLOW, METAL, SOFTFM, SYNC, PWM, GROWL, RAW } Osc;
 
 static int OS = 2;
+static float DIST = 0; // Strudel's distort amount, after filter and envelope
 static float SR;
 static unsigned seed = 1;
 static float rnd(void) { seed = seed * 1664525u + 1013904223u; return (float)(seed >> 8) / 8388608.f - 1.f; }
@@ -39,7 +40,7 @@ static float lp1(float *z, float x, float G) { float v = (x - *z) * G, y = v + *
 
 static float filt(FS_ *s, Filt type, float x, float g, float r, float drv) {
   float *z = s->z, G = g / (1.f + g), H = 1.f / (1.f + g);
-  if (PRE && (type == LADDER || type == ACID)) {
+  if (PRE && type != NEUTRAL) {
     float a = 1.f - expf(-2.f * PI * 9000.f / SR); // constant per rate; precompute on the Device
     z[5] += (x - z[5]) * a; z[6] += (z[5] - z[6]) * a; x = z[6];
   }
@@ -122,6 +123,21 @@ static void voice(float *L, float *R, int n, const Patch *p, Ev e, Filt f, float
     case FM: {
       float m = sinf(2 * PI * adv(&pm, 2.f * dt)), idx = .5f + 2.6f * expf(-t / .09f);
       l = sinf(2 * PI * adv(&ph[0], dt) + idx * m) + .35f * sinf(2 * PI * adv(&ph[1], 3.003f * dt)); l *= .7f; break; }
+    case SAWS: for (int k = 0; k < 3; k++) { float d = dt * (1.f + .0055f * (k - 1)); l += .5f * saw(adv(&ph[k], d), d); } break;
+    case HOLLOW: { float a = dt, b = 2.f * dt * 1.002f; l = .6f * pulse(adv(&ph[0], a), a, .5f) + .35f * pulse(adv(&ph[1], b), b, .5f); break; }
+    case METAL: { float m = sinf(2 * PI * adv(&pm, 1.414f * dt)), idx = .4f + 3.5f * expf(-t / .06f);
+      l = .8f * sinf(2 * PI * adv(&ph[0], dt) + idx * m); break; }
+    case SOFTFM: { float m = sinf(2 * PI * adv(&pm, dt)), idx = .5f + 1.6f * expf(-t / .14f);
+      l = .8f * sinf(2 * PI * adv(&ph[0], dt) + idx * m); break; }
+    case SYNC: { // hard sync, with both kinds of jump rounded
+      float q = 1.3f + 2.2f * expf(-t / .16f), m = adv(&ph[0], dt), x = m * q, w = x - floorf(x), pr = q - floorf(q), ds = dt * q;
+      l = 2.f * w - 1.f - pr * blep(m, dt);
+      if (m >= dt && (w < .5f || x + 1.f - w < q)) l -= blep(w, ds);
+      l *= .8f; break; }
+    case PWM: l = .8f * pulse(adv(&ph[0], dt), dt, .5f + .36f * sinf(2 * PI * (3.1f * t + ph[1]))); break;
+    case GROWL: { float m = sinf(2 * PI * adv(&pm, .5f * dt)), idx = 2.4f + 1.8f * expf(-t / .2f);
+      l = .8f * sinf(2 * PI * adv(&ph[0], dt) + idx * m); break; }
+    case RAW: { float d = dt * (1.f + .009f * sinf(2 * PI * 5.8f * t) * clampf(t * 6.f, 0, 1)); l = .9f * saw(adv(&ph[0], d), d); break; }
     case SUPERSAW: {
       static const float det[7] = {-.0110f, -.0063f, -.0020f, 0, .0020f, .0062f, .0107f};
       for (int k = 0; k < 7; k++) {
@@ -146,6 +162,8 @@ static void voice(float *L, float *R, int n, const Patch *p, Ev e, Filt f, float
     } else amp *= rk;
     amp = clampf(amp, 0, 1);
     float v = amp * (.45f + .55f * e.vel) * .4f;
+    if (DIST > 0) { float k = expf(DIST) - 1.f, q = l * amp, w = r * amp; v /= amp > 1e-9f ? amp : 1.f;
+      l = (1.f + k) * q / (1.f + k * fabsf(q)); r = (1.f + k) * w / (1.f + k * fabsf(w)); }
     L[start + i] += l * v; R[start + i] += (stereo ? r : l) * v;
   }
 }
@@ -241,6 +259,20 @@ int main(int c, char **v) {
     for (int pass = 0; pass < 2; pass++) for (int i = 0; i < nev; i++) {
       Ev e = ev[i]; e.t += pass * LOOP; seed = 77 + i; voice(L, R, N * OS, &PATS[p].p, e, f, DRV[d], lo, PATS[p].mod); }
     decimate(L, l, N); decimate(R, r, N); put(v[7], l + n, r + n, n);
+  } else if (!strcmp(v[1], "play2")) { // play2 pat src filt drive dist os out : second round
+    int p = atoi(v[2]), q = atoi(v[3]), f = atoi(v[4]), d = atoi(v[5]); DIST = atof(v[6]); OS = atoi(v[7]); SR = FS * OS;
+    Patch P = PATS[p].p; sequence(p);
+    if (p == 1) { static const Osc o[] = {SAWS, SUPERSAW, HOLLOW, SOFTFM, METAL}; P.osc = o[q]; P.spread = q == 1 ? .6f : 0;
+      P.cut = q < 3 ? 420 : 900; P.env = 2.8f; P.fdec = .085f; P.res = .5f; P.d = .5f; P.r = .16f;
+      static const int t[] = {3, 6, 11, 14, 19, 22, 27, 30}; nev = 0;
+      for (int i = 0; i < 8; i++) { static const int c[3] = {57, 60, 64}; for (int k = 0; k < 3; k++) on(t[i], 1.2f, c[k] + (i >= 6 ? -2 : 0), i % 2 ? .65f : 1.f); } }
+    if (p == 5) { static const Osc o[] = {SYNC, PWM, RAW, GROWL, SAWS}; P.osc = o[q]; P.cut = 1600; P.res = .5f; P.env = 1.3f; P.fdec = .15f; P.d = .5f; P.s = .75f;
+      static const int m[32] = {64,0,64,67,0,64,62,0, 64,0,64,70,0,69,67,0, 64,0,64,67,0,64,62,0, 59,0,62,64,0,76,74,71}; nev = 0;
+      for (int i = 0; i < 32; i++) if (m[i]) on(i * 2, i % 8 == 6 ? 3.6f : 1.7f, m[i], i % 4 ? .8f : 1.f); }
+    int n = (int)(LOOP * FS), N = 2 * n; float *L = calloc(N * OS, 4), *R = calloc(N * OS, 4), *l = calloc(N, 4), *r = calloc(N, 4);
+    for (int pass = 0; pass < 2; pass++) for (int i = 0; i < nev; i++) {
+      Ev e = ev[i]; e.t += pass * LOOP; seed = 77 + i; voice(L, R, N * OS, &P, e, f, DRV[d], 1, 0); }
+    decimate(L, l, N); decimate(R, r, N); put(v[8], l + n, r + n, n);
   } else if (!strcmp(v[1], "drums")) {
     int p = atoi(v[2]); sequence(p); int n = (int)(LOOP * FS); float *o = calloc(2 * n, 4);
     drums(p, o, 2 * n); put(v[3], o + n, o + n, n);

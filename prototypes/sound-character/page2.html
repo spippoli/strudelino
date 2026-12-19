@@ -1,0 +1,42 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PROTOTYPE: Strudelino sound character</title>
+<style>
+:root{color-scheme:dark}body{font:16px/1.5 system-ui,sans-serif;background:#15171a;color:#e8e6e1;max-width:860px;margin:0 auto;padding:24px}
+h1{font-size:22px;margin:0 0 4px}p{color:#aaa9a4;margin:4px 0 20px}h2{font-size:14px;margin:20px 0 6px;color:#c9c7c1}
+.row{display:flex;flex-wrap:wrap;gap:8px}button{font:inherit;background:#24272c;color:inherit;border:1px solid #3b3f46;border-radius:6px;padding:9px 14px;cursor:pointer;text-align:left}
+button:hover{border-color:#777}button:focus-visible{outline:2px solid #fff}button.on{background:#f0b429;color:#15171a;border-color:#f0b429}
+small{display:block;opacity:.8}#play{min-width:110px;text-align:center}kbd{border:1px solid #555;border-radius:3px;padding:0 5px;font-size:13px}
+table{border-collapse:collapse;margin-top:8px}td{padding:4px 12px 4px 0}textarea{width:100%;box-sizing:border-box;height:110px;background:#0f1113;color:inherit;border:1px solid #3b3f46;font:13px monospace;padding:8px}
+</style>
+<h1>Second round: stab, lead and punk bass</h1>
+<p>Prototype. All versions are matched in loudness and keep playing from the same point when you switch. No reverb or delay. Every version has the small drift you chose.</p>
+<div class="row"><button id="play">Play</button><button id="drums">Drums</button><button id="fav">Mark as favourite</button></div>
+<h2>Pattern <kbd>1</kbd>–<kbd>3</kbd></h2><div class="row" id="p"></div>
+<h2>Version <kbd>←</kbd> <kbd>→</kbd></h2><div class="row" id="s"></div>
+<div id="more"><h2>Filter <kbd>C</kbd> <kbd>B</kbd></h2><div class="row" id="f"></div>
+<h2>Saturation <kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd></h2><div class="row" id="d"></div>
+</div>
+<h2>Favourites, to copy into the chat</h2><textarea id="out" readonly></textarea>
+<script>
+const A={},S={p:0,s:0,f:0,d:1},P=[1,5,4],F=[2,1],SRC=[
+[['Detuned saws'],['Supersaw','wide'],['Hollow','square plus octave'],['Soft FM','round, bell-like'],['Metallic FM','inharmonic']],
+[['Hard sync','not in Strudel today'],['Moving pulse'],['Raw saw','with vibrato'],['FM growl'],['Detuned saws']],
+[['A, medium saturation','your favourite, for reference'],['C low + distort 0.7'],['C low + distort 1.5'],['C, medium saturation'],['C medium + distort 0.7']]],
+L={p:[['Techno stab'],['Punk lead'],['Punk bass']],get s(){return SRC[S.p]},f:[['C','the normal filter'],['B','ladder']],d:[['Low'],['Medium'],['High']]};
+let ctx,cur,drum,t0=0,playing=false,drumsOn=true,seq=0;const favs={},buf={},$=i=>document.getElementById(i);
+const load=k=>buf[k]??=new Promise((ok,no)=>{const s=document.createElement('script');s.src=k+'.js';s.onerror=no;s.onload=()=>{const b=atob(A[k]);delete A[k];ctx.decodeAudioData(Uint8Array.from(b,c=>c.charCodeAt(0)).buffer).then(ok,no)};document.head.append(s)});
+const stop=n=>{if(!n)return;n.g.gain.setTargetAtTime(0,ctx.currentTime,.005);n.s.stop(ctx.currentTime+.05)};
+function start(b,v){const s=ctx.createBufferSource(),g=ctx.createGain();s.buffer=b;s.loop=true;g.gain.value=0;g.gain.setTargetAtTime(v,ctx.currentTime,.005);s.connect(g).connect(ctx.destination);s.start(0,Math.max(0,ctx.currentTime-t0)%b.duration);return{s,g}}
+async function go(restart){draw();if(!playing)return;const me=++seq;const[b,d]=await Promise.all([load(''+P[S.p]+S.s+(S.p===2?'00':''+F[S.f]+S.d)),load('d'+P[S.p])]);if(me!==seq||!playing)return;
+ if(restart)t0=ctx.currentTime;stop(cur);cur=start(b,.8);if(restart||!drum){stop(drum);drum=start(d,drumsOn?.8:0)}}
+const label=()=>`${L.p[S.p][0]}: ${L.s[S.s][0]}`+(S.p===2?'':`, filter ${L.f[S.f][0]}, ${L.d[S.d][0].toLowerCase()} saturation`);
+function draw(){for(const k in L){$(k).innerHTML='';L[k].forEach((x,i)=>{const b=document.createElement('button');b.textContent=x[0];if(x[1]){const s=document.createElement('small');s.textContent=x[1];b.append(s)}b.className=S[k]===i?'on':'';b.setAttribute('aria-pressed',S[k]===i);b.onclick=()=>set(k,i);$(k).append(b)})}
+ $('play').textContent=playing?'Stop':'Play';$('play').className=playing?'on':'';$('drums').className=drumsOn?'on':'';$('more').hidden=S.p===2;
+ $('fav').textContent=favs[label()]?'Remove favourite':'Mark as favourite';$('out').value=Object.keys(favs).join('\n')}
+function set(k,i){const r=k==='p'&&S.p!==i;S[k]=i;go(r)}
+$('play').onclick=()=>{ctx??=new AudioContext();ctx.resume();playing=!playing;if(playing)go(true);else{seq++;stop(cur);stop(drum);cur=drum=null;draw()}};
+$('drums').onclick=()=>{drumsOn=!drumsOn;drum?.g.gain.setTargetAtTime(drumsOn?.8:0,ctx.currentTime,.01);draw()};
+$('fav').onclick=()=>{const l=label();favs[l]?delete favs[l]:favs[l]=1;draw()};
+onkeydown=e=>{if(e.ctrlKey||e.metaKey||e.altKey)return;const k=e.key.toLowerCase();if(k===' '){e.preventDefault();$('play').click()}else if('123'.includes(k))set('p',k-1);else if('cb'.includes(k))set('f','cb'.indexOf(k));else if('qwe'.includes(k))set('d','qwe'.indexOf(k));else if(k==='arrowright')set('s',(S.s+1)%5);else if(k==='arrowleft')set('s',(S.s+4)%5)};
+draw();
+</script></html>

@@ -10,3 +10,5 @@ xdg-open out/index.html
 It renders 6 patterns in 4 filters, 3 saturation levels and 2 oscillator behaviours, matched in loudness, and prints aliasing, zipper and noise figures. `NOPRE=1` turns off the rounding before the saturation in filters B and D, to compare aliasing.
 
 All code is written from scratch, GPL-3.0-or-later. The drums are placeholders.
+
+Second round, with new sources for the stab and the lead: `uv run --with numpy python build2.py`, then open `out2/index.html`.

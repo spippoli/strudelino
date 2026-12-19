@@ -1,0 +1,12 @@
+# Prototype: sound character
+
+Throwaway code for [Find the sound character by ear](https://github.com/spippoli/strudelino/issues/7). It is not firmware and nothing here has run on an FM-1.
+
+```sh
+uv run --with numpy python build.py   # needs gcc and ffmpeg
+xdg-open out/index.html
+```
+
+It renders 6 patterns in 4 filters, 3 saturation levels and 2 oscillator behaviours, matched in loudness, and prints aliasing, zipper and noise figures. `NOPRE=1` turns off the rounding before the saturation in filters B and D, to compare aliasing.
+
+All code is written from scratch, GPL-3.0-or-later. The drums are placeholders.

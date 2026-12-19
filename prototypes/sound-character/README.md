@@ -16,3 +16,5 @@ Second round, with new sources for the stab and the lead: `uv run --with numpy p
 Third round, four ways to hit harder: `build3.py`, then `out3/index.html`.
 
 Fourth round, fuzz basses and rebuilt stabs and leads with delay and reverb: `build4.py`, then `out4/index.html`.
+
+`fuzz_alias.py` measures the aliasing of the fuzz.

@@ -364,7 +364,9 @@ int main(int c, char **v) {
     int f = atoi(v[3]), d = atoi(v[4]); OS = atoi(v[5]); SR = FS * OS; int n = (int)(atof(v[9]) * FS);
     Patch p = {atoi(v[2]), atof(v[7]), atof(v[8]), 0, 1, .002f, 1, 1, .05f, 0, 0};
     float *L = calloc(n * OS, 4), *R = calloc(n * OS, 4), *l = calloc(n, 4);
-    voice(L, R, n * OS, &p, (Ev){0, atof(v[10]), atof(v[6]), 1}, f, DRV[d], 0, 0); decimate(L, l, n); put(v[11], l, l, n);
+    voice(L, R, n * OS, &p, (Ev){0, atof(v[10]), atof(v[6]), 1}, f, DRV[d], 0, 0);
+    if (c > 12) fuzz(L, n * OS, atoi(v[11]), .28f, 6500); // optional fuzz kind before the output path
+    decimate(L, l, n); put(v[c - 1], l, l, n);
   } else if (!strcmp(v[1], "zip")) { // zip filt stepped smooth_ms out : sine, fast knob turns, 32 messages of 10 ms end to end
     int f = atoi(v[2]), mode = atoi(v[3]); float ms = atof(v[4]); OS = 2; SR = FS * OS; int n = (int)(2.56f * FS) * OS;
     float *L = calloc(n, 4), *l = calloc(n / OS, 4), ph = 0, cur = 100; FS_ s = {{0}}; float a = ms > 0 ? 1.f - expf(-1.f / (ms * .001f * SR)) : 1.f;

@@ -1,0 +1,17 @@
+# PROTOTYPE, throwaway: measures everything decided for the sound, together
+name = "FXCOST"
+id_prefix = "FM-1_99"
+usb_manufacturer = "strudelino"
+usb_product = "FXCOST FM-1"
+o2 = ["fx.c"]
+ble = false
+cpu2 = true
+cpu2_fallback = true
+ram_layout = "packed"
+tagline = "a measuring tool"
+repo = "https://github.com/spippoli/strudelino"
+licence = "GPL-3.0-or-later"
+credits = ""
+author = "spippoli"
+description = "A throwaway benchmark for the FM-1. Not a firmware to play."
+tags = ["utility"]

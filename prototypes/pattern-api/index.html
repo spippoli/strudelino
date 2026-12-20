@@ -1,0 +1,25 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Pattern API prototype</title>
+<style>
+  body { font: 15px/1.5 system-ui; margin: 24px; color: #222; background: #fff; }
+  table { border-collapse: collapse; width: 100%; table-layout: fixed; }
+  th, td { border: 1px solid #bbb; padding: 10px; vertical-align: top; text-align: left; }
+  pre { font: 12px/1.5 monospace; white-space: pre-wrap; margin: 0 0 8px; }
+  .row td { background: #f2f2f2; }
+</style>
+<h1>Pattern API: three variants, same patterns</h1>
+<p>Open one on strudel.cc, press play and allow local network access if asked. The Device is fake: the panel shows what
+it would receive, and the browser plays instead. "lino" is a placeholder name. Every pattern starts with
+<code>await import('http://localhost:8124/lino.js')</code>, left out below.</p>
+<table id="t"></table>
+<script type="module">
+  import { variants, patterns, codeOf, linkOf } from './patterns.mjs';
+  const t = document.getElementById('t'), el = (p, n, x = '') => { const e = document.createElement(n); e.textContent = x; p.append(e); return e; };
+  const head = el(t, 'tr'); for (const v in variants) el(head, 'th', `${v}. ${variants[v]}`);
+  for (const p of patterns) {
+    const r = el(t, 'tr'); r.className = 'row'; const d = el(r, 'td'); d.colSpan = 3; el(d, 'b', p.title); el(d, 'div', p.note);
+    const c = el(t, 'tr');
+    for (const v in variants) { const d = el(c, 'td'); el(d, 'pre', p[v]); const a = el(d, 'a', 'Open on strudel.cc'); a.href = linkOf(codeOf(p, v)); a.target = '_blank'; }
+  }
+</script>

@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// The Library's frames, and the fake Device's, against the shared examples of protocol/examples.json.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import * as protocol from '../src/protocol.ts';
+import { write } from './fake-device.ts';
+
+interface Example {
+  name: string;
+  direction: 'to device' | 'to page';
+  bytes: string;
+  meaning: Record<string, any>;
+}
+
+const { examples } = JSON.parse(readFileSync(new URL('../../protocol/examples.json', import.meta.url), 'utf8')) as {
+  examples: Example[];
+};
+const bytes = (hex: string) => Uint8Array.from(hex.split(' '), (x) => parseInt(x, 16));
+const kind = (e: Example) => e.meaning.type ?? ('damaged' in e.meaning ? 'damaged' : undefined);
+const of = (direction: Example['direction'], ...kinds: string[]) =>
+  examples.filter((e) => e.direction === direction && kinds.includes(kind(e)));
+
+test('the examples hold every frame the Library uses', () => {
+  for (const type of ['hello', 'goodbye', 'answer']) assert.ok(of('to device', type).length, type);
+  for (const type of ['welcome', 'question', 'status', 'damaged']) assert.ok(of('to page', type).length, type);
+});
+
+for (const e of of('to device', 'hello', 'goodbye', 'answer')) {
+  test(`the Library writes: ${e.name}`, () => {
+    const { type, session, question, held } = e.meaning;
+    const frame =
+      type === 'hello' ? protocol.hello(session) : type === 'goodbye' ? protocol.goodbye(session) : protocol.answer(session, question, held);
+    if (type === 'hello') assert.deepEqual([e.meaning.major, e.meaning.minor], [protocol.MAJOR, protocol.MINOR]);
+    assert.deepEqual(frame, bytes(e.bytes));
+  });
+}
+
+for (const e of of('to page', 'welcome', 'question', 'status', 'damaged')) {
+  test(`the Library reads: ${e.name}`, () => {
+    const data = bytes(e.bytes);
+    assert.ok(protocol.ours(data));
+    assert.deepEqual(protocol.read(data), e.meaning);
+  });
+}
+
+for (const e of of('to page', 'welcome', 'question', 'status')) {
+  test(`the fake Device writes: ${e.name}`, () => {
+    assert.deepEqual(write[e.meaning.type as keyof typeof write](e.meaning as any), bytes(e.bytes));
+  });
+}
+
+test('a frame cut short is damaged, and a type of a newer Device is skipped', () => {
+  const welcome = bytes(of('to page', 'welcome')[0]!.bytes);
+  const short = [...welcome.subarray(0, 10)];
+  const sum = short.slice(3).reduce((s, b) => s + b, 0);
+  assert.deepEqual(protocol.read(Uint8Array.from([...short, (128 - (sum % 128)) % 128, 0xf7])), { damaged: 'short' });
+  assert.equal(protocol.read(Uint8Array.from([0xf0, 0x7d, 0x55, 0x50, 0x30, 0xf7])), undefined);
+});

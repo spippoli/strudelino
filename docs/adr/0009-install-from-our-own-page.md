@@ -31,5 +31,7 @@ LINO on a phone keypad.
   installed from a separate page.
 - A `firmware-v…` tag makes GitHub build and sign the package and prepare a draft release. That exact file is tested on a
   real FM-1 before a person approves it.
-- We can only test on flash chip `0xB36014`. Until someone tests `0x856014`, the page and the README say it is untested.
+- We can only test on flash chip `0xB36014`, sold since autumn 2026. The first FM-1s have `0x856014`, so many owners may
+  have it. Neither the public beta nor 1.0 comes out until a tester has installed, updated and left the firmware on that
+  chip. Until then, the page and the README say it is untested.
 - Before the first release, check again that no other firmware uses an identity starting with `FM-1_5466`.

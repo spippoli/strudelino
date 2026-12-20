@@ -72,14 +72,14 @@ Firmware and library share one protocol. Keep a single specification in the repo
 
 ## Firmware Hub requirements
 
-Read <https://thefirmwarehub.com/submit/> again before a release, since rules may change. As of 2026-12-19:
+Read <https://thefirmwarehub.com/submit/> again before a release, since rules may change. As of 2026-12-20:
 
 - open licence and complete source in the repo at every release tag
 - GitHub release with the `.fwsc` attached
 - a unique `FM-1_` identity, not inherited from the base firmware
 - update loader in the package
-- tested on a real FM-1: installed from V15 and from another firmware, and left again
-- `fmhub.json` in the repo root, including a `sounds` field if the firmware carries sounds
+- tested on a real FM-1: installed from V15 and from another firmware, and left again. Its knowledge base also asks for an update interrupted by unplugging and then resumed
+- `fmhub.json` in the repo root, including a `sounds` field if the firmware carries sounds, and the `verify` code the Hub sends after submission
 - only sounds we have the right to distribute, with their source recorded
 
 Submitting to the Hub, publishing releases and posting announcements are the user's call: prepare them, then ask.

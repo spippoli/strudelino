@@ -1,0 +1,61 @@
+# Runs the firmware in the simulator and builds its FM-1 package, only when the firmware changes.
+# On main too, so that PRs can reuse the cached downloads.
+name: firmware
+
+on:
+  pull_request:
+    paths: &firmware
+      - firmware/**
+      - .gitmodules
+      - .github/workflows/firmware.yml
+  push:
+    branches: [main]
+    paths: *firmware
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  firmware:
+    name: Simulator and package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: firmware
+    steps:
+      # every action pinned to a commit, since a tag can be moved
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      # setup checks every download against the lock's hashes again, cached or not
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
+        with:
+          path: firmware/fm1-base/.toolchain/downloads
+          key: toolchain-${{ runner.os }}-${{ hashFiles('firmware/fm1-base/tools/toolchain.lock') }}
+
+      - name: The pinned toolchain
+        run: make setup
+
+      - name: Tests in the simulator
+        run: make test
+
+      - name: FM-1 package (RAM and flash limits, update loader)
+        if: ${{ !cancelled() }}
+        run: make package
+
+      - name: The recordings and screens, next to the approved screens
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with:
+          name: simulator-output
+          path: |
+            firmware/build/sim
+            firmware/tests/approved
+          if-no-files-found: ignore

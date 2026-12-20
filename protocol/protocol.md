@@ -1,0 +1,672 @@
+# The Strudelino protocol
+
+How the Library and the Device talk over USB MIDI. Firmware and Library both follow this file. Change both sides, their
+tests and [`examples.json`](examples.json) in the same PR.
+
+**Protocol version 0.1.** Not yet run on an FM-1. SPDX-License-Identifier: GPL-3.0-or-later.
+
+Words such as Device, Library, Part, Kit, Binding and Block are defined in the [glossary](../GLOSSARY.md). What the
+protocol must carry comes from section 4 of the [first release spec](../docs/spec/first-release.md). The reasons are in
+[ADR 0005](../docs/adr/0005-timed-notes-over-sysex.md), the
+[protocol research](https://github.com/spippoli/strudelino/blob/research/usb-protocol/docs/research/usb-protocol.md)
+(candidate C) and [its test on the FM-1](https://github.com/spippoli/strudelino/issues/21).
+
+## 1. Overview
+
+Patterns travel as SysEx frames of our own, in which every note carries its Part, its sound, its length and the Device
+time at which it plays. What is immediate travels as plain MIDI channel messages: encoders, buttons and keys towards
+the page, and stock `.midi()` towards the Device.
+
+| Message | Direction | Form | Section |
+|---|---|---|---|
+| hello, goodbye | to the Device | SysEx `01`, `02` | [5](#5-session-and-sign-of-life) |
+| welcome: versions, Device time, encoder counts | to the page | SysEx `41` | [5](#5-session-and-sign-of-life) |
+| question every second, and its answer | to the page, back | SysEx `42`, `03` | [5](#5-session-and-sign-of-life), [6](#6-clock) |
+| timed notes with their whole sound | to the Device | record `01` in a bundle `10` | [7](#7-messages-to-the-device) |
+| ducking events | to the Device | record `02` in a bundle | [7](#7-messages-to-the-device) |
+| the delay time without a note | to the Device | record `03` in a bundle | [7](#7-messages-to-the-device) |
+| a knob's new value for held and waiting notes | to the Device | record `04` in a bundle | [7](#7-messages-to-the-device) |
+| forget waiting notes and release | to the Device | record `05` in a bundle | [7](#7-messages-to-the-device) |
+| names, Blocks, values and positions of four sliders, with their group | to the Device | SysEx `20` | [7](#7-messages-to-the-device) |
+| playing, edited or mistake, and the states of six Blocks | to the Device | SysEx `21` | [7](#7-messages-to-the-device) |
+| a Part's `.keys()` sound | to the Device | SysEx `22` | [7](#7-messages-to-the-device) |
+| number of working cores and error counts | to the page | SysEx `43` | [9](#9-messages-to-the-page) |
+| encoder counts, buttons, keys | to the page | plain MIDI, channel 16 | [9](#9-messages-to-the-page) |
+| stock `.midi()`, without the Library | to the Device | plain MIDI, channels 1 to 4 and 10 | [11](#11-stock-midi-without-the-library) |
+
+The Device never knows the tempo ([tempo](https://github.com/spippoli/strudelino/issues/32)): every time and length
+arrives in seconds, already worked out by the Library. MIDI clock is ignored.
+
+## 2. Conventions
+
+### Frames
+
+Every SysEx frame of ours has this form:
+
+```text
+F0 7D 55 type  fields...  check F7
+```
+
+- `7D` is the non-commercial manufacturer id, and `55` is ours. `fm1-base` at the pinned commit `3a13209` uses
+  `F0 7D 4C` (logs and remote control), `F0 7D 53 52` (screen reader), `F0 22 24 35` and frames that decode to `00 59`
+  (update and backup). We never send any of them, and the Device leaves them to the platform.
+- `type` says what the frame is. Types `01` to `3F` go to the Device, `40` to `7F` go to the page.
+- `check` makes the sum of every byte from `type` to `check` a multiple of 128: `check = (128 - sum % 128) % 128`.
+- A frame is at most **240 bytes** from `F0` to `F7`, which fits in one 256-byte chunk of Chrome on Linux and in the
+  platform's 646-byte limit.
+- Every byte between `F0` and `F7` is 0 to 127, as MIDI requires.
+
+In the layouts below, `F0 7D 55` and `check F7` are left out. A name in a layout is one byte unless it is followed by
+a size, such as `time·2`.
+
+### Numbers
+
+- **14-bit values** take two bytes, high first: `hi = v >> 7`, `lo = v & 127`, `v = hi * 128 + lo`. Range 0 to 16383.
+- **28-bit values** take four bytes, high first. Range 0 to 268,435,455.
+- **Text** is ASCII from `20` to `7E`, ended by `00`. The Library replaces any other character with `?` and cuts the
+  text to the length given. The Device shows any byte outside `20` to `7E` as `?`.
+
+### Session
+
+A session is a number from 1 to 16383 that the page picks at random when it loads, and keeps until it closes. 0 means
+"no page". Every frame between the page and the Device carries it, so the Device knows which tab is in control and a
+tab knows when another has taken over.
+
+### Device time
+
+The Device counts time in **ticks of 0.25 ms** since power-on, as a 28-bit number that wraps after 67,108.864 s
+(about 18.6 hours). Questions carry all 28 bits. Timed records carry only the low 14 bits, which wrap every 4.096 s:
+see [clock wrap-around](#wrap-around).
+
+## 3. Units
+
+Every control value is a 14-bit number `v` in one of these kinds. The Library converts, rounds with
+`round(x) = floor(x + 0.5)`, as JavaScript's `Math.round` does, and clamps to `0..16383`. The Device converts back.
+Both sides' tests compare within one step.
+
+| Kind | To the number | Back | Range | Step |
+|---|---|---|---|---|
+| `freq` | `round(16383 * log2(f / 20) / 10)` | `20 * 2^(10 v / 16383)` | 20 to 20480 Hz | 0.73 cent |
+| `time` | `0` for 0, else `max(1, round(1024 * log2(t / 0.0005)) + 1)` | `0`, else `0.0005 * 2^((v - 1) / 1024)` | 0, then 0.5 ms to 32.7 s | 0.07 % |
+| `gain` | `round(4096 x)` | `v / 4096` | 0 to 4 | 0.00024 |
+| `level` | `round(8191 x)` | `v / 8191` | 0 to 2 | 0.00012 |
+| `pan` | `round(16382 x)` | `v / 16382` | 0 to 1, 0.5 exact | 0.00006 |
+| `q` | `round(256 x)` | `v / 256` | 0 to 64 | 1/256 |
+| `octaves` | `round(1024 x) + 8192` | `(v - 8192) / 1024` | -8 to +8 | 1/1024 |
+| `semitones` | `round(128 x) + 8192` | `(v - 8192) / 128` | -64 to +64 | 1/128 |
+| `small` | `round(128 x)` | `v / 128` | 0 to 128 | 1/128 |
+| `int` | `v` | `v` | 0 to 16383 | 1 |
+
+A pitch is a `small`: a MIDI note number with 1/128 of a semitone, from 0 to 127.99.
+
+## 4. Versions and growth
+
+The version has a major and a minor number. This file is **0.1**.
+
+- While the major is **0**, nothing is released and any change may break: both sides must have the same major and minor.
+- From **1.0**, the first release, the protocol only grows by additions within a major
+  ([ADR 0005](../docs/adr/0005-timed-notes-over-sysex.md)). A new minor may add message types, record types, controls,
+  sounds, counters and fields at the end of a frame. Nothing is renamed, moved or given a new meaning. Each addition
+  says in this file which minor brought it.
+- A new major is a break. There is no plan for one.
+
+**Compatible** means the same major and, while it is 0, the same minor. Otherwise:
+
+| Side | What it does |
+|---|---|
+| Library | sends no notes, and shows a notice that says which side to update: the one with the lower version |
+| Device | still answers the hello with a welcome, but does not give that page the session. It shows a full-screen message saying which side to update. The keys still play |
+
+**How an older Device skips what it does not know**, within a compatible major:
+
+- a frame with an unknown `type`: ignored whole
+- a record with an unknown type: skipped, using its length
+- a control with an unknown id: skipped, since every control takes three bytes
+- an unknown sound: the note is silent
+- extra bytes after the fields it knows, at the end of a frame or of a fixed record: ignored
+
+The first four are counted as *skipped* ([status](#status)). The same rules apply to an older Library reading a newer
+Device.
+
+The Library may also leave out what the Device's minor does not have, and say once in the log that a firmware update
+would add it.
+
+The first bytes of the hello and the welcome, up to the session, never change, so that any version can read the other's
+version.
+
+## 5. Session and sign of life
+
+### Hello, to the Device
+
+```text
+01 major minor session·2                                         10 bytes
+```
+
+The Library sends a hello when it finds the Device: at the first evaluation, after a cable is plugged back in, after
+the Device restarts, and when it takes control back after another tab. It looks for the output and input whose names
+start with `Strudelino FM-1`.
+
+### Welcome, to the page
+
+```text
+41 major minor session·2 firmware·3 question time·4 encoders·7   25 bytes
+```
+
+- `major minor`: the Device's protocol version.
+- `session`: the hello's session, if the versions are compatible and the session is now in control. Otherwise the
+  session that stays in control, or 0.
+- `firmware`: the firmware version, three numbers 0 to 99, as in the identity `FM-1_5466XXYYZZ`.
+- `question time`: the welcome is also a [question](#question-and-answer), number `question`, sent at Device time `time`.
+  The page answers it like any question.
+- `encoders`: the running counts of the seven encoders ([encoders](#encoders-buttons-and-keys)), so that the first
+  click does not jump.
+
+A [status](#status) follows the welcome at once.
+
+If no welcome arrives within 0.5 s, the Library sends the hello again, up to three times. Then it says that no Device
+was found, or that the FM-1 runs another firmware if the update loader's handshake recognises it. That handshake is
+`fm1-base`'s, not part of this protocol.
+
+### Question and answer
+
+```text
+to the page   42 session·2 question time·4 roundtrip·2 encoders·7   22 bytes
+to the Device 03 session·2 question held·2                           11 bytes
+```
+
+- The Device sends a question **every second** while USB is connected, with or without a session. After the answer
+  to a welcome, it sends the next question at once, so that the clock is aligned within milliseconds of a hello.
+- `question` counts questions, 0 to 127 and round again.
+- `time` is the Device time when the question left, all 28 bits.
+- `roundtrip` is for the **previous** question: the ticks from sending it to receiving its answer, minus the answer's
+  `held`. 16383 means none: no answer arrived, it was not the latest question, or its `held` was 16383.
+- `encoders` repeats the seven counts, so that a lost encoder message is repaired within a second.
+- The page answers **at once**, from the MIDI input handler, never from a timer: browsers slow the timers of hidden
+  tabs. `held` is the ticks between the question's arrival time stamp (`MIDIMessageEvent.timeStamp`) and the answer,
+  16383 at most.
+- Only the page in control answers: the one whose session the question carries. A page that sees another session has
+  lost control: it stops sending and shows a notice. A question with session 0 is answered by nobody.
+
+### Goodbye, to the Device
+
+```text
+02 session·2                                                      8 bytes
+```
+
+The Library sends it on `pagehide`.
+
+### When the page counts as gone
+
+The Device ends the session when:
+
+- the page in control says goodbye
+- no answer from that session has arrived for **5 seconds**. Any answer counts, also a late one
+- USB is disconnected or reset (`plat_usb_session` changes)
+
+Then the screen shows `NO STRUDEL` and the controls work as without Strudel
+([ADR 0008](../docs/adr/0008-device-plays-alone-and-the-code-wins-on-return.md)). **The sound is never cut**: notes
+already received, held or waiting, play to their end.
+
+Another tab's hello takes control. The Device then refuses frames with the old session, and its questions carry the new
+one.
+
+## 6. Clock
+
+The Library needs the Device time that matches a moment of its own clock (`performance.now()`, the clock of Web MIDI
+time stamps). For each question `n`:
+
+1. When it arrives, the page keeps `a(n)`, its arrival time stamp in ms, and `T(n)`, the Device time in ticks.
+2. When question `n + 1` arrives with `roundtrip(n)` = `r` ticks, the page has one sample:
+   `offset = T(n) * 0.25 + r * 0.125 - a(n)` ms, with an uncertainty of `r * 0.125` ms. Device time in ms is then
+   about `performance.now() + offset`.
+3. It keeps the sample with the smallest `r` among the last eight.
+
+Recommended for the Library: take the first sample as it is, then move towards each new best sample by at most 1 ms
+a second, so that an even hi-hat stays even. Start again from scratch after a welcome, and whenever a question's `time`
+is earlier than expected, since the Device has restarted.
+
+The constant difference between the two directions and the sound card's delay cannot be seen this way. The fixed
+correction of 3 to 4 ms and `lino.latencyMs()` cover them in the Library
+([delay measurements](https://github.com/spippoli/strudelino/issues/34)).
+
+### Wrap-around
+
+A timed record carries `t`, the low 14 bits of the Device time at which it plays. The Device compares it with the low
+14 bits of its own time `now`:
+
+```text
+d = (t - now) mod 16384
+d < 8192    the record is d ticks ahead, at most 2.048 s: it waits
+d >= 8192   it is 16384 - d ticks late
+```
+
+- **Late by up to 400 ticks (100 ms)**: it plays at once, and is counted as *late*.
+- **Later than that**: it is dropped, and counted as *too late*.
+
+Strudel hands notes over 142 ms or more before they are due, so a late note means a problem on the way.
+
+The 28 bits of a question wrap after 18.6 hours. The page computes differences of Device time modulo 2^28.
+
+## 7. Messages to the Device
+
+### Bundle
+
+```text
+10 session·2 seq record...
+record = kind length·2 payload
+```
+
+- The Library gathers everything from one scheduler pass into as few bundles as fit in 240 bytes, about ten times a
+  second. Immediate records (knob, release) go out at once, in a bundle of their own if needed.
+- `seq` counts bundles, 0 to 127 and round again, separately for each session. A gap counts the missing bundles as
+  *lost* ([section 10](#10-damaged-missing-late-and-excess)). The first bundle after a welcome starts the count.
+- `length` is the number of payload bytes that follow. A Device skips a record of a kind it does not know.
+- Records are applied in order. Timed records wait for their time, in any order.
+
+#### Controls in records
+
+Several records end with **controls**, three bytes each, until the end of the payload:
+
+```text
+id value·2          a control: id from 1 to 126, value in its kind
+7F control binding  this note's control follows this Binding (see knob)
+```
+
+The ids, kinds and defaults are in [section 8](#8-controls-and-sounds). A control that is absent takes its default.
+A control may appear only once in a record.
+
+#### `01` Note, timed
+
+```text
+01 length·2 part time·2 sound pitch·2 duration·2 controls...     payload 8 + 3 per control
+```
+
+- `part`: 0 is the drum Part, 1 to 4 the synth Parts.
+- `time`: low 14 bits of the Device time at which the note starts.
+- `sound`: a sound number ([sounds](#sounds)).
+- `pitch`: MIDI note as `small`. Drums ignore it: the Library sends 0.
+- `duration`: seconds as `time`, from the start until the release begins, as Strudel computes it with `clip`. 0 means
+  the natural length: a drum hit plays to its end. Synth sounds take 0 as the shortest possible note.
+- The release comes after `duration`. A note ends by itself: nothing is sent to stop it.
+
+A note carries everything that is not at its default, so it never depends on the note before.
+
+#### `02` Duck, timed
+
+```text
+02 length·2 time·2 orbit attack·2 depth·2                         payload 7
+```
+
+At `time`, every note of `orbit`, on any Part, is turned down by `depth` (`level`, 0 to 1) and comes back over
+`attack` (`time`), as Strudel's `duckorbit`, `duckdepth` and `duckattack`. `duckorbit("2:3")` gives one record per
+orbit. A Block that plays in the browser can duck the Device too.
+
+#### `03` Settings, timed
+
+```text
+03 length·2 time·2 controls...                                   payload 2 + 3 per control
+```
+
+Changes controls of the whole Device at `time`, without a note. Only the controls of scope *Device* are allowed; others
+are skipped. The Library sends it when the tempo changes and the delay time in use depends on it, so that the keys
+follow ([tempo](https://github.com/spippoli/strudelino/issues/32)).
+
+#### `04` Knob, immediate
+
+```text
+04 length·2 binding control value·2                              payload 4
+```
+
+A knob moved the slider of Binding `binding` (0 to 126, numbered by the Library) to `value`, in the kind of `control`.
+Every note, held or waiting, that has `7F control binding` takes the new value at once, smoothed. Other notes are
+unchanged, and the next notes carry the new value themselves.
+
+The Library sends a `7F` entry only when the slider feeds the control directly, as in `.lpf(slider(500))`. It answers
+a knob at once and draws later.
+
+#### `05` Release, immediate
+
+```text
+05 length·2                                                       payload 0
+```
+
+Forgets every waiting timed record and releases every sounding note on every Part, also those from stock `.midi()`.
+Notes held by keys under a finger keep sounding. The Library sends it on stop.
+
+#### Unknown records
+
+A record of any other kind is skipped and counted.
+
+### `20` Slider row
+
+```text
+20 session·2 row flags group groups position·2 name 00 block 00 value 00
+```
+
+One of the screen's four rows, for KNOB `row + 1` (0 to 3).
+
+- `flags`: bit 0, the row is empty. Bit 1, the slider does not feed a control directly, and the row shows `SOUND ONLY`.
+- `group`: the current group of four, from 0. `groups`: how many there are, 0 if the code has no slider.
+- `position`: where the slider stands between its minimum (0) and its maximum (16383), for a bar.
+- `name`: at most 12 characters, from the code around the slider. `block`: the Block's label, at most 12. `value`: the
+  number as the code shows it, at most 8.
+- An empty row has empty texts and position 0.
+
+The Library sends a row when it changes, at most 20 times a second for each row, the latest only. The Device keeps the
+newest row of each and draws it when it can.
+
+### `21` Page state
+
+```text
+21 session·2 playing flags blocks·6
+```
+
+- `playing`: 0 stopped, 1 playing.
+- `flags`: bit 0, edits are not yet evaluated (SAVE is lit). Bit 1, the last evaluation had a mistake (PLAY is red).
+- `blocks`: Blocks 1 to 6 in the order of the code, `.keys()` Blocks left out: 0 none, 1 sounds, 2 muted.
+
+Sent after each change, and after each welcome.
+
+### `22` Keys sound
+
+```text
+22 session·2 total [slot part name 00 sound controls...]
+```
+
+- `total`: how many `.keys()` sounds the code has now, 0 to 4. The Device forgets slots from `total` on. With 0,
+  nothing follows.
+- `slot`: which one this is, from 0. `part`: the Part that plays it. `name`: the Block's label, at most 12 characters,
+  shown briefly when PRESETS selects it.
+- `sound` and `controls`: as in a note.
+
+The Library sends every slot after each evaluation that changes one.
+
+## 8. Controls and sounds
+
+### Controls
+
+Names, units, defaults and envelope rules are Strudel's
+([controls research](https://github.com/spippoli/strudelino/blob/research/strudel-sounds-and-controls/docs/research/strudel-sounds-and-controls.md)).
+Only `fuzz` and `drift` are ours.
+
+- **Engines**: S Synth, F FM, D Drums. A control an Engine does not have is ignored there.
+- **Scope**: *note*, for this note only. *Part*, for the whole Part from this note on. *Device*, for the whole Device
+  from this note on.
+- **Default**: what the Device uses when the control is absent. "Sent with X" means the Library always sends it when X
+  is present, so the Device needs no default.
+
+| Id | Control | Kind | Unit | Default | Scope | Engines |
+|--:|---|---|---|---|---|---|
+| 1 | `gain` | `gain` | factor, `gain × velocity` | 0.8 | note | S F D |
+| 2 | `postgain` | `gain` | factor | 1 | note | S F D |
+| 3 | `pan` | `pan` | 0 left, 1 right | 0.5 | note | S F D |
+| 4 | `orbit` | `int` | orbit number, for ducking | 1 | note | S F D |
+| 5 | `attack` | `time` | s | 0.001 | note | S F |
+| 6 | `decay` | `time` | s; on drums, how long the hit lasts | S F 0.05; D the whole hit | note | S F D |
+| 7 | `sustain` | `level` | level 0 to 1 | 0.6 | note | S F |
+| 8 | `release` | `time` | s | 0.01 | note | S F |
+| 9 | `lpf` | `freq` | Hz | no low-pass | note | S F |
+| 10 | `lpq` | `q` | Strudel's resonance | 1 | note | S F |
+| 11 | `lpenv` | `octaves` | octaves | no envelope | note | S F |
+| 12 | `lpattack` | `time` | s | sent with `lpenv` | note | S F |
+| 13 | `lpdecay` | `time` | s | sent with `lpenv` | note | S F |
+| 14 | `lpsustain` | `level` | level 0 to 1 | sent with `lpenv` | note | S F |
+| 15 | `lprelease` | `time` | s | sent with `lpenv` | note | S F |
+| 16 | `ftype` | `int` | 0 the 12 dB filter, 1 the 24 dB ladder | 0 | note | S F |
+| 17 | `drive` | `small` | ladder drive | 0.69 | note | S F |
+| 18 | `hpf` | `freq` | Hz | no high-pass | note | S F D |
+| 19 | `hpq` | `q` | Strudel's resonance | 1 | note | S F |
+| 20 | `bpf` | `freq` | Hz | no band-pass | note | S F |
+| 21 | `bpq` | `q` | Strudel's band-pass Q | 1 | note | S F |
+| 22 | `penv` | `semitones` | semitones | no envelope | note | S F |
+| 23 | `pattack` | `time` | s | sent with `penv` | note | S F |
+| 24 | `pdecay` | `time` | s | sent with `penv` | note | S F |
+| 25 | `vib` | `small` | Hz | no vibrato | note | S F |
+| 26 | `vibmod` | `small` | semitones each way | 0.5 | note | S F |
+| 27 | `unison` | `int` | oscillators | 5 | note | S, `supersaw` |
+| 28 | `detune` | `small` | semitones, total spread | 0.18 | note | S, `supersaw` |
+| 29 | `spread` | `level` | stereo width 0 to 1 | 0.6 | note | S, `supersaw` |
+| 30 | `pw` | `level` | pulse width 0 to 1 | 0.5 | note | S, `pulse` |
+| 31 | `drift` | `small` | cents of slow pitch wander | the firmware's | note | S F |
+| 32 | `fm` | `small` | modulation index | sent with sound `fm` | note | F |
+| 33 | `fmh` | `small` | modulator to carrier ratio | 1 | note | F |
+| 34 | `fmenv` | `int` | 0 exponential, 1 linear | 0 | note | F |
+| 35 | `fmattack` | `time` | s | no envelope | note | F |
+| 36 | `fmdecay` | `time` | s | no envelope | note | F |
+| 37 | `fmsustain` | `level` | level 0 to 1 | no envelope | note | F |
+| 38 | `distort` | `small` | drive amount | none | note | S F D |
+| 39 | `distortvol` | `level` | factor | 1 | note | S F D |
+| 40 | `shape` | `level` | drive 0 to 1 | none | note | S F D |
+| 41 | `fuzz` | `level` | amount 0 to 1 | none | Part | S F |
+| 42 | `delay` | `level` | send | 0 | note | S F D |
+| 43 | `room` | `level` | send | 0 | note | S F D |
+| 44 | `delaytime` | `time` | s, at most 1 | 0.375 at power-on, then the last received | Device | all |
+| 45 | `delayfeedback` | `level` | factor, at most 0.98 | 0.5 | Device | all |
+| 46 | `roomsize` | `time` | s to -60 dB | 2 | Device | all |
+| 47 | `kit` | `int` | 0 `techno`, 1 `trance`, 2 `garage`, 3 `punk` | 0 | note | D |
+
+Envelope groups travel whole. When a note uses any of `attack decay sustain release`, the Library applies Strudel's
+rule that drops the other defaults and sends all four. The same holds for `lpattack lpdecay lpsustain lprelease` with
+`lpenv`, `pattack pdecay` with `penv`, and `fmattack fmdecay fmsustain` together.
+
+`fuzz` belongs to the Part: its pan, sends and ducking then come from the Part, not from each note. `delaytime`,
+`delayfeedback` and `roomsize` belong to the single delay and reverb
+([ADR 0004](../docs/adr/0004-one-shared-delay-and-reverb.md)).
+
+### Resolved in the Library, not sent
+
+| Control | What the Library does |
+|---|---|
+| `note`, `octave` | `pitch`, with `octave` added |
+| `velocity` | multiplied into `gain` |
+| `clip` | into `duration`, as Strudel computes the event's length |
+| `s` and its aliases | the sound number. A note with `fm` takes sound `fm` |
+| `bank` | `kit`. Other bank names are ignored with a message |
+| `ftype('ladder')`, `ftype('24db')` | `ftype` 1. `ftype('12db')` is 0 |
+| `fmenv('lin')`, `fmenv('exp')` | 1, 0 |
+| `delaysync` and the tempo | `delaytime` in seconds |
+| `duckorbit`, `duckattack`, `duckdepth` | duck records |
+| `distort` with another shape | `distort` with ours, and a message |
+| colon forms, such as `lpf("500:8")` | the separate controls |
+| aliases, such as `cutoff`, `ctf`, `lp` | the control's own id |
+
+Everything else is ignored with a message, and the note still plays. This includes `noise`, `hpenv`, `dry`, `n` as a
+number of harmonics or detune, other `room*` controls, `duckonset`, and `note` and `speed` on drums.
+
+### Sounds
+
+| Number | Sound | Engine | Part |
+|--:|---|---|---|
+| 1 | `sawtooth` | Synth | 1 to 4 |
+| 2 | `supersaw` | Synth | 1 to 4 |
+| 3 | `triangle` | Synth | 1 to 4 |
+| 4 | `square` | Synth | 1 to 4 |
+| 5 | `pulse` | Synth | 1 to 4 |
+| 6 | `sine` | Synth | 1 to 4 |
+| 7 | `white` | Synth | 1 to 4 |
+| 8 | `pink` | Synth | 1 to 4 |
+| 9 | `brown` | Synth | 1 to 4 |
+| 16 | `fm` | FM | 1 to 4 |
+| 32 | `bd` | Drums | 0 |
+| 33 | `sd` | Drums | 0 |
+| 34 | `hh` | Drums | 0 |
+| 35 | `oh` | Drums | 0 |
+| 36 | `cp` | Drums | 0 |
+| 37 | `rim` | Drums | 0 |
+| 38 | `lt` | Drums | 0 |
+| 39 | `mt` | Drums | 0 |
+| 40 | `ht` | Drums | 0 |
+| 41 | `cr` | Drums | 0 |
+| 42 | `rd` | Drums | 0 |
+
+Strudel's short aliases, such as `saw`, `tri`, `sqr` and `sin`, become the same numbers. A sound the Device lacks,
+such as `gm_*` or piano, is not sent: the Library leaves the note out, with a message. A note whose sound does not
+belong to its Part, or that the Device does not know, is silent and counted as *skipped*.
+
+## 9. Messages to the page
+
+### Status
+
+```text
+43 session·2 cores count counters·2...
+```
+
+- `cores`: how many cores render sound, 2 or 1. One is a documented reduced mode, which the Library says once in the
+  log.
+- `count`: how many counters follow. Each counter is a 14-bit number since power-on, which wraps. The page uses the
+  differences.
+
+| Counter | Counts |
+|--:|---|
+| 0 *damaged* | frames dropped as damaged |
+| 1 *lost* | bundles missing in the `seq` count |
+| 2 *late* | timed records played late, at once |
+| 3 *too late* | timed records dropped as too late |
+| 4 *full* | timed records dropped because the waiting list was full |
+| 5 *refused* | frames from a session not in control, or before a hello |
+| 6 *skipped* | unknown frame types, records, controls and sounds |
+| 7 *dropped voices* | voices dropped to keep the audio on time |
+| 8 *late blocks* | audio blocks finished late |
+
+The Device sends a status after each welcome, and when a counter or `cores` changes, at most twice a second. The
+Library writes a line in Strudel's log when a counter grows, at most once for each kind at each evaluation.
+
+### Encoders, buttons and keys
+
+Plain MIDI on **channel 16**, so that they never mix with the channels of stock `.midi()`.
+
+| What | Message | Meaning |
+|---|---|---|
+| Encoder | `BF cc count`, `cc` 20 to 26 | KNOB 1 to 4, SELECT, ALGORITHM, PRESETS. `count`: clicks since power-on, modulo 128, clockwise counting up |
+| Button | `BF cc 7F` pressed, `BF cc 00` released, `cc` 102 to 115 | PLAY, SAVE, HOME, FX, SEL, ENV, LFO, EDIT, GLO, OCT-, OCT+, ARP, SEQ, REC |
+| Key | `9F note 64` pressed, `8F note 00` released | the MIDI note it plays, with the octave shift |
+
+- The page works out clicks as `((count - before + 64) mod 128) - 64`, so up to 63 clicks either way between two
+  messages.
+- The Device sends an encoder's count at most once per audio block (5.8 ms), the latest only.
+- The page uses KNOB 1 to 4, SELECT, ALGORITHM, PLAY, SAVE, HOME and the six mute buttons. The others are sent too, for
+  completeness, and the Device acts on them itself (PRESETS, OCT-, OCT+). MASTER is not sent.
+- Keys sound on the Device at once. No pattern receives them.
+
+## 10. Damaged, missing, late and excess
+
+The Device keeps one frame of ours (at most 240 bytes) while it arrives in the USB interrupt, checks it whole, then
+acts on it. Nothing is sent again: a note sent again would be late.
+
+| Case | What happens | Counter |
+|---|---|---|
+| `check` is wrong | the frame is dropped whole | *damaged* |
+| More than 240 bytes before `F7` | dropped | *damaged* |
+| Cut off by a new `F0` or a status byte before `F7` | dropped | *damaged* |
+| Shorter than its fixed fields, a record running past the frame's end, controls that are not a multiple of three, a text without `00` or too long | dropped whole | *damaged* |
+| A gap in `seq` | the missing bundles are counted | *lost* |
+| A timed record late by at most 100 ms | played at once | *late* |
+| A timed record late by more | dropped | *too late* |
+| The waiting list is full: room for at least 64 timed records | the new record is dropped | *full* |
+| A frame from a session not in control, or a bundle before any hello | dropped | *refused* |
+| An unknown frame type, record, control or sound | skipped, the rest is used | *skipped* |
+| A lost encoder message | the next count, or the next question, repairs it | - |
+| A lost button or key message towards the page | not repaired. Keys do not affect the page | - |
+| A lost answer | the session goes on. Five seconds without any answer end it | - |
+| A frame towards the page that is damaged | the page drops it | - |
+
+**Excess.** On Linux, frames sent faster than the Device reads them are lost without an error: 268 frames a second was
+the most at 90 % load ([test on the FM-1](https://github.com/spippoli/strudelino/issues/21)). The Library therefore sends
+**at most 100 frames in any second**, and the lost count shows if that is too many.
+
+## 11. Stock `.midi()`, without the Library
+
+A small layer for Strudel's own `.midi()` and any other sequencer. Notes can still hang here, so PLAY, a MIDI Stop and
+the release record release them.
+
+### Channels
+
+| Channel | Part |
+|---|---|
+| 1 to 4 | synth Parts 1 to 4 |
+| 10 | the drum Part |
+| others | ignored |
+
+- **Note on** with velocity above 0 plays the Part's current sound
+  ([ADR 0008](../docs/adr/0008-device-plays-alone-and-the-code-wins-on-return.md)) at that note, with
+  `gain = velocity / 127`, until its note off. It plays at once.
+- **Note off**, or note on with velocity 0, releases it. Drums ignore it and play the hit to its end.
+- Pitch bend, program change, aftertouch and other CCs are ignored.
+
+### Drums, General MIDI notes
+
+| Notes | Sound |
+|---|---|
+| 35, 36 | `bd` |
+| 37 | `rim` |
+| 38, 40 | `sd` |
+| 39 | `cp` |
+| 42, 44 | `hh` |
+| 46 | `oh` |
+| 41, 43 | `lt` |
+| 45, 47 | `mt` |
+| 48, 50 | `ht` |
+| 49, 52, 55, 57 | `cr` |
+| 51, 53, 59 | `rd` |
+
+Other notes are silent. Strudel's `.midi()` sends no note for a drum pattern without `note`, so such patterns are
+silent here: the documentation says so.
+
+### Control changes
+
+They change the Part's current sound, for the notes it holds and the next ones, as a knob does without Strudel. With
+`x = value / 127`:
+
+| CC | Control | Value |
+|--:|---|---|
+| 7 | volume of the Part | `x` |
+| 10 | `pan` | `value / 128` up to 64, then `0.5 + (value - 64) / 126`: 64 is the exact centre |
+| 71 | `lpq` | `50 x` |
+| 72 | `release` | `8 x²` s |
+| 73 | `attack` | `8 x²` s |
+| 74 | `lpf` | `20000 x⁴` Hz, at least 20 |
+| 75 | `decay` | `8 x²` s |
+| 91 | `room` | `x` |
+| 120, 123 | - | release every note of that channel |
+
+CCs for a control the Part's Engine lacks are ignored. These curves are those of Strudel's `midimap` with the same
+`min`, `max` and `exp`, so this map sends Strudel's own units:
+
+```js
+midimaps({ lino: {
+  pan: 10, room: 91,
+  lpq: { ccn: 71, max: 50 },
+  release: { ccn: 72, max: 8, exp: 0.5 },
+  attack: { ccn: 73, max: 8, exp: 0.5 },
+  lpf: { ccn: 74, max: 20000, exp: 0.25 },
+  decay: { ccn: 75, max: 8, exp: 0.5 },
+} })
+```
+
+### System messages
+
+| Message | What happens |
+|---|---|
+| Stop `FC` | as the release record: waiting notes forgotten, every note released |
+| Start `FA`, Continue `FB`, Clock `F8` | ignored. Stock `.midi()` sends Start at cycle 0 |
+
+## 12. Traffic limits
+
+| Way | Limit |
+|---|---|
+| Frames to the Device | at most 100 in any second, each at most 240 bytes |
+| Slider rows | at most 20 a second for each row, the latest only |
+| Questions | one a second, plus one at once after the answer to a welcome |
+| Status | at most two a second |
+| Encoder messages | at most one per encoder per audio block |
+
+The Device reads encoders and our SysEx in the interrupt, and never waits for the screen.
+
+## 13. Examples
+
+[`examples.json`](examples.json) holds an example of every message, record, control and sound in this file, as bytes
+and as meaning, with damaged and unknown ones, timing cases and stock `.midi()` messages. The tests of the firmware and
+of the Library read it. Its format is described at its top.
+
+[`test/`](test/) checks in CI that every example agrees with the layouts, sizes and tables here: `npm test` in this
+folder, with Node 24 and nothing to install. The code there is a reference for the tests only, not part of either side.

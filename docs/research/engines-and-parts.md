@@ -4,6 +4,8 @@ Research for [issue #9](https://github.com/spippoli/strudelino/issues/9), done o
 
 Labels: **[measured]** on the FM-1 in [#8](https://github.com/spippoli/strudelino/issues/8), **[simulated]** by the scripts here, **[read]** in source, **[assumed]** our guess. Nothing here ran on an FM-1, and nothing was judged by ear.
 
+**Update, 2026-12-20.** Drums and FM are now measured on the FM-1: 1.3 to 4.9 % a drum, 6.4 to 7.4 % a filtered FM voice ([figures](https://github.com/spippoli/strudelino/tree/prototype/drum-fm-cost/prototypes/drum-fm-cost)). `sim.py` uses them. The tables below were made before, with guesses. With measured costs, the budget by cost with mono supersaws cuts held notes in 0.7 / 0.0 / 7.9 % of cases on one core (published synth patterns, ours sparse, ours dense) and 0.1 / 0.0 / 0.2 % on two. The recommendations do not change.
+
 ## Summary
 
 - **Share the voices and budget them by cost.** It is the only policy tested that stays under the load ceiling and still keeps most notes. Fixed voices per Part lose many more held notes. [simulated]

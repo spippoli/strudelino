@@ -8,8 +8,12 @@ import collections, json, math, re, statistics as st, sys
 SAW, SAWS2, SAWS3, SUPER_MONO, SUPER_STEREO, LADDER = 5.8, 6.8, 7.8, 11.7, 17.5, .6
 FIXED = 1.9 + 4.2 + 3.7 + 3 * 1.0      # no voices; delay and reverb; one fuzz; three more down-sampled channels (two sends, right side)
 CEILING = 75.                          # highest clean USB recording was at 82 %
-# --- NOT measured: low, middle, high guess
-GUESS = {'drum': (2., 5., 10.), 'fm': (4., 8., 14.)}
+# --- measured on the Device with prototypes/drum-fm-cost. Three cases: all drums at 1x; hats and cymbals at 1x, the rest at 2x; all at 2x.
+# FM with filter C: two sines, two sines, three sines
+METAL, SNARE, CLAP, SKIN = (1.52, 1.52, 3.05), (2.44, 4.88, 4.88), (1.26, 2.52, 2.52), (1.50, 3.01, 3.01)
+DRUM_COST = dict(hh=METAL, oh=METAL, cr=METAL, rd=METAL, sh=METAL, cb=METAL, tb=METAL, sd=SNARE, rim=SNARE, cp=CLAP)     # every other name: SKIN
+CASES = ('drums at 1x, FM two sines', 'hats at 1x, FM two sines', 'drums at 2x, FM three sines')
+GUESS = {'drum': (2.44, 3.01, 4.88), 'fm': (6.41, 6.41, 7.40)}      # 'drum' here only sizes the fixed policy
 # natural length of a drum in seconds, our guess
 DRUM = dict(bd=.35, sd=.22, hh=.07, oh=.35, cp=.25, rim=.06, lt=.4, mt=.35, ht=.3, cr=1.2, rd=.8, sh=.08, cb=.25, tb=.15, perc=.2, misc=.2, fx=.3, sbd=.5, goabd=.5)
 SYNTH = {'sawtooth': 'saw', 'saw': 'saw', 'supersaw': 'super', 'triangle': 'tri', 'tri': 'tri', 'square': 'pulse', 'sqr': 'pulse', 'pulse': 'pulse', 'sine': 'sine', 'sin': 'sine',
@@ -34,6 +38,7 @@ class Model:
         s.cores, s.stereo, s.guess, s.fallback, s.tail, s.drum1 = cores, stereo, guess, fallback, tail, drum1
         s.room = [ceiling - FIXED] + [ceiling] * (cores - 1); s.ceiling = ceiling
     def cost(s, kind, e):
+        if kind == 'drum': return DRUM_COST.get(classify(e)[1], SKIN)[s.guess]
         if kind in GUESS: return GUESS[kind][s.guess]
         c = {'super': SUPER_STEREO if s.stereo else SUPER_MONO, 'pulse': SAWS2, 'gm': SAWS2}.get(kind, SAW)     # sine, triangle and noise: assumed not above one saw
         if kind == 'super' and num(e.get('unison'), 5) <= 3: c = SAWS3
@@ -227,7 +232,7 @@ def s_steal(ps):
 def s_cost(ps):
     rows = []
     G = groups(ps)
-    cases = [('base case', {})] + [(f'drums {GUESS["drum"][i]:.0f} %, FM {GUESS["fm"][i]:.0f} %', dict(guess=i)) for i in (0, 2)] + [
+    cases = [('base case', {})] + [(CASES[i], dict(guess=i)) for i in (0, 2)] + [
         ('`gm_*` and piano silent', dict(fallback=False)), ('tails twice as long', dict(tail=2.07)), ('every drum hit its own voice', dict(drum1=False)), ('ceiling 82 %', dict(ceiling=82.)), ('ceiling 65 %', dict(ceiling=65.))]
     for cn, kw in cases:
         row = [cn]

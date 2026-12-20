@@ -34,7 +34,7 @@ When goals conflict, the higher one wins:
 Settle these with the user and record each as an ADR in `docs/adr/`. Do not pick one silently while implementing.
 
 - USB protocol: MIDI CC/NRPN, SysEx or a mix
-- Library name, API and hosting
+- Library hosting
 
 ## Facts to design around
 

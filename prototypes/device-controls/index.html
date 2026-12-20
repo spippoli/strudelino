@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototype: Device controls</title>
+<!-- PROTOTYPE, throwaway. Three ways, and a recommended mix, for how the Device's keys, buttons and screen could work. Nothing here talks to an FM-1 or to
+     Strudel. The panel's layout follows fm1-base web/fm1panel.js (3a13209), redrawn. Screen font: Terminus, SIL OFL 1.1,
+     see Terminus-LICENSE.txt. -->
+<style>
+  :root { --bg:#f3f2ee; --ink:#1d1f22; --soft:#5d6168; --line:#cfcdc6; --card:#fff; --accent:#a33c14; color-scheme: light }
+  * { box-sizing: border-box }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, sans-serif }
+  h1 { font-size: 20px; margin: 0 } h2 { font-size: 15px; margin: 0 0 8px }
+  header, main { padding: 14px 22px } header { display: flex; flex-wrap: wrap; gap: 10px 26px; align-items: center; border-bottom: 1px solid var(--line) }
+  .seg { display: flex; border: 1px solid var(--ink); border-radius: 6px; overflow: hidden }
+  .seg button { border: 0; border-right: 1px solid var(--ink); background: var(--card); color: var(--ink); font: inherit; padding: 5px 13px; cursor: pointer }
+  .seg button:last-child { border: 0 } .seg button[aria-pressed=true] { background: var(--ink); color: #fff }
+  label { display: flex; align-items: center; gap: 7px } select, .plain { font: inherit; font-size: 14px; padding: 4px 9px; border: 1px solid #8b8c8e; border-radius: 5px; background: var(--card); color: var(--ink) }
+  .plain { cursor: pointer } :focus-visible { outline: 3px solid #1769d2; outline-offset: 2px }
+  main { display: grid; grid-template-columns: 1000px 480px; gap: 20px 26px; align-items: start }
+  @media (max-width: 1540px) { main { grid-template-columns: 1000px } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 13px 16px }
+  #idea { margin: 0; padding: 10px 22px; border-bottom: 1px solid var(--line); background: var(--card) }
+  #device { position: relative; width: 1000px; height: 640px; background: #3a3d42; border-radius: 44px; user-select: none; touch-action: none }
+  #device .tray { position: absolute; background: #26282c; border-radius: 16px }
+  #device .lab { position: absolute; color: #e8e8ea; font: 600 14px/1 system-ui; transform: translate(-50%,-50%); pointer-events: none; white-space: nowrap }
+  #device .sub { color: #b9bbc0; font-weight: 500; font-size: 12px }
+  #screen { position: absolute; left: 298px; top: 42px; width: 240px; height: 240px; background: #000; box-shadow: 0 0 0 8px #111214 }
+  #big { display: block; width: 480px; height: 480px; image-rendering: pixelated; background: #000; border-radius: 4px }
+  .knob { position: absolute; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; border: 3px solid #55595f; background: #1f2124; cursor: ns-resize; padding: 0 }
+  .knob i { position: absolute; left: 50%; top: 4px; width: 4px; height: 13px; margin-left: -2px; background: #e8e8ea; border-radius: 2px; transform-origin: 2px 21px }
+  .btn { position: absolute; border: 1.5px solid #55595f; border-radius: 9px; background: #2e3135; color: #e8e8ea; font: 600 13px/1.1 system-ui; cursor: pointer; padding: 0 }
+  .btn::after { content: ""; position: absolute; left: 25%; right: 25%; bottom: 5px; height: 4px; border-radius: 2px; background: var(--led, #17181a) }
+  .key { position: absolute; border: 0; border-radius: 20px; background: #d9dadc; cursor: pointer; padding: 0 }
+  .key.black { background: #a9abb0 }
+  .key::after { content: ""; position: absolute; left: 50%; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; bottom: 12px; background: var(--led, #77797d) }
+  .key.held, .btn.held { transform: translateY(2px); filter: brightness(1.25) }
+  .key span { font: 600 12px/1 ui-monospace, monospace; color: #3c3e42; position: absolute; left: 0; right: 0; top: 12px; text-align: center }
+  pre { margin: 0; font: 14px/1.65 ui-monospace, monospace; white-space: pre-wrap } pre b { border-radius: 3px; padding: 0 4px; color: #111 } pre .muted { color: #777b80 } pre .new { background: #e6f3e6 } pre .bad { background: #f9d9d2 }
+  #log { font-size: 13px; line-height: 1.5; min-height: 158px }
+  .row { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; margin: 10px 0 0 } .soft { color: var(--soft) } .side, .left { display: grid; gap: 20px }
+  table { border-collapse: collapse; width: 100%; font-size: 14px } td, th { text-align: left; padding: 4px 10px 4px 0; border-top: 1px solid var(--line); vertical-align: top } th { white-space: nowrap }
+  #step { min-height: 48px; margin: 10px 0 0; font-size: 16px } ul { margin: 0; padding-left: 19px } .two { display: grid; grid-template-columns: 1fr 1fr; gap: 20px }
+</style>
+
+<header>
+  <h1>Prototype: Device controls</h1>
+  <div class="seg" id="props" aria-label="Proposal"></div>
+  <label>Keys <select id="keys"><option value="direct">sound at once on the Device<option value="pattern">go through a pattern<option value="both">both: at once, and sent to the page</select></label>
+  <label>Connection <select id="conn"><option value="ok">Strudel connected<option value="gone">no Strudel (cable out or page closed)<option value="fwOld">FM-1 too old for the page<option value="libOld">page too old for the FM-1</select></label>
+  <label><input type="checkbox" id="snd"> Key sound from this computer</label>
+  <button class="plain" id="reset">Start over</button>
+</header>
+<p id="idea"></p>
+
+<main>
+  <div class="left">
+    <div id="device"><canvas id="screen" width="240" height="240" aria-label="Device screen, real pixel size"></canvas></div>
+    <section class="card">
+      <h2>The code in Strudel <span class="soft" id="cstate"></span></h2>
+      <pre id="code"></pre>
+      <div class="row"><button class="plain" id="edit">Type an edit</button><button class="plain" id="break">Type a mistake</button><button class="plain" id="fix">Undo the typing</button></div>
+    </section>
+    <div class="two">
+      <section class="card"><h2>What each control does here</h2><table id="map"></table></section>
+      <section class="card"><h2>What this asks of the USB protocol</h2><ul id="proto"></ul></section>
+    </div>
+  </div>
+  <div class="side">
+    <div><canvas id="big" width="480" height="480" aria-label="Device screen, enlarged twice"></canvas>
+      <p class="soft" id="cost" style="margin:6px 0 0; min-height:66px"></p></div>
+    <section class="card">
+      <h2>Guided scenarios</h2>
+      <div class="row" id="scen" style="margin:0"></div>
+      <p id="step" aria-live="polite">Pick one, then press Next. Each step works the panel for you.</p>
+      <button class="plain" id="next" disabled>Next</button>
+    </section>
+    <section class="card"><h2>Over USB</h2><pre id="log"></pre></section>
+    <section class="card soft">
+      <h2>Working the panel</h2>
+      Mouse: wheel or drag up and down on a knob; click buttons and keys.<br>
+      Keyboard: Tab reaches every control; arrows turn the focused knob, Enter presses the focused button.
+      U I O P pick KNOB 1-4, [ and ] turn SELECT, Space is PLAY. Letters on the keys play them.<br>
+      Light colours are invented, apart from PLAY's red and green. Screen pixels and fonts are what fm1-base can draw.
+    </section>
+  </div>
+</main>
+
+<script>
+'use strict';
+const FONT = /* FONT */{"XS": {"w": 6, "h": 12, "d": "AAAAAAAAAAAAAAAAAAAgICAgIAAgIAAAAFBQUAAAAAAAAAAAAABQUPhQUPhQUAAAAAAgcKigcCiocCAAAABIqFAQIChUSAAAAAAgUFAgaJCQaAAAACAgIAAAAAAAAAAAAAAQIEBAQEAgEAAAAABAIBAQEBAgQAAAAAAAAFAg+CBQAAAAAAAAACAg+CAgAAAAAAAAAAAAAAAgIEAAAAAAAAAA+AAAAAAAAAAAAAAAAAAgIAAAAAAICBAQICBAQAAAAABwiJioyIiIcAAAAAAgYCAgICAgcAAAAABwiIgIECBA+AAAAABwiAgwCAiIcAAAAAAIGChIiPgICAAAAAD4gIDwCAiIcAAAAABwgIDwiIiIcAAAAAD4CAgQECAgIAAAAABwiIhwiIiIcAAAAABwiIiIeAgIcAAAAAAAACAgAAAgIAAAAAAAACAgAAAgIEAAAAAACBAgQCAQCAAAAAAAAPgAAPgAAAAAAAAAQCAQCBAgQAAAAABwiIgQIAAgIAAAAABwiJioqJiAeAAAAABwiIiI+IiIiAAAAADwiIjwiIiI8AAAAABwiICAgICIcAAAAADgkIiIiIiQ4AAAAAD4gIDwgICA+AAAAAD4gIDwgICAgAAAAABwiICAuIiIcAAAAACIiIj4iIiIiAAAAABwICAgICAgcAAAAAA4EBAQEJCQYAAAAACIkKDAwKCQiAAAAACAgICAgICA+AAAAACI2KioiIiIiAAAAACIiMiomIiIiAAAAABwiIiIiIiIcAAAAADwiIiI8ICAgAAAAABwiIiIiIiocAgAAADwiIiI8KCQiAAAAABwiIBwCAiIcAAAAAD4ICAgICAgIAAAAACIiIiIiIiIcAAAAACIiIhQUFAgIAAAAACIiIiIqKjYiAAAAACIiFAgIFCIiAAAAACIiFBQICAgIAAAAAD4CBAgQICA+AAAAABwQEBAQEBAcAAAAABAQCAgEBAICAAAAABwEBAQEBAQcAAAACBQiAAAAAAAAAAAAAAAAAAAAAAAAPgAQCAAAAAAAAAAAAAAAAAAAHAIeIiIeAAAAACAgPCIiIiI8AAAAAAAAHCIgICIcAAAAAAICHiIiIiIeAAAAAAAAHCI+ICAeAAAAAAYIHAgICAgIAAAAAAAAHiIiIiIeAhwAACAgPCIiIiIiAAAACAgAGAgICAgcAAAAAgIABgICAgICEgwAABAQEhQYGBQSAAAAABgICAgICAgcAAAAAAAAPCoqKioqAAAAAAAAPCIiIiIiAAAAAAAAHCIiIiIcAAAAAAAAPCIiIiI8ICAAAAAAHiIiIiIeAgIAAAAALjAgICAgAAAAAAAAHiAcAgI8AAAAAAgIHAgICAgGAAAAAAAAIiIiIiIeAAAAAAAAIiIUFAgIAAAAAAAAIiIqKiocAAAAAAAAIhQICBQiAAAAAAAAIiIiIiIeAhwAAAAAPgQIECA+AAAAAAYICBAICAgGAAAAAAgICAgICAgIAAAAABgEBAIEBAQYAAAAEiokAAAAAAAAAAA"}, "S": {"w": 8, "h": 16, "d": "AAAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEAAQEAAAAAAAJCQkAAAAAAAAAAAAAAAAAAAkJCR+JCR+JCQkAAAAAAAQEHySkJB8EhKSfBAQAAAAAGSUaAgQECAsUkwAAAAAAAAYJCQYMEpEREQ6AAAAAAAQEBAAAAAAAAAAAAAAAAAAAAgQICAgICAgEAgAAAAAAAAgEAgICAgICBAgAAAAAAAAAAAAJBh+GCQAAAAAAAAAAAAAABAQfBAQAAAAAAAAAAAAAAAAAAAAABAQIAAAAAAAAAAAAAB+AAAAAAAAAAAAAAAAAAAAAAAAEBAAAAAAAAAEBAgIEBAgIEBAAAAAAAAAPEJCRkpSYkJCPAAAAAAAAAgYKAgICAgICD4AAAAAAAA8QkICBAgQIEB+AAAAAAAAPEJCAhwCAkJCPAAAAAAAAAIGChIiQn4CAgIAAAAAAAB+QEBAfAICAkI8AAAAAAAAHCBAQHxCQkJCPAAAAAAAAH4CAgQECAgQEBAAAAAAAAA8QkJCPEJCQkI8AAAAAAAAPEJCQkI+AgIEOAAAAAAAAAAAABAQAAAAEBAAAAAAAAAAAAAQEAAAABAQIAAAAAAAAAQIECBAIBAIBAAAAAAAAAAAAH4AAH4AAAAAAAAAAAAAQCAQCAQIECBAAAAAAAAAPEJCQgQICAAICAAAAAAAAHyCnqKioqaagH4AAAAAAAA8QkJCQn5CQkJCAAAAAAAAfEJCQnxCQkJCfAAAAAAAADxCQkBAQEBCQjwAAAAAAAB4REJCQkJCQkR4AAAAAAAAfkBAQHhAQEBAfgAAAAAAAH5AQEB4QEBAQEAAAAAAAAA8QkJAQE5CQkI8AAAAAAAAQkJCQn5CQkJCQgAAAAAAADgQEBAQEBAQEDgAAAAAAAAOBAQEBAQEREQ4AAAAAAAAQkRIUGBgUEhEQgAAAAAAAEBAQEBAQEBAQH4AAAAAAACCxqqSkoKCgoKCAAAAAAAAQkJCYlJKRkJCQgAAAAAAADxCQkJCQkJCQjwAAAAAAAB8QkJCQnxAQEBAAAAAAAAAPEJCQkJCQkJKPAIAAAAAAHxCQkJCfFBIREIAAAAAAAA8QkBAPAICQkI8AAAAAAAA/hAQEBAQEBAQEAAAAAAAAEJCQkJCQkJCQjwAAAAAAABCQkJCQiQkJBgYAAAAAAAAgoKCgoKSkqrGggAAAAAAAEJCJCQYGCQkQkIAAAAAAACCgkREKBAQEBAQAAAAAAAAfgICBAgQIEBAfgAAAAAAADggICAgICAgIDgAAAAAAABAQCAgEBAICAQEAAAAAAAAOAgICAgICAgIOAAAAAAAEChEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAH4AABAIAAAAAAAAAAAAAAAAAAAAAAAAADwCPkJCQj4AAAAAAABAQEB8QkJCQkJ8AAAAAAAAAAAAPEJAQEBCPAAAAAAAAAICAj5CQkJCQj4AAAAAAAAAAAA8QkJ+QEA8AAAAAAAADhAQfBAQEBAQEAAAAAAAAAAAAD5CQkJCQj4CAjwAAABAQEB8QkJCQkJCAAAAAAAAEBAAMBAQEBAQOAAAAAAAAAQEAAwEBAQEBARERDgAAABAQEBCREhwSERCAAAAAAAAMBAQEBAQEBAQOAAAAAAAAAAAAPySkpKSkpIAAAAAAAAAAAB8QkJCQkJCAAAAAAAAAAAAPEJCQkJCPAAAAAAAAAAAAHxCQkJCQnxAQEAAAAAAAAA+QkJCQkI+AgICAAAAAAAAXmBAQEBAQAAAAAAAAAAAAD5AQDwCAnwAAAAAAAAQEBB8EBAQEBAOAAAAAAAAAAAAQkJCQkJCPgAAAAAAAAAAAEJCQiQkGBgAAAAAAAAAAACCgpKSkpJ8AAAAAAAAAAAAQkIkGCRCQgAAAAAAAAAAAEJCQkJCQj4CAjwAAAAAAAB+BAgQIEB+AAAAAAAADBAQECAQEBAQDAAAAAAAABAQEBAQEBAQEBAAAAAAAAAwCAgIBAgICAgwAAAAAABikowAAAAAAAAAAAAAAAA="}, "B": {"w": 8, "h": 16, "d": "AAAAAAAAAAAAAAAAAAAAAAAAGBgYGBgYGAAYGAAAAAAAZmZmAAAAAAAAAAAAAAAAAABsbGz+bGz+bGxsAAAAAAAQEHzW0NB8FhbWfBAQAAAAAGbWbAwYGDA2a2YAAAAAAAA4bGw4dtzMzNx2AAAAAAAYGBgAAAAAAAAAAAAAAAAAAAwYMDAwMDAwGAwAAAAAAAAwGAwMDAwMDBgwAAAAAAAAAAAAbDj+OGwAAAAAAAAAAAAAABgYfhgYAAAAAAAAAAAAAAAAAAAAABgYMAAAAAAAAAAAAAD+AAAAAAAAAAAAAAAAAAAAAAAAGBgAAAAAAAAGBgwMGBgwMGBgAAAAAAAAfMbGzt725sbGfAAAAAAAABg4eBgYGBgYGH4AAAAAAAB8xsYGDBgwYMD+AAAAAAAAfMbGBjwGBsbGfAAAAAAAAAYOHjZmxv4GBgYAAAAAAAD+wMDA/AYGBsZ8AAAAAAAAPGDAwPzGxsbGfAAAAAAAAP4GBgwMGBgwMDAAAAAAAAB8xsbGfMbGxsZ8AAAAAAAAfMbGxsZ+BgYMeAAAAAAAAAAAABgYAAAAGBgAAAAAAAAAAAAYGAAAABgYMAAAAAAAAAYMGDBgMBgMBgAAAAAAAAAAAP4AAP4AAAAAAAAAAAAAYDAYDAYMGDBgAAAAAAAAfMbGxgwYGAAYGAAAAAAAAHzGztbW1tbOwH4AAAAAAAB8xsbGxv7GxsbGAAAAAAAA/MbGxvzGxsbG/AAAAAAAAHzGxsDAwMDGxnwAAAAAAAD4zMbGxsbGxsz4AAAAAAAA/sDAwPjAwMDA/gAAAAAAAP7AwMD4wMDAwMAAAAAAAAB8xsbAwN7GxsZ8AAAAAAAAxsbGxv7GxsbGxgAAAAAAADwYGBgYGBgYGDwAAAAAAAAeDAwMDAwMzMx4AAAAAAAAxsbM2PDw2MzGxgAAAAAAAMDAwMDAwMDAwP4AAAAAAACCxu7+1sbGxsbGAAAAAAAAxsbG5vbezsbGxgAAAAAAAHzGxsbGxsbGxnwAAAAAAAD8xsbGxvzAwMDAAAAAAAAAfMbGxsbGxsbefAYAAAAAAPzGxsbG/PDYzMYAAAAAAAB8xsDAfAYGxsZ8AAAAAAAA/xgYGBgYGBgYGAAAAAAAAMbGxsbGxsbGxnwAAAAAAADGxsbGxmxsbDg4AAAAAAAAxsbGxsbW/u7GggAAAAAAAMbGbGw4OGxsxsYAAAAAAADDw2ZmPBgYGBgYAAAAAAAA/gYGDBgwYMDA/gAAAAAAADwwMDAwMDAwMDwAAAAAAABgYDAwGBgMDAYGAAAAAAAAPAwMDAwMDAwMPAAAAAAAGDxmAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP4AADAYAAAAAAAAAAAAAAAAAAAAAAAAAHwGfsbGxn4AAAAAAADAwMD8xsbGxsb8AAAAAAAAAAAAfMbAwMDGfAAAAAAAAAYGBn7GxsbGxn4AAAAAAAAAAAB8xsb+wMB8AAAAAAAAHjAw/DAwMDAwMAAAAAAAAAAAAH7GxsbGxn4GBnwAAADAwMD8xsbGxsbGAAAAAAAAGBgAOBgYGBgYPAAAAAAAAAYGAA4GBgYGBgZmZjwAAADAwMDGzNjw2MzGAAAAAAAAOBgYGBgYGBgYPAAAAAAAAAAAAPzW1tbW1tYAAAAAAAAAAAD8xsbGxsbGAAAAAAAAAAAAfMbGxsbGfAAAAAAAAAAAAPzGxsbGxvzAwMAAAAAAAAB+xsbGxsZ+BgYGAAAAAAAA3vDgwMDAwAAAAAAAAAAAAH7AwHwGBvwAAAAAAAAwMDD8MDAwMDAeAAAAAAAAAAAAxsbGxsbGfgAAAAAAAAAAAMbGxmxsODgAAAAAAAAAAADGxtbW1tZ8AAAAAAAAAAAAxsZsOGzGxgAAAAAAAAAAAMbGxsbGxn4GBnwAAAAAAAD+DBgwYMD+AAAAAAAAHDAwMGAwMDAwHAAAAAAAABgYGBgYGBgYGBgAAAAAAABwGBgYDBgYGBhwAAAAAABz284AAAAAAAAAAAAAAAA="}, "M": {"w": 12, "h": 24, "d": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGAAYABgAGAAYABgAGAAYABgAGAAAAAAAGAAYABgAAAAAAAAAAAAAAAAAAABmAGYAZgBmAGYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAZgBmAGYAZgH/gGYAZgBmAGYAZgH/gGYAZgBmAGYAAAAAAAAAAAAAAAAAAAAAABgAGAB+ANsBmYGYAZgA2AB+ABsAGYAZgZmA2wB+ABgAGAAAAAAAAAAAAAAAAAAAAAAAAADjAbMBtgDmAAwADAAYABgAMAAwAGcAbYDNgMcAAAAAAAAAAAAAAAAAAAAAAAAAOABsAMYAxgDGAGwAOAB5gM2BhwGDAYMBhwDNgHmAAAAAAAAAAAAAAAAAAAAYABgAGAAYABgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAAYADAAMABgAGAAYABgAGAAYABgADAAMAAYAAwAAAAAAAAAAAAAAAAAAAAAAAAAYAAwABgAGAAMAAwADAAMAAwADAAMABgAGAAwAGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABgwDGAGwAOAP/gDgAbADGAYMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGAAYABgAGAH/gBgAGAAYABgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABgAGAAYABgAMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAH/gAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGAAYABgAAAAAAAAAAAAAAAAAAAAAAAAAAAADAAMABgAGAAwADAAYABgAMAAwAGAAYADAAMAAAAAAAAAAAAAAAAAAAAAAAAAAfgDDAYGBgYGDgYeBjYGZgbGB4YHBgYGBgYDDAH4AAAAAAAAAAAAAAAAAAAAAAAAAGAA4AHgA2AAYABgAGAAYABgAGAAYABgAGAAYAP8AAAAAAAAAAAAAAAAAAAAAAAAAfgDDAYGBgYGBgAGAAwAGAAwAGAAwAGAAwAGAAf+AAAAAAAAAAAAAAAAAAAAAAAAAfgDDAYGAAYABgAGAAwA+AAMAAYABgAGBgYDDAH4AAAAAAAAAAAAAAAAAAAAAAAAAAYADgAeADYAZgDGAYYDBgYGBgYGBgf+AAYABgAGAAAAAAAAAAAAAAAAAAAAAAAAB/4GAAYABgAGAAYAB/gADAAGAAYABgAGBgYDDAH4AAAAAAAAAAAAAAAAAAAAAAAAAfwDAAYABgAGAAYAB/gGDAYGBgYGBgYGBgYDDAH4AAAAAAAAAAAAAAAAAAAAAAAAB/4GBgYGAAYADAAMABgAGAAwADAAYABgAGAAYABgAAAAAAAAAAAAAAAAAAAAAAAAAfgDDAYGBgYGBgYGAwwB+AMMBgYGBgYGBgYDDAH4AAAAAAAAAAAAAAAAAAAAAAAAAfgDDAYGBgYGBgYGBgYDBgH+AAYABgAGAAYADAP4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAYABgAGAAAAAAAAAAAABgAGAAYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAYABgAGAAAAAAAAAAAABgAGAAYABgAMAAAAAAAAAAAAAAAAAAAAAAAAwAGAAwAGAAwAGAAwAGAAMAAYAAwABgADAAGAAMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAf+AAAAAAAAAAAH/gAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABgADAAGAAMAAYAAwABgADAAYADAAYADAAYADAAYAAAAAAAAAAAAAAAAAAAAAAAAAAfgDDAYGBgYGBgAMABgAMABgAGAAAAAAAGAAYABgAAAAAAAAAAAAAAAAAAAAAAAAA/gGDAwGDD4MZgzGDMYMxgzGDMYMZgw+DAAGAAP+AAAAAAAAAAAAAAAAAAAAAAAAAfgDDAYGBgYGBgYGBgYGBgf+BgYGBgYGBgYGBgYGAAAAAAAAAAAAAAAAAAAAAAAAB/gGDAYGBgYGBgYMB/gGDAYGBgYGBgYGBgYGDAf4AAAAAAAAAAAAAAAAAAAAAAAAAfgDDAYGBgYGAAYABgAGAAYABgAGAAYGBgYDDAH4AAAAAAAAAAAAAAAAAAAAAAAAB/gGDAYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGDAf4AAAAAAAAAAAAAAAAAAAAAAAAB/4GAAYABgAGAAYABgAH+AYABgAGAAYABgAGAAf+AAAAAAAAAAAAAAAAAAAAAAAAB/4GAAYABgAGAAYABgAH+AYABgAGAAYABgAGAAYAAAAAAAAAAAAAAAAAAAAAAAAAAfgDDAYGBgYGAAYABgAGPgYGBgYGBgYGBgYDDAH4AAAAAAAAAAAAAAAAAAAAAAAABgYGBgYGBgYGBgYGBgYH/gYGBgYGBgYGBgYGBgYGAAAAAAAAAAAAAAAAAAAAAAAAAfgAYABgAGAAYABgAGAAYABgAGAAYABgAGAAYAH4AAAAAAAAAAAAAAAAAAAAAAAAAD8ADAAMAAwADAAMAAwADAAMAAwGDAYMBgwDGAHwAAAAAAAAAAAAAAAAAAAAAAAABgYGDAYYBjAGYAbAB4AHAAeABsAGYAYwBhgGDAYGAAAAAAAAAAAAAAAAAAAAAAAABgAGAAYABgAGAAYABgAGAAYABgAGAAYABgAGAAf+AAAAAAAAAAAAAAAAAAAAAAAACAIMBg4ODx4NtgzmDEYMBgwGDAYMBgwGDAYMBgwGAAAAAAAAAAAAAAAAAAAAAAAABgYGBgYGBgYHBgeGBsYGZgY2Bh4GDgYGBgYGBgYGAAAAAAAAAAAAAAAAAAAAAAAAAfgDDAYGBgYGBgYGBgYGBgYGBgYGBgYGBgYDDAH4AAAAAAAAAAAAAAAAAAAAAAAAB/gGDAYGBgYGBgYGBgwH+AYABgAGAAYABgAGAAYAAAAAAAAAAAAAAAAAAAAAAAAAAfgDDAYGBgYGBgYGBgYGBgYGBgYGBgYGBmYDPAH4AAwABgAAAAAAAAAAAAAAAAAAB/gGDAYGBgYGBgYGBgwH+AeABsAGYAYwBhgGDAYGAAAAAAAAAAAAAAAAAAAAAAAAAfgDDAYGBgAGAAYAAwAB+AAMAAYABgAGBgYDDAH4AAAAAAAAAAAAAAAAAAAAAAAAB/4AYABgAGAAYABgAGAAYABgAGAAYABgAGAAYABgAAAAAAAAAAAAAAAAAAAAAAAABgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYDDAH4AAAAAAAAAAAAAAAAAAAAAAAABgYGBgYGBgYDDAMMAwwDDAGYAZgBmADwAPAAYABgAAAAAAAAAAAAAAAAAAAAAAAADAYMBgwGDAYMBgwGDAYMBgxGDOYNtg8eDg4MBggCAAAAAAAAAAAAAAAAAAAAAAAABgYGBgMMAwwBmAGYAPAAYADwAZgBmAMMAwwGBgYGAAAAAAAAAAAAAAAAAAAAAAAABgYGBgMMAwwBmAGYAPAA8ABgAGAAYABgAGAAYABgAAAAAAAAAAAAAAAAAAAAAAAAB/4ABgAGAAYADAAYADAAYADAAYADAAYABgAGAAf+AAAAAAAAAAAAAAAAAAAAAAAAAfABgAGAAYABgAGAAYABgAGAAYABgAGAAYABgAHwAAAAAAAAAAAAAAAAAAAAAAAAAAADAAMAAYABgADAAMAAYABgADAAMAAYABgADAAMAAAAAAAAAAAAAAAAAAAAAAAAAfAAMAAwADAAMAAwADAAMAAwADAAMAAwADAAMAHwAAAAAAAAAAAAAAAAAAAAYADwAZgDDAYGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAH/gAAAAAAAA"}, "L": {"w": 16, "h": 32, "d": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAAAAAAAAAA4ADgAOAA4AAAAAAAAAAAAAAAAAAAAAAAAAAABxwHHAccBxwHHAccAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHHAccBxwHHAccH/8f/wccBxwHHAccBxwHHB//H/8HHAccBxwHHAccAAAAAAAAAAAAAAAAAAAAAAAAAAAA4ADgAOAH/A/+Hu8c5xzgHOAc4B7gD/wH/gDvAOcA5wDnHOce7w/+B/wA4ADgAOAAAAAAAAAAAAAAAAAAAAAAAAAAAAfHD+cO7g7uD/wH3AA4ADgAcABwAOAA4AHAAcADvgP/B3cHdw5/Dj4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD8Af4DhwOHA4cDhwOHAc4A/AD4AfzjjucHxwOHA4cDhwOHh8P+4fzgAAAAAAAAAAAAAAAAAAAAAAAAAAA4ADgAOAA4ADgAOAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4AHAA4AHAAcADgAOAA4ADgAOAA4ADgAOAA4ADgAHAAcAA4ABwADgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADgAHAAOAAcABwADgAOAA4ADgAOAA4ADgAOAA4ADgAcABwAOABwAOAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAODgccA7gB8ADgH/8f/wDgAfADuAccDg4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOAA4ADgAOAA4B//H/8A4ADgAOAA4ADgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADgAOAA4ADgAcADgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAH/8f/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOAA4ADgAOAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABwAHAA4ADgAcABwAOAA4AHAAcADgAOABwAHAA4ADgAcABwAOAA4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB/wP/h4PHAccBxwPHB8cPxx3HOcdxx+HHwceBxwHHAccBx4PD/4H/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADgAeAD4AfgB+AA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4Af8B/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAH/A/+Hg8cBxwHHAccBwAHAA4AHAA4AHAA4AHAA4AHAA4AHAAf/x//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB/wP/h4PHAccBwAHAAcABwAPA/4D/gAPAAcABwAHHAccBx4PD/4H/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHAA8AHwA/AHcA5wHHA4cHBw4HHAccBxwHH/8f/wAHAAcABwAHAAcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAf/x//HAAcABwAHAAcABwAH/wf/gAPAAcABwAHAAcABxwHHgcP/gf8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB/4P/h4AHAAcABwAHAAcAB/8H/4cDxwHHAccBxwHHAccBx4PD/4H/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB//H/8cBxwHHAccDgAOABwAHAA4ADgAcABwAOAA4ADgAOAA4ADgAOAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAH/A/+Hg8cBxwHHAccBxwHHg8P/g/+Hg8cBxwHHAccBxwHHg8P/gf8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB/wP/h4PHAccBxwHHAccBxwHHgcP/wf/AAcABwAHAAcABwAPD/4P/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADgAOAA4ADgAAAAAAAAAAAAAAAAAOAA4ADgAOAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4ADgAOAA4AAAAAAAAAAAAAAAAADgAOAA4ADgAcADgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAcADgAcADgAcADgAcADgAcADgAOAAcAA4ABwADgAHAAOAAcAA4ABwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB//H/8AAAAAAAAAAB//H/8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOAAcAA4ABwADgAHAAOAAcAA4ABwAHAA4AHAA4AHAA4AHAA4AHAA4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB/wP/h4PHAccBxwHHAcADgAcADgAcADgAOAA4AAAAAAA4ADgAOAA4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAf+D/8eA5wBnH+c/53jncOdw53DncOdw53Dneec/5x9nAAeAA//h/+AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAH/A/+Hg8cBxwHHAccBxwHHAccBx//H/8cBxwHHAccBxwHHAccBxwHAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAH/wf/hwPHAccBxwHHAccDh/8H/wcDhwHHAccBxwHHAccBxwPH/4f/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAf8D/4eDxwHHAccABwAHAAcABwAHAAcABwAHAAcABwHHAceDw/+B/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAf8B/8HB4cDhwHHAccBxwHHAccBxwHHAccBxwHHAccBxwOHB4f/B/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAH/8f/xwAHAAcABwAHAAcABwAH/gf+BwAHAAcABwAHAAcABwAH/8f/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB//H/8cABwAHAAcABwAHAAcAB/4H/gcABwAHAAcABwAHAAcABwAHAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAH/A/+Hg8cBxwHHAAcABwAHAAcfxx/HAccBxwHHAccBxwHHg8P/gf8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHAccBxwHHAccBxwHHAccBxwHH/8f/xwHHAccBxwHHAccBxwHHAccBwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP4A/gA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4AP4A/gAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP4A/gA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOHA4cDhwOHh4P/Af4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHAMcBxwOHBwcOBxwHOAdwB+AHwAfAB+AHcAc4BxwHDgcHBwOHAccAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABwAHAAcABwAHAAcABwAHAAcABwAHAAcABwAHAAcABwAHAAcAB//H/8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAcA5wDngefD5+fn5+d+5zznPOcY5wDnAOcA5wDnAOcA5wDnAOcA5wDgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHAccBxwHHAccBx4HHwcfhx3HHOccdxw/HB8cDxwHHAccBxwHHAccBwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAf8D/4eDxwHHAccBxwHHAccBxwHHAccBxwHHAccBxwHHAceDw/+B/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAf/B/+HA8cBxwHHAccBxwHHAccDx/+H/wcABwAHAAcABwAHAAcABwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB/wP/h4PHAccBxwHHAccBxwHHAccBxwHHAccBxwHHAcc5x5/D/4H/AAOAAcAAAAAAAAAAAAAAAAAAAAAAAAAAB/8H/4cDxwHHAccBxwHHAccBxwPH/4f/B+AHcAc4BxwHDgcHBwOHAcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAH/A/+Hg8cBxwHHAAcABwAHgAP/Af+AA8ABwAHAAccBxwHHg8P/gf8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAH/8f/wDgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABwHHAccBxwHHAccBxwHHAccBxwHHAccBxwHHAccBxwHHAceDw/+B/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAcBxwHHAccBxwHDg4ODg4ODg4ODgccBxwHHAccA7gDuAO4AfAB8AHwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHAOcA5wDnAOcA5wDnAOcA5wDnAOcY5zznPOd+5+fn5+fD54HnAOcA4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABwHHAcODg4OBxwHHAO4A7gB8AHwAfAB8AO4A7gHHAccDg4ODhwHHAcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAcBxwHHAcODg4OBxwHHAO4A7gB8AHwAOAA4ADgAOAA4ADgAOAA4ADgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAH/8f/wAHAAcABwAOABwAOABwAOABwAOABwAOABwAHAAcABwAH/8f/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP8A/wDgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAP8A/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOAA4ABwAHAAOAA4ABwAHAAOAA4ABwAHAAOAA4ABwAHAAOAA4ABwAHAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/wD/AAcABwAHAAcABwAHAAcABwAHAAcABwAHAAcABwAHAAcA/wD/AAAAAAAAAAAAAAAAAAAAAAAAAAAAOAB8AO4BxwODhwHAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAf/x//AAAAAAAAA=="}}/* END FONT */;
+const $ = (id) => document.getElementById(id);
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+
+// ------------------------------------------------------------------ proposals
+const PROPS = {
+  A: {
+    name: 'A. Four sliders', keys: 'direct',
+    idea: 'The Device is the hand on the sliders and nothing else. The screen always shows the same four rows. Only four buttons do something; the rest stay dark.',
+    map: { 'KNOB 1-4': 'the four sliders', SELECT: 'next four sliders', ALGORITHM: 'fine steps on the last slider moved', PRESETS: 'which Part the keys play', MASTER: 'volume',
+      PLAY: 'play or stop. Green: playing. Red: error in the code', SAVE: 'evaluate. Lit: the code has edits that are not playing', EDIT: 'undo (Ctrl+Z)', HOME: 'back to sliders 1-4', 'OCT- OCT+': 'octave of the keys', 'All others': 'nothing, dark' },
+    proto: ['Page to Device: name, value and position of 4 sliders, and whether a slider is sound only', 'Page to Device: playing, edited, error', 'Device to page: encoder counts, button presses', 'Keys: nothing needed while they sound at once', 'Without Strudel: the Device needs its own four controls'],
+  },
+  B: {
+    name: 'B. Mixer', keys: 'both',
+    idea: 'The Device is a mixer for the code. The six top buttons mute the blocks of the pattern, in code order, and the screen shows them in a row in the same order.',
+    map: { 'KNOB 1-4': 'the four sliders', SELECT: 'next four sliders', ALGORITHM: 'scroll the blocks when there are more than six', PRESETS: 'which Part the keys play', MASTER: 'volume',
+      'FX SEL ENV LFO EDIT GLO': 'mute block 1 to 6: writes _ before its name and evaluates', ARP: 'hold it: the same buttons solo (writes S)', SEQ: 'tap the tempo, 4 taps', PLAY: 'play or stop. Green: playing. Red: error in the code', SAVE: 'evaluate. Lit: the code has edits that are not playing', REC: 'record the keys into a new block', HOME: 'unmute everything', 'OCT- OCT+': 'octave of the keys' },
+    proto: ['All that A needs', 'Page to Device: name and mute or solo state of up to 6 blocks, and how many there are', 'Device to page: press and release, because ARP is held', 'Device to page: keys with velocity and release, with their timing', 'Key lights that follow the pattern cost nothing: the Device already gets the notes', 'Without Strudel: the last range and curve of each slider must already be on the Device'],
+  },
+  C: {
+    name: 'C. Your buttons', keys: 'pattern',
+    idea: 'The code decides. Six buttons get their meaning and name from the pattern, and the keys play through it. At rest the screen shows the beat; a moving knob takes it over.',
+    map: { 'KNOB 1-4': 'the four sliders', SELECT: 'next four sliders', ALGORITHM: 'undo (left) and redo (right)', PRESETS: 'which Part the keys play', MASTER: 'volume',
+      'FX SEL ENV LFO EDIT GLO': 'what the code says: button(...) switches a change on and off, with no evaluation', PLAY: 'play or stop. Green: playing. Red: error in the code', SAVE: 'evaluate. Lit: the code has edits that are not playing', REC: 'record the keys into a new block', HOME: 'hold it: see all four sliders', 'OCT- OCT+': 'octave of the keys', 'ARP SEQ': 'nothing, dark' },
+    proto: ['All that A needs', 'Page to Device: name and state of 6 buttons', 'Page to Device: beat position, or a clock', 'Device to page: press and release of buttons', 'Device to page and back: every key, as fast as possible, with release and an identity, so that the right note stops', 'Page to Device: which keys are in the scale, for the lights'],
+  },
+  R: {
+    name: 'Mix (recommended)', keys: 'both',
+    idea: 'The screen of A, the mute buttons of B, undo on ALGORITHM from C. Keys sound at once and also reach the page. No recording, tap tempo or buttons defined in code in the first release.',
+    map: { 'KNOB 1-4': 'the four sliders', SELECT: 'next four sliders', ALGORITHM: 'undo (left) and redo (right)', PRESETS: 'which Part the keys play', MASTER: 'volume',
+      'FX SEL ENV LFO EDIT GLO': 'mute block 1 to 6: writes _ before its name and evaluates', PLAY: 'play or stop. Green: playing. Red: error in the code', SAVE: 'evaluate. Lit: the code has edits that are not playing', HOME: 'back to sliders 1-4', 'OCT- OCT+': 'octave of the keys', 'ARP SEQ REC': 'nothing, dark' },
+    proto: ['Page to Device: name, value and position of 4 sliders, and whether a slider is sound only', 'Page to Device: playing, edited, error', 'Page to Device: lights of the six buttons, and a short text to show', 'Device to page: encoder counts, button presses, keys with velocity and release', 'A sign of life both ways, so that each side notices the other is gone', 'Without Strudel: the Device needs its own four controls'],
+  },
+};
+const TOP6 = ['FX', 'SEL', 'ENV', 'LFO', 'EDIT', 'GLO'], LOW6 = ['HOME', 'SAVE', 'ARP', 'SEQ', 'PLAY', 'REC'];
+const PARTS = ['BASS', 'STAB', 'LEAD'];
+const KCOL = [[255, 107, 94], [255, 193, 77], [95, 211, 141], [93, 183, 255]];
+const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const noteName = (n) => NOTES[n % 12] + (Math.floor(n / 12) - 1);
+
+// ------------------------------------------------------------------ state
+let prop = 'A', S, log = [], cost = { text: '' };
+const slider = (block, name, v, min, max, own) => ({ block, name, v, min, max, own, v0: v, log: min > 0 && max >= 10 * min });
+function fresh() {
+  S = {
+    conn: 'ok', keys: PROPS[prop].keys, playing: true, beat: 0, cps: 0.55, edited: false, broken: false, error: '', active: { edited: false },
+    sliders: [slider(0, 'GAIN', 0.9, 0, 1), slider(1, 'GAIN', 0.45, 0, 1), slider(1, 'PAN', 0.5, 0, 1), slider(2, 'LPF', 620, 80, 8000),
+      slider(2, 'LPQ', 8, 0, 30), slider(3, 'LPF', 900, 100, 8000, true), slider(3, 'ROOM', 0.3, 0, 1)],
+    local: [slider(0, 'CUTOFF', 1200, 60, 12000), slider(0, 'RESO', 0.3, 0, 1), slider(0, 'DECAY', 0.2, 0.01, 2), slider(0, 'DRIVE', 0.4, 0, 1)],
+    blocks: [{ name: 'kick', show: 'KICK' }, { name: '$', show: 'HH' }, { name: 'bass', show: 'BASS' }, { name: 'stab', show: 'STAB' }],
+    user: [{ name: 'FILL' }, { name: 'DARK' }, { name: 'WASH' }, null, null, null],
+    group: 0, last: 3, touched: -1e9, held: new Map(), btns: new Set(), part: 1, oct: 0, rec: null, recorded: [], taps: [], master: 0.7,
+    msg: '', msgAt: -1e9, undo: [], redo: [], bank: 0, dismissed: false, counts: {},
+  };
+  log = [];
+}
+const now = () => performance.now();
+const ok = () => S.conn === 'ok';
+const say = (m) => { S.msg = m; S.msgAt = now(); };
+const out = (dir, text) => { // dir > page or < Device; the same kind of line replaces the last one
+  const kind = dir + text.replace(/[\d.%-]+/g, '#');
+  if (log[0]?.kind === kind) log.shift();
+  log.unshift({ kind, text: `${dir === '>' ? 'FM-1 → page ' : 'page → FM-1 '} ${text}` });
+  log.length = Math.min(log.length, 7);
+};
+const offlineList = () => (prop === 'B' ? S.sliders.slice(S.group * 4, S.group * 4 + 4) : S.local);
+const shown = () => (ok() ? S.sliders.slice(S.group * 4, S.group * 4 + 4) : offlineList());
+const groups = () => Math.ceil(S.sliders.length / 4);
+const fmt = (s) => { const r = s.max - s.min; return String(+s.v.toFixed(r >= 100 ? 0 : r >= 10 ? 1 : 2)); };
+const pos = (s) => (s.log ? Math.log(s.v / s.min) / Math.log(s.max / s.min) : (s.v - s.min) / (s.max - s.min));
+const blockOf = (s) => S.blocks[s.block];
+
+// ------------------------------------------------------------------ actions
+function turnSlider(i, d, fine) {
+  const s = shown()[i];
+  if (!s) return say(`KNOB ${i + 1}: NO SLIDER`);
+  const t = now(), speed = fine ? 0.25 : clamp(60 / Math.max(1, t - (s.at ?? 0)), 1, 4);
+  s.at = t;
+  if (S.gesture?.s !== s || t - S.gesture.t > 600) { S.undo.push({ s, v: s.v }); S.redo = []; }
+  S.gesture = { s, t };
+  const p = clamp(pos(s) + d * speed / 256, 0, 1);
+  s.v = s.log ? s.min * (s.max / s.min) ** p : s.min + p * (s.max - s.min);
+  S.last = i; S.touched = t;
+  if (ok()) {
+    S.counts[i] = (S.counts[i] ?? 0) + d;
+    out('>', `knob ${i + 1} count ${S.counts[i]}`);
+    out('<', `knob ${i + 1} value ${fmt(s)} at ${Math.round(p * 100)} %${s.own ? ', sound only' : ''}`);
+  }
+}
+function setGroup(g) {
+  S.group = clamp(g, 0, groups() - 1); S.touched = -1e9; S.last = 0;
+  if (ok()) { out('>', `SELECT count ${g}`); out('<', `4 names and values, group ${S.group + 1} of ${groups()}`); }
+}
+function undo(back) {
+  const [a, b] = back ? [S.undo, S.redo] : [S.redo, S.undo], e = a.pop();
+  S.gesture = null;
+  if (!e) return say(back ? 'NOTHING TO UNDO' : 'NOTHING TO REDO');
+  if (e.s) { b.push({ s: e.s, v: e.s.v }); e.s.v = e.v; }
+  say(`${back ? 'UNDO' : 'REDO'} ${e.s ? `${blockOf(e.s).show} ${e.s.name}` : ''}`);
+  out('>', back ? 'undo' : 'redo');
+}
+function evaluate(start = true) {
+  if (S.broken) { S.error = 'CODE ERROR'; S.msgAt = -1e9; out('<', 'error in the code'); return false; }
+  S.error = ''; S.active.edited = S.edited;
+  S.sliders.filter((s) => s.own).forEach((s) => { s.v = s.v0; }); // the variable's value comes back
+  if (start && !S.playing) { S.playing = true; S.beat = 0; }
+  out('<', `playing, up to date`);
+  return true;
+}
+const dirty = () => S.broken || S.edited !== S.active.edited;
+function togglePlay() {
+  out('>', 'PLAY');
+  if (!S.playing) { evaluate(); return; }
+  S.playing = false; say('STOPPED'); out('<', 'stopped');
+}
+function mark(i, what) { // mute or solo: rewrites the block's label, then evaluates
+  const b = S.blocks[i + S.bank];
+  if (!b) return say('NO BLOCK HERE');
+  const was = b.mark;
+  b.mark = b.mark === what ? '' : what;
+  out('>', `button ${TOP6[i]}${what === 'S' ? ' with ARP' : ''}`);
+  if (!evaluate(false)) { b.mark = was; return say('FIX THE CODE FIRST'); }
+  if (prop === 'R') say(`${b.show} ${b.mark ? 'OFF' : 'ON'}`);
+  out('<', 'block names and mutes');
+}
+function tap() {
+  const t = now();
+  S.taps = S.taps.filter((x) => t - x < 2500).concat(t);
+  if (S.taps.length < 4) return say(`TAP ${S.taps.length} OF 4`);
+  const bpm = 60000 / ((t - S.taps[0]) / (S.taps.length - 1));
+  S.cps = bpm / 240; say(`TEMPO ${Math.round(bpm)}`); out('>', `tempo ${Math.round(bpm)}`);
+}
+function record() {
+  if (S.keys === 'direct') return say('KEYS STAY HERE'); // the page never sees them
+  if (!S.rec) { S.rec = []; say('RECORDING'); return out('>', 'REC'); }
+  if (S.rec.length) {
+    const name = `take${S.recorded.length + 1}`;
+    S.recorded.push(`${name}: note('${S.rec.map((n) => noteName(n).toLowerCase().replace('#', 's')).join(' ')}').s('supersaw')`);
+    S.blocks.push({ name, show: name.toUpperCase() }); say(`WROTE ${name.toUpperCase()}`); out('<', 'block names and mutes');
+  } else say('NOTHING PLAYED');
+  S.rec = null;
+}
+function keyDown(k) {
+  if (S.held.has(k)) return;
+  const n = 53 + k + 12 * S.oct, mode = ok() ? S.keys : 'direct', h = { n, sounds: [] };
+  if (mode !== 'pattern') h.sounds = [n];
+  else if (S.playing) h.sounds = [n, n + 7]; // the pattern in the code adds a fifth
+  if (mode !== 'direct') out('>', `key ${noteName(n)} down, velocity 96`);
+  if (mode === 'pattern') { if (S.playing) out('<', `play ${h.sounds.map(noteName).join(' ')}`); else say('STOPPED: NO SOUND'); }
+  S.rec?.push(n);
+  h.tone = tone(h.sounds, mode === 'pattern' ? 25 : 0);
+  S.held.set(k, h);
+}
+function keyUp(k) {
+  const h = S.held.get(k);
+  if (!h) return;
+  S.held.delete(k); h.tone?.();
+  if (ok() && S.keys !== 'direct') out('>', `key ${noteName(h.n)} up`);
+}
+function button(b, down) {
+  down ? S.btns.add(b) : S.btns.delete(b);
+  if (!down) return;
+  const i = TOP6.indexOf(b);
+  if (b === 'OCT-' || b === 'OCT+') { S.oct = clamp(S.oct + (b === 'OCT+' ? 1 : -1), -2, 2); return say(`OCTAVE ${S.oct > 0 ? '+' : ''}${S.oct}`); }
+  if (!ok()) { if (b === 'HOME' && prop === 'C') { S.dismissed = true; return; } return say(S.conn === 'gone' ? 'NO STRUDEL' : 'WRONG VERSION'); }
+  if (b === 'PLAY') return togglePlay();
+  if (b === 'SAVE') { out('>', 'SAVE'); return void (evaluate() && say('EVALUATED')); }
+  if (prop === 'A') { if (b === 'EDIT') return undo(true); if (b === 'HOME') return setGroup(0); return say(`${b}: NOT USED`); }
+  if (prop === 'R') return i >= 0 ? mark(i, '_') : b === 'HOME' ? setGroup(0) : say(`${b}: NOT USED`);
+  if (b === 'REC') return record();
+  if (prop === 'B') {
+    if (i >= 0) return mark(i, S.btns.has('ARP') ? 'S' : '_');
+    if (b === 'SEQ') return tap();
+    if (b === 'HOME') { S.blocks.forEach((x) => { x.mark = ''; }); evaluate(false); out('<', 'block names and mutes'); return say('ALL ON'); }
+    return;
+  }
+  if (i >= 0) {
+    const u = S.user[i];
+    if (!u) return say(`${b}: NOT IN THE CODE`);
+    u.on = !u.on; out('>', `button ${b}`); return out('<', 'button names and lights');
+  }
+  if (b !== 'HOME') say(`${b}: NOT USED`);
+}
+function encoder(e, d) {
+  if (e[0] === 'K') return turnSlider(Number(e[4]) - 1, d);
+  if (e === 'MASTER') { S.master = clamp(S.master + d / 50, 0, 1); return say(`VOLUME ${Math.round(S.master * 100)}`); }
+  if (e === 'PRESETS') { S.part = (S.part + d + 300) % 3; return say(`KEYS: ${PARTS[S.part]}`); }
+  if (!ok() && !(e === 'SELECT' && prop === 'B')) return say('NO STRUDEL');
+  if (e === 'SELECT') return setGroup(S.group + Math.sign(d));
+  if (prop === 'A') return turnSlider(S.last, d, true);
+  if (prop === 'B') { S.bank = clamp(S.bank + Math.sign(d), 0, Math.max(0, S.blocks.length - 6)); return say(`BLOCKS ${S.bank + 1}-${S.bank + 6}`); }
+  undo(d < 0);
+}
+
+// key sound, off unless asked for
+let audio;
+function tone(notes, delay) {
+  if (!$('snd').checked || !notes.length) return null;
+  audio ??= new AudioContext();
+  const t = audio.currentTime + delay / 1000, g = audio.createGain();
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.12 * S.master, t + 0.004); g.connect(audio.destination);
+  const os = notes.map((n) => { const o = audio.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 440 * 2 ** ((n - 69) / 12); o.connect(g); o.start(t); return o; });
+  return () => { const e = Math.max(audio.currentTime, t + 0.01); g.gain.setTargetAtTime(0, e, 0.03); os.forEach((o) => o.stop(e + 0.3)); };
+}
+
+// ------------------------------------------------------------------ lights: 0 off, 1 glow, 2 mid, 3 lit
+function lights() {
+  const b = {}, k = Array(27).fill(0);
+  const set = (names, v) => [].concat(names).forEach((n) => { b[n] = v; });
+  set(['OCT-', 'OCT+'], 1);
+  if (S.oct < 0) b['OCT-'] = 3; if (S.oct > 0) b['OCT+'] = 3;
+  if (ok()) {
+    b.PLAY = S.playing || S.error ? 3 : 1; b.SAVE = dirty() ? 3 : 1;
+    if (prop === 'A') set(['EDIT', 'HOME'], 1);
+    if (prop === 'R') set('HOME', 1);
+    if (prop === 'B') set(['ARP', 'SEQ', 'HOME', 'REC'], 1);
+    if (prop === 'B' || prop === 'R') { TOP6.forEach((n, i) => { const x = S.blocks[i + S.bank]; b[n] = !x ? 0 : soundsNow(x) ? 3 : 1; }); if (S.btns.has('ARP')) b.ARP = 3; }
+    if (prop === 'C') { set(['HOME', 'REC'], 1); TOP6.forEach((n, i) => { const u = S.user[i]; b[n] = !u ? 0 : u.on ? 3 : 1; }); }
+    if (S.rec) b.REC = Math.floor(now() / 250) % 2 ? 3 : 0;
+  } else if (S.conn !== 'gone' && prop === 'C' && !S.dismissed) b.HOME = 3;
+  if (prop === 'A' || prop === 'R') [7, 19].forEach((i) => { k[i] = 1; }); // the two C
+  if (prop === 'B' && ok() && S.playing) patternKeys().forEach((i) => { k[i] = 2; });
+  if (prop === 'C') for (let i = 0; i < 27; i++) if ([0, 2, 3, 5, 7, 8, 10].includes(i % 12)) k[i] = 1; // F minor, from the code
+  for (const i of S.held.keys()) k[i] = 3;
+  return { b, k, red: !!S.error };
+}
+const soundsNow = (x) => (S.blocks.some((y) => y.mark === 'S') ? x.mark === 'S' : x.mark !== '_');
+function patternKeys() { // what the chosen Part is playing now, folded into the 27 keys
+  const st = Math.floor(S.beat * 2) % 8;
+  if (S.part === 0) return soundsNow(S.blocks[2]) ? [[0, 0, 0, 0, 3, 3, 10, 10][st]] : [];
+  if (S.part === 1) return soundsNow(S.blocks[3]) && st % 2 === 0 ? [0, 3, 7] : [];
+  return [];
+}
+
+// ------------------------------------------------------------------ screen: 240 x 240, RGB565, redrawn area by area
+const scr = $('screen').getContext('2d'), big = $('big').getContext('2d');
+big.imageSmoothingEnabled = false;
+const rgb = (r, g, b) => `rgb(${(r >> 3) * 255 / 31 | 0},${(g >> 2) * 255 / 63 | 0},${(b >> 3) * 255 / 31 | 0})`;
+const C = { bg: rgb(0, 0, 0), line: rgb(44, 46, 54), dim: rgb(156, 158, 168), text: rgb(190, 192, 200), hi: rgb(255, 255, 255), warn: rgb(255, 184, 70), bad: rgb(255, 120, 100), good: rgb(110, 230, 140) };
+const K = KCOL.map((c) => rgb(...c));
+const bits = {};
+let cache = {}, layout = '', sent = 0, areas = [];
+function T(x, y, f, s, c, align = 0) { // align 0 left, 1 centre, 2 right
+  const F = FONT[f], bpr = F.w / 8 > 1 ? 2 : 1, d = (bits[f] ??= Uint8Array.from(atob(F.d), (ch) => ch.charCodeAt(0)));
+  s = String(s); if (align) x -= (s.length * F.w) >> (align === 1 ? 1 : 0);
+  scr.fillStyle = c;
+  for (const ch of s) {
+    let g = ch.charCodeAt(0);
+    if ((f === 'M' || f === 'L') && g >= 97) g -= 32;
+    for (let r = 0; r < F.h; r++) for (let i = 0; i < F.w; i++) if (d[((g - 32) * F.h + r) * bpr + (i >> 3)] & (128 >> (i & 7))) scr.fillRect(x + i, y + r, 1, 1);
+    x += F.w;
+  }
+  return x;
+}
+const box = (x, y, w, h, c) => { scr.fillStyle = c; scr.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
+function area(id, x, y, w, h, sig, draw) { // redrawn only when what it shows has changed
+  sig = JSON.stringify(sig);
+  if (cache[id] === sig) return;
+  cache[id] = sig; sent += w * h; areas.push(`${w}×${h}`);
+  scr.save(); scr.beginPath(); scr.rect(x, y, w, h); scr.clip(); scr.translate(x, y); box(0, 0, w, h, C.bg); draw(w, h); scr.restore();
+}
+const fit = (s, n) => (s.length > n ? s.slice(0, n) : s);
+const msgNow = () => (now() - S.msgAt < 1300 ? S.msg : '');
+
+function header(title, colour, right) {
+  const m = msgNow();
+  area('head', 0, 0, 240, 22, [title, colour, right, m], () => {
+    if (m) { box(0, 0, 240, 22, C.hi); return T(120, 3, 'B', fit(m, 29), C.bg, 1); }
+    T(4, 3, 'B', title, colour); T(236, 3, 'B', right, C.text, 2);
+  });
+}
+const status = () => (!ok() ? [S.conn === 'gone' ? 'NO STRUDEL' : 'WRONG VERSION', C.warn] : S.error ? [S.error, C.bad] : S.playing ? ['PLAYING', C.good] : ['STOPPED', C.text]);
+const groupText = () => (S.conn === 'fwOld' ? 'UPDATE FM-1' : S.conn === 'libOld' ? 'RELOAD PAGE' : S.sliders.length > 4 && (ok() || prop === 'B') ? `${S.group * 4 + 1}-${Math.min(S.sliders.length, S.group * 4 + 4)} OF ${S.sliders.length}` : '');
+function footer() {
+  const held = [...S.held.values()].flatMap((h) => h.sounds).map(noteName).join(' ');
+  const left = `KEYS ${PARTS[S.part]}`, right = held || (S.oct ? `OCT ${S.oct > 0 ? '+' : ''}${S.oct}` : S.rec ? 'REC' : '');
+  area('foot', 0, 222, 240, 18, [left, right], () => { T(4, 1, 'S', left, C.dim); T(236, 1, 'B', fit(right, 15), C.hi, 2); });
+}
+function tag(s) { return !ok() && prop !== 'B' ? '' : s.own && ok() ? `${fit(blockOf(s).show, 4)} SOUND ONLY` : blockOf(s).show; }
+
+function rowsScreen() { // A, and C while HOME is held
+  header(...status(), groupText());
+  for (let i = 0; i < 4; i++) {
+    const s = shown()[i], on = i === S.last && now() - S.touched < 1500;
+    area(`row${i}`, 0, 24 + i * 49, 240, 47, s ? [s.name, tag(s), fmt(s), Math.round(pos(s) * 200), on] : 0, (w, h) => {
+      box(0, 0, 26, h, s ? K[i] : C.line); T(13, 12, 'M', i + 1, s ? C.bg : C.dim, 1);
+      if (!s) return T(36, 15, 'S', 'no slider', C.dim);
+      if (on) box(26, 0, w, h - 7, rgb(50, 52, 62));
+      T(34, 3, 'B', s.name, C.hi); T(34, 21, 'S', tag(s), s.own ? C.warn : C.text);
+      T(236, 6, 'L', fmt(s), on ? C.hi : C.text, 2);
+      box(26, h - 6, w - 26, 6, C.line); box(26, h - 6, (w - 26) * pos(s), 6, K[i]);
+    });
+  }
+  footer();
+}
+function mixScreen() { // B
+  header(...status(), groupText());
+  for (let i = 0; i < 6; i++) {
+    const b = ok() ? S.blocks[i + S.bank] : null, live = b && soundsNow(b);
+    area(`blk${i}`, i * 40, 24, 39, 44, b ? [b.show, b.mark, live] : 0, (w, h) => {
+      box(0, 0, w, h, live ? C.good : C.line);
+      if (!b) return T(19, 15, 'XS', '-', C.dim, 1);
+      T(20, 5, 'XS', fit(b.show, 6), live ? C.bg : C.text, 1);
+      T(20, 23, 'B', b.mark === '_' ? 'OFF' : b.mark === 'S' ? 'SOLO' : live ? 'ON' : '-', live ? C.bg : C.text, 1);
+    });
+  }
+  const s = shown()[S.last], on = now() - S.touched < 1500;
+  area('mid', 0, 72, 240, 62, s ? [s.name, tag(s), fmt(s), on, S.last] : 0, () => {
+    if (!s) return;
+    box(0, 0, 6, 62, K[S.last]); T(14, 4, 'M', s.name, on ? C.hi : C.text); T(14, 36, 'S', tag(s), s.own && ok() ? C.warn : C.text); T(236, 14, 'L', fmt(s), on ? C.hi : C.text, 2);
+  });
+  for (let i = 0; i < 4; i++) {
+    const x = shown()[i];
+    area(`col${i}`, i * 60, 138, 59, 82, x ? [x.name, tag(x), fmt(x), Math.round(pos(x) * 46)] : 0, (w, h) => {
+      box(0, 0, w, h, C.line);
+      if (!x) return T(30, 32, 'S', 'none', C.dim, 1);
+      const lv = Math.round(pos(x) * 46); box(0, 0, 12, 48, rgb(20, 21, 25)); box(0, 48 - lv, 12, lv, K[i]);
+      T(36, 4, 'XS', fit(x.name, 7), C.text, 1); T(36, 24, 'B', fit(fmt(x), 5), C.hi, 1);
+      T(30, 50, 'XS', x.own && ok() ? 'SOUND' : fit(tag(x), 9), x.own && ok() ? C.warn : C.text, 1); if (x.own && ok()) T(30, 64, 'XS', 'ONLY', C.warn, 1); else T(30, 64, 'XS', `KNOB ${i + 1}`, C.dim, 1);
+    });
+  }
+  footer();
+}
+function focusScreen() { // C
+  if (S.btns.has('HOME')) return use('rows', rowsScreen);
+  header(...status(), groupText());
+  const s = shown()[S.last], moving = s && now() - S.touched < 1500, beat = Math.floor(S.beat) % 4, cyc = Math.floor(S.beat / 4) + 1;
+  area('mid', 0, 26, 240, 138, moving ? [s.name, tag(s), fmt(s), s.own] : [beat, cyc, S.playing, S.conn], () => {
+    if (moving) {
+      T(120, 4, 'M', s.name, K[S.last], 1); T(120, 34, 'S', tag(s), s.own && ok() ? C.warn : C.text, 1); T(120, 60, 'L', fmt(s), C.hi, 1);
+      box(8, 104, 224, 14, C.line); box(8, 104, 224 * pos(s), 14, K[S.last]);
+      T(8, 121, 'S', s.min, C.dim); T(232, 121, 'S', s.max, C.dim, 2); return;
+    }
+    if (!ok()) { T(120, 20, 'M', 'LAST SOUND', C.hi, 1); T(120, 54, 'S', 'keys and knobs still play', C.text, 1); T(120, 76, 'S', S.conn === 'gone' ? 'open Strudel to go on' : S.conn === 'fwOld' ? 'update the FM-1 to go on' : 'reload the page to go on', C.text, 1); return; }
+    for (let i = 0; i < 4; i++) box(12 + i * 56, 12, 48, 48, S.playing && i === beat ? C.hi : C.line);
+    T(120, 78, 'L', S.playing ? `CYCLE ${cyc}` : 'PRESS PLAY', C.text, 1);
+  });
+  for (let i = 0; i < 6; i++) {
+    const u = ok() ? S.user[i] : null;
+    area(`usr${i}`, i * 40, 170, 39, 46, u ? [u.name, u.on] : 0, (w, h) => {
+      box(0, 0, w, h, u?.on ? C.hi : C.line); T(20, 7, 'XS', TOP6[i], u?.on ? C.bg : C.dim, 1); T(20, 24, 'XS', u ? u.name : '-', u?.on ? C.bg : C.hi, 1);
+    });
+  }
+  footer();
+}
+function mismatch() {
+  const old = S.conn === 'fwOld';
+  area('head', 0, 0, 240, 22, [msgNow()], () => { if (msgNow()) { box(0, 0, 240, 22, C.hi); T(120, 3, 'B', msgNow(), C.bg, 1); } });
+  area('mis', 0, 24, 240, 194, [old], () => {
+    box(0, 0, 240, 40, C.warn); T(120, 8, 'M', old ? 'UPDATE THE FM-1' : 'RELOAD THE PAGE', C.bg, 1);
+    const l = old ? ['This FM-1 speaks version 1,', 'the page speaks version 2.', '', 'The link to the update', 'is in the Strudel console.'] : ['This FM-1 speaks version 2,', 'the page speaks version 1.', '', 'Reload Strudel. If it stays,', 'the pattern loads an old', 'version of the Library.'];
+    l.forEach((t, i) => T(8, 52 + i * 18, 'S', t, C.text));
+    if (prop === 'C') T(120, 172, 'B', 'HOME: play without Strudel', C.hi, 1); else T(120, 172, 'S', 'The keys still play', C.dim, 1);
+  });
+  footer();
+}
+function use(name, draw) {
+  if (layout !== name) { layout = name; cache = {}; box(0, 0, 240, 240, C.bg); sent += 57600; areas = ['whole screen']; const a = areas; draw(); areas = a.slice(0, 1); sent = 57600; } else draw();
+}
+function drawScreen() {
+  sent = 0; areas = [];
+  const bad = !ok() && S.conn !== 'gone';
+  if (bad && (prop === 'A' || prop === 'R' || (prop === 'C' && !S.dismissed))) use('mismatch', mismatch);
+  else if (prop === 'A' || prop === 'R') use('rowsA', rowsScreen);
+  else if (prop === 'B') use('mix', mixScreen);
+  else if (S.btns.has('HOME') && ok()) use('rows', rowsScreen);
+  else use('focus', focusScreen);
+  if (!sent) return;
+  big.drawImage($('screen'), 0, 0, 480, 480);
+  const ms = (mhz) => (sent * 16 / mhz / 1000).toFixed(1);
+  $('cost').textContent = `Last redraw: ${areas.slice(0, 3).join(', ')}${areas.length > 3 ? ` and ${areas.length - 3} more` : ''}. Sending it takes ${ms(44)} ms at the fast screen clock, ${ms(12)} ms at the slow one (calculated; drawing it comes on top).`;
+}
+
+// ------------------------------------------------------------------ page around the Device
+function codeHtml() {
+  const sl = (i) => { const s = S.sliders[i], k = i - S.group * 4, a = ok() && k >= 0 && k < 4, t = s.own ? 'cut' : fmt(ok() ? s : { ...s, v: S.saved.get(s) }); return `slider(${a ? `<b style="background:rgb(${KCOL[k]})">${t}</b>` : t},${s.min},${s.max})`; };
+  const lab = (i) => { const b = S.blocks[i]; return `${b.mark || ''}${b.name}:`; };
+  const line = (i, t) => `<span class="${soundsNow(S.blocks[i]) ? '' : 'muted'}">${lab(i)} ${t}</span>`;
+  const viaKeys = S.keys === 'pattern' ? `stack(keys().add(note('0,7')), note('&lt;[f3,ab3,c4] ~>*4'))` : `note('&lt;[f3,ab3,c4] ~>*4')`;
+  return [
+    `setcpm(${+(S.cps * 60).toFixed(1)})`, 'const cut = 900', '',
+    line(0, `s('bd*4').gain(${sl(0)})${prop === 'C' ? ".when(button('fx', 'fill'), x => x.ply(2))" : ''}`),
+    line(1, `s('${S.edited ? '<span class="new">hh*16</span>' : 'hh*8'}').gain(${sl(1)}).pan(${sl(2)})`),
+    line(2, `note('&lt;f1 f1 ab1 eb1>*8').s('sawtooth')\n  .lpf(${sl(3)}).lpq(${sl(4)})${prop === 'C' ? "\n  .when(button('sel', 'dark'), x => x.lpf(200))" : ''}`),
+    line(3, `${viaKeys}.s('supersaw')\n  .lpf(${sl(5)}).room(${sl(6)})${prop === 'C' ? "\n  .when(button('env', 'wash'), x => x.room(.9))" : ''}`),
+    ...S.recorded.map((r, i) => { const b = S.blocks[4 + i]; return `<span class="new ${soundsNow(b) ? '' : 'muted'}">${b.mark || ''}${r}</span>`; }),
+    ...(S.broken ? [`<span class="bad">lead: note('c4</span>`] : []),
+  ].join('\n');
+}
+const setHtml = (el, h) => { if (el._h !== h) { el._h = h; el.innerHTML = h; } };
+const LED = ['#17181a', '#6b4a38', '#b8703f', '#ffab70'];
+function paint() {
+  drawScreen();
+  const l = lights();
+  for (const [n, el] of Object.entries(btnEl)) {
+    const v = l.b[n] ?? 0;
+    el.style.setProperty('--led', n === 'PLAY' && v ? (l.red ? '#ff4b3a' : v === 3 ? '#4be07a' : '#2c5c3b') : LED[v]);
+    el.dataset.led = v; el.classList.toggle('held', S.btns.has(n));
+  }
+  keyEl.forEach((el, i) => { el.style.setProperty('--led', ['#77797d', '#a9744f', '#d77a35', '#ff6a00'][l.k[i]]); el.dataset.led = l.k[i]; el.classList.toggle('held', S.held.has(i)); });
+  for (const [n, el] of Object.entries(knobEl)) el.firstChild.style.transform = `rotate(${n === 'MASTER' ? S.master * 270 - 135 : angle[n] ?? 0}deg)`;
+  setHtml($('code'), codeHtml());
+  setHtml($('log'), log.map((x) => x.text).join('\n') || 'nothing yet');
+  $('cstate').textContent = !ok() ? '(the page does not see the Device)' : S.error ? '(error: the old version keeps playing)' : dirty() ? '(edited, not evaluated)' : S.playing ? '(playing)' : '(stopped)';
+  $('keys').value = S.keys; $('conn').value = S.conn;
+}
+let last = now();
+function tick() {
+  const t = now();
+  if (S.playing) S.beat += (t - last) / 1000 * S.cps * 4;
+  last = t; paint(); requestAnimationFrame(tick);
+}
+
+// ------------------------------------------------------------------ building the panel
+const dev = $('device'), btnEl = {}, knobEl = {}, keyEl = [], angle = {};
+const add = (tag, cls, css, parent = dev) => { const e = document.createElement(tag); e.className = cls; Object.assign(e.style, css); parent.append(e); return e; };
+const px = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, `${v}px`]));
+add('div', 'tray', px({ left: 58, top: 258, width: 210, height: 58 })); add('div', 'tray', px({ left: 568, top: 160, width: 400, height: 140 })); add('div', 'tray', px({ left: 36, top: 340, width: 928, height: 270 }));
+function makeKnob(n, x, y, label) {
+  const lab = add('div', 'lab', px({ left: x, top: y - 42 })); lab.textContent = label;
+  const e = knobEl[n] = add('button', 'knob', px({ left: x, top: y })); e.append(document.createElement('i')); e.setAttribute('aria-label', `${label}, arrows turn it`);
+  const turn = (d) => { angle[n] = (angle[n] ?? 0) + d * 15; encoder(n, d); };
+  e.turn = turn;
+  e.addEventListener('wheel', (ev) => { ev.preventDefault(); turn(ev.deltaY < 0 ? 1 : -1); }, { passive: false });
+  e.addEventListener('keydown', (ev) => { const d = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[ev.key]; if (d) { ev.preventDefault(); turn(d); } });
+  let y0 = null;
+  e.addEventListener('pointerdown', (ev) => { y0 = ev.clientY; e.setPointerCapture(ev.pointerId); });
+  e.addEventListener('pointermove', (ev) => { if (y0 === null) return; const d = Math.trunc((y0 - ev.clientY) / 5); if (d) { y0 -= d * 5; for (let i = 0; i < Math.abs(d); i++) turn(Math.sign(d)); } });
+  ['pointerup', 'pointercancel'].forEach((t) => e.addEventListener(t, () => { y0 = null; }));
+}
+makeKnob('MASTER', 105, 100, 'MASTER'); makeKnob('SELECT', 215, 100, 'SELECT'); makeKnob('PRESETS', 105, 205, 'PRESETS'); makeKnob('ALGORITHM', 215, 205, 'ALGORITHM');
+for (let i = 0; i < 4; i++) makeKnob(`KNOB${i + 1}`, 610 + i * 104, 100, `KNOB ${i + 1}`);
+function hold(e, down, up) { // mouse, touch and Enter
+  let on = false; const d = () => { if (!on) { on = true; down(); } }, u = () => { if (on) { on = false; up(); } };
+  e.addEventListener('pointerdown', (ev) => { e.setPointerCapture(ev.pointerId); d(); });
+  ['pointerup', 'pointercancel', 'blur'].forEach((t) => e.addEventListener(t, u));
+  e.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); d(); } });
+  e.addEventListener('keyup', (ev) => { if (ev.key === 'Enter') u(); });
+}
+function makeBtn(n, x, y, w, h, text) {
+  const e = btnEl[n] = add('button', 'btn', px({ left: x, top: y, width: w, height: h })); e.textContent = text ?? n; e.setAttribute('aria-label', n);
+  hold(e, () => button(n, true), () => button(n, false));
+}
+makeBtn('OCT-', 72, 268, 82, 38); makeBtn('OCT+', 170, 268, 82, 38);
+TOP6.forEach((n, i) => makeBtn(n, 582 + i * 63, 174, 54, 48)); LOW6.forEach((n, i) => makeBtn(n, 582 + i * 63, 236, 54, 48, n === 'PLAY' ? 'PLAY STOP' : n)); btnEl.PLAY.style.paddingBottom = '9px';
+const WHITE = [0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26];
+const WCODE = ['KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyB', 'KeyN', 'KeyM', 'Comma', 'Period', 'Slash', 'KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyT', 'KeyY'];
+const BCODE = { 1: 'KeyS', 3: 'KeyD', 5: 'KeyF', 8: 'KeyH', 10: 'KeyJ', 13: 'KeyL', 15: 'Semicolon', 17: 'Quote', 20: 'Digit3', 22: 'Digit4', 25: 'Digit6' };
+const CODES = {}, SHOWN = { Comma: ',', Period: '.', Slash: '/', Semicolon: ';', Quote: "'" };
+for (let k = 0; k < 27; k++) {
+  const w = WHITE.indexOf(k), p = 904 / 16, kw = p * 0.78, code = w >= 0 ? WCODE[w] : BCODE[k];
+  const before = WHITE.filter((x) => x < k).length;
+  keyEl[k] = add('button', `key${w < 0 ? ' black' : ''}`, px(w >= 0 ? { left: 48 + w * p + (p - kw) / 2, top: 456, width: kw, height: 140 } : { left: 48 + before * p - kw / 2, top: 356, width: kw, height: 89 }));
+  keyEl[k].setAttribute('aria-label', `key ${noteName(53 + k)}`); CODES[code] = k;
+  const t = document.createElement('span'); t.textContent = SHOWN[code] ?? code.slice(-1); keyEl[k].append(t);
+  hold(keyEl[k], () => keyDown(k), () => keyUp(k));
+}
+addEventListener('keydown', (e) => {
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.target.tagName === 'SELECT') return;
+  if (e.code in CODES) { e.preventDefault(); return keyDown(CODES[e.code]); }
+  if (e.code === 'Space') { e.preventDefault(); return button('PLAY', true); }
+  if (e.code === 'BracketLeft' || e.code === 'BracketRight') return knobEl.SELECT.turn(e.code === 'BracketLeft' ? -1 : 1);
+  const k = ['KeyU', 'KeyI', 'KeyO', 'KeyP'].indexOf(e.code); if (k >= 0) knobEl[`KNOB${k + 1}`].focus();
+});
+addEventListener('keyup', (e) => { if (e.code in CODES) keyUp(CODES[e.code]); if (e.code === 'Space') { e.preventDefault(); button('PLAY', false); } });
+
+// ------------------------------------------------------------------ guided scenarios
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const spin = async (n, d, ms = 35) => { for (let i = 0; i < Math.abs(d); i++) { knobEl[n].turn(Math.sign(d)); await wait(ms); } };
+const press = async (n, ms = 200) => { button(n, true); await wait(ms); button(n, false); await wait(80); };
+const play = async (ks, ms = 260) => { for (const k of ks) { keyDown(k); await wait(ms); keyUp(k); await wait(60); } };
+const per = (o) => () => o[prop] ?? o.A;
+const SCEN = {
+  'Turn a knob': [
+    ['At rest. Can you tell which slider each knob moves, and its value?'],
+    [per({ A: 'KNOB 4 opens the bass filter. Its row lights up; the other three stay put.', B: 'KNOB 4 opens the bass filter. Its column moves and the middle shows it large.', C: 'KNOB 4 opens the bass filter. It takes over the screen, then the beat comes back.' }), () => spin('KNOB4', 30)],
+    ['The number in the code has followed. Now KNOB 1, for comparison.', () => spin('KNOB1', -24)],
+    [per({ A: 'ALGORITHM makes fine steps on the slider moved last.', B: 'ALGORITHM has nothing to do with sliders here: it scrolls blocks.', C: 'ALGORITHM to the left takes back whole turns, like Ctrl+Z.', R: 'ALGORITHM to the left takes back whole turns, like Ctrl+Z.' }), () => spin('ALGORITHM', prop === 'C' || prop === 'R' ? -1 : prop === 'A' ? 8 : 1, 60)],
+  ],
+  'More than four sliders': [
+    ['The code has seven sliders. The top right of the screen says which four you have.', () => setGroup(0)],
+    ['SELECT: the next group. KNOB 4 has no slider now.', () => spin('SELECT', 1)],
+    ['KNOB 2 holds cut, a variable. It changes the sound only, and the screen says so. The code stays as it is.', () => spin('KNOB2', 30)],
+    ['At the next evaluation the variable wins and the value jumps back to 900.', () => press('SAVE')],
+    ['KNOB 4 without a slider only says so.', () => spin('KNOB4', 2)],
+  ],
+  'Edit, evaluate, stop': [
+    ['Someone types in the code. SAVE lights up: what you hear is not what you read.', () => { S.edited = true; }],
+    ['SAVE evaluates. The light goes back to its glow.', () => press('SAVE')],
+    ['Now a mistake in the code, and SAVE.', async () => { S.broken = true; await wait(400); await press('SAVE'); }],
+    ['PLAY turns red and the screen says why. The old version keeps playing. The mistake is corrected and evaluated.', async () => { S.broken = false; await press('SAVE'); }],
+    ['PLAY stops, PLAY starts again.', async () => { await press('PLAY'); await wait(1500); await press('PLAY'); }],
+  ],
+  'Change the music': [
+    [per({ A: 'A cannot mute. You type _ before a name, as today.', B: 'ENV mutes the third block, the bass. The code gets _bass: and is evaluated.', C: 'FX switches on "fill", a change the code itself describes. Nothing is evaluated.', R: 'ENV mutes the third block, the bass. The code gets _bass: and is evaluated. The top line names it for a moment.' }), () => (prop === 'A' ? 0 : press(prop === 'C' ? 'FX' : 'ENV'))],
+    [per({ A: 'EDIT takes back the last turn of a knob.', B: 'ARP held and LFO: the stab alone. The code gets Sstab:', C: 'SEL makes the bass dark, and ENV adds reverb to the stab.', R: 'ENV again: the bass is back.' }), async () => { if (prop === 'R') await press('ENV'); if (prop === 'A') { await spin('KNOB1', -20); await press('EDIT'); } if (prop === 'B') { button('ARP', true); await wait(300); await press('LFO'); button('ARP', false); } if (prop === 'C') { await press('SEL'); await press('ENV'); } }],
+    [per({ A: 'HOME goes back to the first four sliders.', B: 'HOME turns every block on again.', C: 'GLO is not in the code, so it is dark and says so.' }), () => press(prop === 'C' ? 'GLO' : 'HOME')],
+    [per({ A: 'Tempo: only from the code.', B: 'SEQ, four taps: the tempo. The number in setcpm() changes.', C: 'Tempo: only from the code.' }), async () => { if (prop === 'B') for (let i = 0; i < 4; i++) await press('SEQ', 350); }],
+  ],
+  'Keys, three ways': [
+    ['At once: the Device plays the note itself. Shortest delay. The page sees nothing.', async () => { S.keys = 'direct'; await play([7, 10, 12]); }],
+    ['Through a pattern: the code adds a fifth. The note goes to the page and back, so it is later.', async () => { S.playing = true; S.keys = 'pattern'; await play([7, 10, 12]); }],
+    ['Through a pattern, with the pattern stopped: silence, as with stock midikeys().', async () => { await press('PLAY'); await play([7, 10]); }],
+    ['Both: it sounds at once, stopped or not, and the page hears the keys too.', async () => { S.keys = 'both'; await play([7, 10, 12]); }],
+    [per({ A: 'A has no recording. B and C do.', B: 'REC, some notes, REC: a new block appears in the code.', C: 'REC, some notes, REC: a new block appears in the code.', R: 'The mix leaves recording out. B and C have it.' }), async () => { await press('PLAY'); if (prop === 'B' || prop === 'C') { await press('REC'); await play([7, 10, 12, 10]); await press('REC'); } }],
+  ],
+  'Strudel goes away': [
+    ['The page is closed or the cable comes out. The sound stops being sequenced; the last sound stays.', () => connect('gone')],
+    [per({ A: 'The four rows become four fixed controls of the sound.', B: 'The four sliders stay under the knobs, with their last names.', C: 'The four knobs become four fixed controls of the sound.' }), () => spin('KNOB1', 25)],
+    ['Keys always sound at once here, whatever the mode.', () => play([7, 10, 12])],
+    ['Strudel comes back. The code wins: the knobs show its values again.', () => connect('ok')],
+  ],
+  'Versions do not match': [
+    ['The FM-1 is older than the page.', () => connect('fwOld')],
+    [per({ A: 'The message covers the screen, but the keys still play.', B: 'Only the top line changes, and says what to do. Easy to miss, but the sound can still be used.', C: 'The message covers the screen until HOME is pressed.' }), async () => { await play([7, 10]); if (prop === 'C') await press('HOME'); }],
+    ['The other way round: the page is older.', () => connect('libOld')],
+    ['Solved.', () => connect('ok')],
+  ],
+};
+function connect(c) {
+  if (c === 'ok' && S.conn !== 'ok') { S.sliders.forEach((s) => { s.v = S.saved.get(s); }); S.playing = S.wasPlaying; say('STRUDEL IS BACK'); out('<', 'hello, version, names, values, state'); S.touched = -1e9; }
+  if (c !== 'ok' && S.conn === 'ok') { S.saved = new Map(S.sliders.map((s) => [s, s.v])); S.wasPlaying = S.playing; S.playing = false; S.rec = null; S.last = 0; S.touched = -1e9; }
+  S.conn = c; S.dismissed = false;
+}
+let run = null;
+function pick(n) { run = { n, i: -1 }; [...$('scen').children].forEach((b) => b.setAttribute('aria-pressed', b.textContent === n)); $('next').disabled = false; return step(); }
+async function step() {
+  const steps = SCEN[run.n]; run.i++;
+  if (run.i >= steps.length) { $('step').textContent = 'End of this scenario.'; $('next').disabled = true; return false; }
+  const [text, act] = steps[run.i];
+  $('step').textContent = `${run.i + 1} of ${steps.length}. ${typeof text === 'function' ? text() : text}`;
+  $('next').disabled = true; await act?.(); $('next').disabled = false; return true;
+}
+for (const n of Object.keys(SCEN)) { const b = document.createElement('button'); b.className = 'plain'; b.textContent = n; b.onclick = () => { if (!$('next').disabled || !run || $('step').textContent.startsWith('End')) pick(n); }; $('scen').append(b); }
+$('next').onclick = step;
+
+// ------------------------------------------------------------------ page controls
+function choose(p) {
+  prop = p; fresh(); run = null; $('next').disabled = true; $('step').textContent = 'Pick one, then press Next. Each step works the panel for you.';
+  [...$('scen').children].forEach((b) => b.removeAttribute('aria-pressed'));
+  [...$('props').children].forEach((b) => b.setAttribute('aria-pressed', b.dataset.p === p));
+  $('idea').textContent = PROPS[p].idea;
+  $('map').innerHTML = Object.entries(PROPS[p].map).map(([k, v]) => `<tr><th>${k}<td>${v}`).join('');
+  $('proto').innerHTML = PROPS[p].proto.map((x) => `<li>${x}`).join('');
+  layout = '';
+}
+for (const p of Object.keys(PROPS)) { const b = document.createElement('button'); b.dataset.p = p; b.textContent = PROPS[p].name; b.onclick = () => choose(p); $('props').append(b); }
+$('keys').onchange = (e) => { S.keys = e.target.value; S.rec = null; e.target.blur(); };
+$('conn').onchange = (e) => { connect(e.target.value); e.target.blur(); };
+$('reset').onclick = () => choose(prop);
+$('edit').onclick = () => { S.edited = !S.edited; }; $('break').onclick = () => { S.broken = true; }; $('fix').onclick = () => { S.broken = false; S.edited = S.active.edited; };
+choose('A'); tick();
+globalThis.mock = { choose, pick, step, SCEN, get S() { return S; }, lights };
+</script>
+</html>

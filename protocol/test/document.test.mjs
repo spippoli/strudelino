@@ -4,12 +4,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { BUTTONS, CONTROLS, COUNTERS, decode, ENCODERS, KINDS, SOUNDS, STOCK_CC } from './reference.mjs';
+import { BUTTONS, CONTROLS, COUNTERS, decode, ENCODERS, KINDS, SOUNDS, STOCK_CC, unhex } from './reference.mjs';
 
 const doc = readFileSync(new URL('../protocol.md', import.meta.url), 'utf8');
 const { examples } = JSON.parse(readFileSync(new URL('../examples.json', import.meta.url), 'utf8'));
-const bytes = (hex) => hex.split(' ').map((b) => parseInt(b, 16));
-const decoded = examples.map((ex) => ({ ...ex, b: bytes(ex.bytes), m: decode(bytes(ex.bytes), ex.direction) }));
+const decoded = examples.map((ex) => ({ ...ex, b: unhex(ex.bytes), m: decode(unhex(ex.bytes), ex.direction) }));
 
 /** The rows of the Markdown table under `heading`, as arrays of cells without backticks. */
 function table(heading) {

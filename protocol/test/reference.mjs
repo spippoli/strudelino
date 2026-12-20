@@ -12,7 +12,8 @@ const four = (v) => [(v >> 21) & 127, (v >> 14) & 127, (v >> 7) & 127, v & 127];
 const sum = (b) => b.reduce((s, x) => s + x, 0);
 const check = (body) => (128 - (sum(body) % 128)) % 128;
 const hex = (b) => b.map((x) => x.toString(16).toUpperCase().padStart(2, '0')).join(' ');
-const unhex = (s) => (s ? s.split(' ').map((x) => parseInt(x, 16)) : []);
+/** The bytes of examples.json's hex text, such as "F0 7D 55". */
+export const unhex = (s) => (s ? s.split(' ').map((x) => parseInt(x, 16)) : []);
 
 // --- section 3: units -------------------------------------------------------------------------------------------
 const clamp = (v) => Math.min(16383, Math.max(0, v));
@@ -157,8 +158,8 @@ const RECORDS = {
   4: {
     record: 'knob',
     read: (r) => {
-      const binding = r.byte(), c = CONTROL_BY_ID[r.byte()];
-      return { binding, control: c.name, value: KINDS[c.kind].from(r.u14()) };
+      const binding = r.byte(), id = r.byte(), value = r.u14(), c = CONTROL_BY_ID[id];
+      return c ? { binding, control: c.name, value: KINDS[c.kind].from(value) } : { binding, skipped: [id] };
     },
     write: (m) => {
       const c = CONTROL_BY_NAME[m.control];

@@ -640,6 +640,25 @@
       }
     },
     {
+      "name": "a knob record for a control of an unknown id is skipped",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 14 04 00 04 01 64 01 02 14 F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 20,
+        "records": [
+          {
+            "record": "knob",
+            "binding": 1,
+            "skipped": [
+              100
+            ]
+          }
+        ]
+      }
+    },
+    {
       "name": "bundle 127, after which seq starts again from 0",
       "direction": "to device",
       "bytes": "F0 7D 55 10 24 34 7F 01 00 08 01 20 68 01 2D 00 47 5E 34 F7",

@@ -48,12 +48,13 @@ F0 7D 55 type  fields...  check F7
 ```
 
 - `7D` is the non-commercial manufacturer id, and `55` is ours. `fm1-base` at the pinned commit `3a13209` uses
-  `F0 7D 4C` (logs and remote control), `F0 7D 53 52` (screen reader), `F0 22 24 35` and frames that decode to `00 59`
-  (update and backup). We never send any of them, and the Device leaves them to the platform.
+  `F0 7D 4C` (logs and remote control), `F0 7D 46 4C` (debugging), `F0 7D 53 52` (screen reader), `F0 00 32 45`
+  (the update loader's identity handshake), `F0 22 24 35` and frames that decode to `00 59` (update and backup). We
+  never send any of them, and the Device leaves them to the platform.
 - `type` says what the frame is. Types `01` to `3F` go to the Device, `40` to `7F` go to the page.
 - `check` makes the sum of every byte from `type` to `check` a multiple of 128: `check = (128 - sum % 128) % 128`.
-- A frame is at most **240 bytes** from `F0` to `F7`, which fits in one 256-byte chunk of Chrome on Linux and in the
-  platform's 646-byte limit.
+- A frame is at most **240 bytes** from `F0` to `F7`, which fits in one 256-byte chunk of Chrome on Linux and well
+  within the platform's limit of 640 bytes between `F0` and `F7`.
 - Every byte between `F0` and `F7` is 0 to 127, as MIDI requires.
 
 In the layouts below, `F0 7D 55` and `check F7` are left out. A name in a layout is one byte unless it is followed by
@@ -88,13 +89,13 @@ Both sides' tests compare within one step.
 |---|---|---|---|---|
 | `freq` | `round(16383 * log2(f / 20) / 10)` | `20 * 2^(10 v / 16383)` | 20 to 20480 Hz | 0.73 cent |
 | `time` | `0` for 0, else `max(1, round(1024 * log2(t / 0.0005)) + 1)` | `0`, else `0.0005 * 2^((v - 1) / 1024)` | 0, then 0.5 ms to 32.7 s | 0.07 % |
-| `gain` | `round(4096 x)` | `v / 4096` | 0 to 4 | 0.00024 |
+| `gain` | `round(4096 x)` | `v / 4096` | 0 to 3.9998 | 0.00024 |
 | `level` | `round(8191 x)` | `v / 8191` | 0 to 2 | 0.00012 |
 | `pan` | `round(16382 x)` | `v / 16382` | 0 to 1, 0.5 exact | 0.00006 |
-| `q` | `round(256 x)` | `v / 256` | 0 to 64 | 1/256 |
+| `q` | `round(256 x)` | `v / 256` | 0 to 63.996 | 1/256 |
 | `octaves` | `round(1024 x) + 8192` | `(v - 8192) / 1024` | -8 to +8 | 1/1024 |
 | `semitones` | `round(128 x) + 8192` | `(v - 8192) / 128` | -64 to +64 | 1/128 |
-| `small` | `round(128 x)` | `v / 128` | 0 to 128 | 1/128 |
+| `small` | `round(128 x)` | `v / 128` | 0 to 127.99 | 1/128 |
 | `int` | `v` | `v` | 0 to 16383 | 1 |
 
 A pitch is a `small`: a MIDI note number with 1/128 of a semitone, from 0 to 127.99.
@@ -161,7 +162,9 @@ start with `Strudelino FM-1`.
 - `encoders`: the running counts of the seven encoders ([encoders](#encoders-buttons-and-keys)), so that the first
   click does not jump.
 
-A [status](#status) follows the welcome at once.
+A [status](#status) follows the welcome at once. After a welcome that gives it the session, the Library sends the
+four slider rows, the page state and every keys sound again, so that the code's values win
+([ADR 0008](../docs/adr/0008-device-plays-alone-and-the-code-wins-on-return.md)). Its notes bring their own sound.
 
 If no welcome arrives within 0.5 s, the Library sends the hello again, up to three times. Then it says that no Device
 was found, or that the FM-1 runs another firmware if the update loader's handshake recognises it. That handshake is
@@ -286,7 +289,8 @@ A control may appear only once in a record.
 - `sound`: a sound number ([sounds](#sounds)).
 - `pitch`: MIDI note as `small`. Drums ignore it: the Library sends 0.
 - `duration`: seconds as `time`, from the start until the release begins, as Strudel computes it with `clip`. 0 means
-  the natural length: a drum hit plays to its end. Synth sounds take 0 as the shortest possible note.
+  the natural length: a drum hit plays to its end. Synth sounds take 0 as the shortest possible note. For drums the
+  Library sends 0 unless the note sets `clip`, and the hit then also ends at its `decay` if that comes first.
 - The release comes after `duration`. A note ends by itself: nothing is sent to stop it.
 
 A note carries everything that is not at its default, so it never depends on the note before.
@@ -319,7 +323,8 @@ follow ([tempo](https://github.com/spippoli/strudelino/issues/32)).
 
 A knob moved the slider of Binding `binding` (0 to 126, numbered by the Library) to `value`, in the kind of `control`.
 Every note, held or waiting, that has `7F control binding` takes the new value at once, smoothed. Other notes are
-unchanged, and the next notes carry the new value themselves.
+unchanged, and the next notes carry the new value themselves. A knob record with a control the Device does not know is
+skipped.
 
 The Library sends a `7F` entry only when the slider feeds the control directly, as in `.lpf(slider(500))`. It answers
 a knob at once and draws later.
@@ -374,7 +379,7 @@ Sent after each change, and after each welcome.
 ```
 
 - `total`: how many `.keys()` sounds the code has now, 0 to 4. The Device forgets slots from `total` on. With 0,
-  nothing follows.
+  nothing follows. One frame carries one slot.
 - `slot`: which one this is, from 0. `part`: the Part that plays it. `name`: the Block's label, at most 12 characters,
   shown briefly when PRESETS selects it.
 - `sound` and `controls`: as in a note.
@@ -538,7 +543,7 @@ Plain MIDI on **channel 16**, so that they never mix with the channels of stock 
 | What | Message | Meaning |
 |---|---|---|
 | Encoder | `BF cc count`, `cc` 20 to 26 | KNOB 1 to 4, SELECT, ALGORITHM, PRESETS. `count`: clicks since power-on, modulo 128, clockwise counting up |
-| Button | `BF cc 7F` pressed, `BF cc 00` released, `cc` 102 to 115 | PLAY, SAVE, HOME, FX, SEL, ENV, LFO, EDIT, GLO, OCT-, OCT+, ARP, SEQ, REC |
+| Button | `BF cc 7F` pressed, `BF cc 00` released, `cc` 102 to 115. CCs, so that buttons never look like keys | PLAY, SAVE, HOME, FX, SEL, ENV, LFO, EDIT, GLO, OCT-, OCT+, ARP, SEQ, REC |
 | Key | `9F note 64` pressed, `8F note 00` released | the MIDI note it plays, with the octave shift |
 
 - The page works out clicks as `((count - before + 64) mod 128) - 64`, so up to 63 clicks either way between two

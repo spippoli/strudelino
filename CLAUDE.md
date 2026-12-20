@@ -53,7 +53,8 @@ When goals conflict, the higher one wins:
 
 ## Licences
 
-- Firmware: **GPL-3.0-or-later**. Library: **AGPL-3.0-or-later**, like Strudel's own code.
+- Firmware: **GPL-3.0-or-later**. Library: **AGPL-3.0-or-later**, like Strudel's own code. Protocol specification and
+  examples: **GPL-3.0-or-later**; the Library's tests may read them.
 - `fm1-base` files stay under MPL-2.0: publish any change made to them under that licence.
 - Keep `fm1-base`'s Ableton Link option off (`link = true`): it makes the whole firmware GPL-3.0-only.
 - Check that a dependency's licence is compatible before adding it.

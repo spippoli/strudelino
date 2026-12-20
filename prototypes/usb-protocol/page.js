@@ -10,7 +10,7 @@ globalThis.T = await (async () => {
   T.cc = (n, v) => O.send([0xbf, n, v]);
   T.stats = async () => stats(await ask(0x60, [0xf0, 0x7d, 0x55, 0x60, 0xf7]));
   T.log = async () => { const n = (await T.stats()).log, out = []; for (let i = 0; i * 16 < n; i++) out.push(...log(await ask(0x61, [0xf0, 0x7d, 0x55, 0x61, i >> 7, i & 127, 0xf7]))); return out; };
-  T.clear = async () => { T.cc(3, 1); await sleep(60); };
+  T.clear = async () => { O.send([0xb0, 120, 0]); await sleep(100); T.cc(3, 1); await sleep(60); };
   // --- the shared clock: Device microseconds = page ms * 1000 + off
   let pn = 0; const sent = {};
   T.ping = () => { pn = (pn + 1) & 127; sent[pn] = now(); O.send([0xf0, 0x7d, 0x55, 1, pn, 0xf7]); };
@@ -35,11 +35,12 @@ globalThis.T = await (async () => {
   const rich = (i) => ({ part: i % 4, sound: 0, note: 48 + i, length: 0.1, controls: { gain: 0.05, cutoff: 900, resonance: 8, pan: 0.5, room: 0.2, attack: 0.01, decay: 0.1, sustain: 0.5, release: 0.1, lpenv: 3, lpattack: 0.01, lpdecay: 0.1 } });
   T.chord = async (how, n = 15) => { // how: one (a send), many (sends), plain (candidate A, a send for each message)
     await T.clear(); const ns = Array.from({ length: n }, (_, i) => rich(i));
-    if (how === 'one') for (const b of bundle(ns.map((x) => note(x, (now() * 1000 + T.off) / 1e6 + 0.2)), seq)) O.send(b);
-    if (how === 'many') ns.forEach((x) => O.send(encodeB(x)));
+    const due = (now() * 1000 + T.off) / 1e6 + 0.2; // one due time, so the notes' leads differ by how far apart they were read
+    if (how === 'one') for (const b of bundle(ns.map((x) => note(x, due)), seq)) O.send(b);
+    if (how === 'many') ns.forEach((x) => O.send(bundle([note(x, due)], seq)[0]));
     if (how === 'plain') ns.forEach((x) => encodeA(x, {}).on.forEach((m) => O.send([(m[0] & 0xf0) | 5, ...m.slice(1)])));
-    await sleep(400); const s = await T.stats();
-    return how === 'plain' ? { msgs: s.chmsg, packets: s.chpackets, ms: ((s.chlast - s.chfirst) / 1000) } : { bytes: s.bytes - 5, packets: s.packets - 1, full: s.full, ms: (T.lastSpan = (s.last - s.first) / 1000), notes: s.notes };
+    await sleep(400); O.send([0xb0, 120, 0]); const s = await T.stats();
+    return how === 'plain' ? { msgs: s.chmsg, packets: s.chpackets, ms: ((s.chlast - s.chfirst) / 1000) } : { bytes: s.bytes - 5, packets: s.packets - 1, full: s.full, ms: ((l) => (Math.max(...l) - Math.min(...l)) / 1000)((await T.log()).filter((x) => x.type === 1).map((x) => x.b | 0)), notes: s.notes };
   };
   T.numbers = async (n, perSec, size = 54) => { // numbered frames, in clumps every 100 ms as the scheduler makes them
     const each = Math.round(perSec / 10), t0 = now(); let i = 0, k = 0;

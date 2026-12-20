@@ -17,4 +17,4 @@ for (const load of [0, 20, 90]) for (const redraw of load ? [1] : [0]) for (cons
   rows.push({ load, redraw, path, sent: n, unique: path === 'platform' ? s.platform : s.unique, dup: s.dup, order: s.order, bad: s.badcheck + s.badform, perSec: Math.round(n / (t1 - t0) * 1000), bytesPerPacket: +(s.bytes / s.packets).toFixed(1), late: s.xruns - x0, cpu: s.cpu, leaked: path === 'platform' ? '-' : s.platform });
   console.log(JSON.stringify(rows.at(-1)));
 }
-cc(1, 0); cc(2, 0); console.table(rows); fs.mkdirSync(process.argv[3] ?? '.', { recursive: true }); fs.writeFileSync((process.argv[3] ?? '.') + '/raw.json', JSON.stringify(rows, null, 1)); process.exit();
+cc(1, 0); cc(2, 0); console.table(rows); fs.mkdirSync(process.argv[3] ?? '.', { recursive: true }); fs.writeFileSync((process.argv[3] ?? '.') + '/raw.json', JSON.stringify(rows, null, 1)); process.kill(process.pid, 'SIGKILL'); // the read still waiting would hold a normal exit

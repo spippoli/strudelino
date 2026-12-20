@@ -2,7 +2,7 @@
 
 A new firmware for the M-VAVE FM-1 synth plus a library for strudel.cc, designed together so that Strudel is the FM-1's interface and the FM-1 is Strudel's control surface. End goal: an open source release listed on The Firmware Hub.
 
-**State: stage 1 of the build order.** What to build, in which order and what is unproven is in `docs/spec/first-release.md`: read it before implementing. So far `firmware/` has run in the simulator only, and `library/` loads on strudel.cc but cannot talk to the Device. Add commands here as other parts appear.
+**State: stage 1 of the build order.** What to build, in which order and what is unproven is in `docs/spec/first-release.md`: read it before implementing. So far `firmware/` has run in the simulator only, and `library/` loads on strudel.cc but cannot talk to the Device. The protocol between them is specified in `protocol/protocol.md`, and neither side implements it yet. Add commands here as other parts appear.
 
 ## Commands
 
@@ -26,6 +26,13 @@ A new simulator script goes in `firmware/tests/*.txt`, with its check in `test_s
 
 A page internal that the Library starts to use goes in `NEEDS`, in `src/load.ts`.
 
+### Protocol, in `protocol/`
+
+- `npm test`: checks `examples.json` against `protocol.md`. Needs Node 24 or later, nothing to install.
+
+`protocol.md` is the one specification for both sides. A change to it updates `examples.json`, the reference in
+`test/reference.mjs`, and the firmware and Library with their tests, in the same PR.
+
 ## Priorities
 
 When goals conflict, the higher one wins:
@@ -46,7 +53,8 @@ When goals conflict, the higher one wins:
 
 ## Licences
 
-- Firmware: **GPL-3.0-or-later**. Library: **AGPL-3.0-or-later**, like Strudel's own code.
+- Firmware: **GPL-3.0-or-later**. Library: **AGPL-3.0-or-later**, like Strudel's own code. Protocol specification and
+  examples: **GPL-3.0-or-later**; the Library's tests may read them.
 - `fm1-base` files stay under MPL-2.0: publish any change made to them under that licence.
 - Keep `fm1-base`'s Ableton Link option off (`link = true`): it makes the whole firmware GPL-3.0-only.
 - Check that a dependency's licence is compatible before adding it.

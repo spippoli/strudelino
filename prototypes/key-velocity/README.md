@@ -2,14 +2,15 @@
 
 Throwaway code for [Check key velocity on the FM-1](https://github.com/spippoli/strudelino/issues/24). An `fm1-base` app with `lib/touch` on. The plain key scan runs beside it, so misses and delay are measured on the same press.
 
-**Simulator only so far.** The top seven keys' readings do not exist in the simulator.
+**Run on the user's FM-1 on 2026-12-20**, build `08F4269E`. Velocity is not reliable enough: keys play at a fixed level in the first release. Figures and limits are in the issue. The top seven keys' readings do not exist in the simulator.
 
 Needs `fm1-base` at `3a1320992d02fc030cc195558d0dfad0368e1085` in `BASE`. **Installing writes the flash: full backup first, then the user's go-ahead.**
 
 ```sh
 python3 $BASE/tools/build.py .          # identity FM-1_9500
 python3 keys.py record presses.bin      # while playing; Ctrl+C to stop
-python3 keys.py report presses.bin
+python3 keys.py report presses.bin      # mixes every time a phase was played
+python3 passes.py presses.bin 18 19 20  # one run each of SOFT, NORMAL and HARD, by the numbers it lists
 ```
 
 On the Device, PLAY moves through the phases:

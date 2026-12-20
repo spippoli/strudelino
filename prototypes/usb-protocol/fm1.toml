@@ -1,0 +1,15 @@
+# PROTOTYPE, throwaway: tests the protocol of ADR 0005 on the FM-1
+name = "USBPROTO"
+id_prefix = "FM-1_96"
+usb_manufacturer = "strudelino"
+usb_product = "USBPROTO FM-1"
+ble = false
+midi_stamp = true
+ram_layout = "packed"
+tagline = "a measuring tool"
+repo = "https://github.com/spippoli/strudelino"
+licence = "GPL-3.0-or-later"
+credits = ""
+author = "spippoli"
+description = "A throwaway test of a USB protocol for the FM-1. Not a firmware to play."
+tags = ["utility"]

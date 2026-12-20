@@ -18,3 +18,13 @@ void app_ui_init(void);                  /* the first screen, after the splash *
 void app_frame(void);                    /* main loop, about 60 times a second */
 void app_input_only(void);               /* main loop, between frames */
 void app_say(const char *a, const char *b);   /* a short message from fm1-base */
+
+/* the protocol with the Library (link.c, protocol/protocol.md) */
+#define APP_SYSEX_BYTE
+void app_sysex_byte(uint8_t b);          /* USB interrupt: every SysEx byte; ours are read here */
+#define APP_SYSEX
+int app_sysex(const uint8_t *p, uint32_t n);   /* main loop: the frames the platform does not take (and plat_sysex_send) */
+#ifdef PLAT_HOST
+#define APP_HOST_CMD
+int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, const char *d);   /* the simulator only */
+#endif

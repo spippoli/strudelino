@@ -13,8 +13,10 @@ setup:              ## fetch the pinned toolchain into fm1-base/.toolchain, each
 	git submodule update --init --recursive $(BASE)
 	$(BASE)/tools/setup_toolchain.sh --only uv,jieli,ac79-sdk,python
 
+# The simulator has fm1-base's companion services, so that its --serve mode can stand in for an FM-1 on USB: the
+# Library's tests drive it so. The FM-1's package has none of them.
 simulator:          ## build/host/strudelino_host
-	$(BUILD) --host
+	FM1B_COMPANION=1 $(BUILD) --host
 
 test: simulator     ## every test, with the firmware running in the simulator
 	$(PYTHON) -m unittest discover -s tests -v

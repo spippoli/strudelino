@@ -1,0 +1,236 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The Device's half of the protocol (link.c) in the simulator, against protocol/protocol.md and its shared examples.
+
+Session tests drive the simulator's --serve mode, as a computer drives an FM-1 over USB, so that they can answer the
+Device's questions. Frame tests run scripts, whose "sysex" hands the bytes over one by one as the USB interrupt does.
+The simulator must be built first: `make test` does both.
+"""
+import subprocess
+import unittest
+
+import protocol
+from protocol import answer, example, examples, goodbye, hello, read
+from test_simulator import BUILD, SIMULATOR
+
+SESSION = 4660
+HELLO = example("hello from a page with session 4660, protocol 0.1")[0]
+TICKS_PER_MS = 4
+
+
+class Device:
+    """The firmware in the simulator's --serve mode. Time moves only in run()."""
+
+    def __init__(self, name):
+        out = BUILD / "sim" / name
+        out.mkdir(parents=True, exist_ok=True)
+        self.p = subprocess.Popen([SIMULATOR, "--serve", out], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  text=True, bufsize=1)
+        self.ms = 0
+
+    def command(self, line, done):
+        """Sends a line and returns the lines printed until the one that done() accepts."""
+        self.p.stdin.write(line + "\n")
+        self.p.stdin.flush()
+        lines = []
+        while True:
+            reply = self.p.stdout.readline()
+            if not reply:
+                raise AssertionError(f"the simulator ended after: {line}")
+            if done(reply.strip()):
+                return lines, reply.strip()
+            lines.append(reply.strip())
+
+    def send(self, frame):
+        self.p.stdin.write(f"sx {bytes(frame).hex().upper()}\n")
+
+    def run(self, ms):
+        """Runs ms of Device time and returns the frames of ours it sent meanwhile, read."""
+        lines, last = self.command(f"run {ms}", lambda line: line.startswith("ok "))
+        self.ms = int(last.split()[1])
+        return [read(bytes.fromhex(line[3:])) for line in lines if line.startswith("sx F07D55")]
+
+    def key(self, k, velocity):
+        self.command(f"key {k} {velocity}", lambda line: line == "ok")
+
+    def plain(self):
+        """The plain MIDI messages sent since the last call."""
+        return self.command("expect plain_out", lambda line: line == "ok")[0]
+
+    def close(self):
+        self.p.stdin.write("quit\n")
+        self.p.stdin.close()
+        self.p.wait(10)
+
+
+def of(frames, kind):
+    return [f for f in frames if f.get("type") == kind]
+
+
+class Session(unittest.TestCase):
+    def setUp(self):
+        self.device = Device(self.id().split(".")[-1])
+        self.device.run(100)
+
+    def tearDown(self):
+        self.device.close()
+
+    def connect(self, session=SESSION):
+        """A hello and the answer to its welcome: returns the question that follows at once."""
+        self.device.send(hello(0, 1, session))
+        welcome = of(self.device.run(2), "welcome")[0]
+        self.device.send(answer(session, welcome["question"], 0))
+        return of(self.device.run(2), "question")[0]
+
+    def test_a_hello_gets_a_welcome_with_the_versions_then_a_status(self):
+        self.device.send(HELLO)
+        frames = self.device.run(2)
+        self.assertEqual([f["type"] for f in frames], ["welcome", "status"])
+        welcome, status = frames
+        self.assertEqual((welcome["major"], welcome["minor"], welcome["session"]), (0, 1, SESSION))
+        self.assertEqual(welcome["firmware"], [0, 0, 0], "a development build")
+        self.assertEqual(welcome["encoders"], [0] * 7)
+        self.assertLessEqual(abs(welcome["time"] - 100 * TICKS_PER_MS), TICKS_PER_MS)
+        self.assertEqual((status["session"], status["cores"]), (SESSION, 1))
+        self.assertEqual(set(status["counters"].values()), {0})
+
+    def test_the_answer_to_the_welcome_brings_a_question_at_once(self):
+        question = self.connect()
+        self.assertEqual(question["session"], SESSION)
+        self.assertLessEqual(question["roundtrip"], 2 * TICKS_PER_MS)
+
+    def test_a_question_every_second_while_the_page_answers(self):
+        first = self.connect()
+        self.device.send(answer(SESSION, first["question"], 0))
+        times = []
+        for _ in range(400):                           # 10 s, in steps of 25 ms
+            for q in of(self.device.run(25), "question"):
+                self.assertEqual(q["session"], SESSION)
+                self.assertIsNotNone(q["roundtrip"], "the previous question was answered")
+                times.append(q["time"])
+                self.device.send(answer(SESSION, q["question"], 0))
+        self.assertEqual(len(times), 10)
+        for a, b in zip(times, times[1:]):
+            self.assertLessEqual(abs(b - a - 1000 * TICKS_PER_MS), TICKS_PER_MS)
+
+    def test_the_round_trip_leaves_out_the_time_the_page_held_the_question(self):
+        self.connect()
+        q = None
+        while not q:
+            q = next(iter(of(self.device.run(1), "question")), None)
+        self.device.run(7)
+        self.device.send(answer(SESSION, q["question"], 12))
+        arrived = self.device.ms * TICKS_PER_MS
+        nxt = None
+        while not nxt:
+            nxt = next(iter(of(self.device.run(50), "question")), None)
+        self.assertLessEqual(abs(nxt["roundtrip"] - (arrived - q["time"] - 12)), 1)
+
+    def test_five_seconds_without_answers_end_the_session(self):
+        self.connect()
+        start = self.device.ms
+        sessions = [(q["time"] // TICKS_PER_MS - start, q["session"])
+                    for _ in range(70) for q in of(self.device.run(100), "question")]
+        self.assertEqual([s for after, s in sessions if after < 4900], [SESSION] * 4)
+        self.assertEqual({s for after, s in sessions if after > 5100}, {0})
+
+    def test_a_goodbye_ends_the_session(self):
+        self.connect()
+        self.device.send(example("goodbye on pagehide")[0])
+        self.assertEqual({q["session"] for q in of(self.device.run(1100), "question")}, {0})
+
+    def test_the_last_hello_wins_and_the_other_page_is_refused(self):
+        self.connect()
+        self.connect(1111)
+        self.device.send(answer(SESSION, 0, 0))
+        frames = self.device.run(1100)
+        self.assertEqual({q["session"] for q in of(frames, "question")}, {1111})
+        self.assertEqual(of(frames, "status")[-1]["counters"]["refused"], 1)
+
+    def test_another_protocol_gets_a_welcome_but_not_the_session(self):
+        for major, minor in ((0, 2), (0, 0), (1, 1)):
+            self.device.send(hello(major, minor, 999))
+            welcome = of(self.device.run(2), "welcome")[0]
+            self.assertEqual((welcome["major"], welcome["minor"], welcome["session"]), (0, 1, 0))
+        self.connect()
+        self.device.send(hello(0, 2, 999))
+        self.assertEqual(of(self.device.run(2), "welcome")[0]["session"], SESSION)
+
+    def test_keys_go_to_the_page_as_plain_midi_on_channel_16(self):
+        self.device.plain()
+        self.device.key(4, 100)
+        self.device.run(20)
+        self.device.key(4, 0)
+        self.device.run(20)
+        self.assertEqual(self.device.plain(), ["mi 9F 39 40", "mi 8F 39 00"])
+
+
+def script(name, lines):
+    """Runs a script and returns the frames of ours the Device sent, read, in order."""
+    out = BUILD / "sim" / name
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / f"{name}.txt"
+    path.write_text("\n".join(lines) + "\nsysex_out\n")
+    r = subprocess.run([SIMULATOR, path, out], capture_output=True, text=True, timeout=60)
+    if r.returncode:
+        raise AssertionError(f"{name} failed:\n{r.stdout}{r.stderr}")
+    sent = [bytes.fromhex(line.split("<", 1)[1]) for line in r.stdout.splitlines() if line.strip().startswith("sysex<")]
+    return [read(f) for f in sent if f.startswith(protocol.ID)], sent
+
+
+def sysex(frame):
+    return f"sysex {bytes(frame).hex(' ').upper()}"
+
+
+class FramesInTheInterrupt(unittest.TestCase):
+    def counted(self, name, frame):
+        """The counters in the status after a hello, then this frame, then a frame of ours that changes nothing."""
+        frames, _ = script(name, ["wait 100", sysex(HELLO), "wait 10", sysex(frame), sysex(answer(SESSION, 99, 0)),
+                                  "wait 600"])
+        return of(frames, "status")[-1]["counters"]
+
+    def test_damaged_frames_are_dropped_and_counted(self):
+        for name, frame, meaning in examples("to device", "damaged"):
+            if meaning["damaged"] not in ("check", "too long", "interrupted", "short"):
+                continue                               # the damage inside notes and slider rows: later stages
+            with self.subTest(name):
+                if frame[-1] != 0xF7:
+                    frame += bytes([0xF7])             # (cut by a note on: a script's frame still ends with F7)
+                counters = self.counted("damaged", frame)
+                self.assertEqual(counters["damaged"], 1)
+                self.assertEqual(sum(counters.values()), 1)
+
+    def test_an_unknown_frame_is_skipped_and_counted(self):
+        counters = self.counted("unknown", example("a frame of an unknown type is ignored")[0])
+        self.assertEqual((counters["skipped"], sum(counters.values())), (1, 1))
+
+    def test_the_platforms_own_frames_still_reach_it(self):
+        frames, sent = script("platform", [
+            "wait 100", sysex(HELLO), "wait 10",
+            "sysex F0 7D 4C 48 F7",                    # the crash history, which fm1-base answers
+            "sysex F0 22 24 35 7F F7",                 # the update's request
+            "sysex F0 7D 46 4C 01 F7", "sysex F0 00 32 45 01 F7", "wait 600"])
+        self.assertTrue(any(f.startswith(bytes([0xF0, 0x7D, 0x4C, 0x48])) for f in sent), "the crash history answers")
+        self.assertEqual(set(of(frames, "status")[-1]["counters"].values()), {0})
+
+    def test_a_new_usb_connection_ends_the_session(self):
+        frames, _ = script("usb", ["wait 100", sysex(HELLO), "wait 10", "usb unplug", "wait 10", "usb plug",
+                                   "wait 1100"])
+        self.assertEqual(of(frames, "question")[-1]["session"], 0)
+
+
+class Examples(unittest.TestCase):
+    """The reader and writer above agree with protocol/examples.json, so the tests above read the protocol right."""
+
+    def test_frames_towards_the_page(self):
+        for name, frame, meaning in examples("to page", "welcome", "question", "status", "damaged"):
+            with self.subTest(name):
+                self.assertEqual(read(frame), meaning)
+
+    def test_frames_towards_the_device(self):
+        for name, frame, meaning in examples("to device", "hello", "goodbye", "answer"):
+            with self.subTest(name):
+                self.assertEqual(protocol.write(meaning), frame)
+
+
+if __name__ == "__main__":
+    unittest.main()

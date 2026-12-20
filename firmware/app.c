@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Strudelino. For now the keys play a plain sawtooth, one note at a time, and the screen shows the name and version.
- * Compiled after fm1-base in the same unit (device/unity.c, host/plat_host.c): its drawing (gfx.c) and screen reader
- * (announce.c) are in scope. */
+/* Strudelino. For now the keys play a plain sawtooth, one note at a time, the screen shows the name and version, and
+ * the Device says hello to the Library (link.c). Compiled after fm1-base in the same unit (device/unity.c,
+ * host/plat_host.c): its drawing (gfx.c), screen reader (announce.c) and USB code are in scope. */
 #include "fastmath.h"
+#include "link.c"
 
 #define SAMPLE_RATE 44117.65f            /* the FM-1's own rate */
 #define LOWEST_KEY 53                    /* key 0 is F3 */
@@ -55,7 +56,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     }
 }
 
-void app_init(void) {}
+void app_init(void) { link_init(); }
 
 void app_panic(void)
 {
@@ -72,6 +73,7 @@ static void read_keys(void)
     int32_t k, now = held_note < 0 ? -1 : held_note - LOWEST_KEY;
     if (keys == before)
         return;
+    keys_out(keys, before, LOWEST_KEY);
     if (!pressed && now >= 0 && (keys >> now & 1u))
         pressed = 1u << now;                 /* another key was released: no change */
     if (!pressed)
@@ -95,10 +97,15 @@ void app_ui_init(void)
 void app_frame(void)
 {
     read_keys();
+    link_poll();
     ann_tick(plat_ms());
 }
 
-void app_input_only(void) { read_keys(); }
+void app_input_only(void)
+{
+    read_keys();
+    link_poll();
+}
 
 /* only to a screen reader: the screen has no place for messages yet */
 void app_say(const char *a, const char *b) { ann_say(a, b, ANN_NOW); }

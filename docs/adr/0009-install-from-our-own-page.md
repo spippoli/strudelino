@@ -1,0 +1,35 @@
+# The firmware is installed, updated and left from our own page
+
+Users install, update and leave the firmware from one web page of ours, built from `fm1-base`'s installer. The address
+the Library gives for old firmware, `https://spippoli.github.io/strudelino/update`, leads to the same page. It needs
+Chrome or Edge, like the Library. `fm1-base`'s Python tool is documented for developers only.
+
+To go back to the official firmware, the user downloads M-VAVE's file from M-VAVE and the page checks and installs it.
+We do not distribute M-VAVE's firmware.
+
+Packages identify themselves as `FM-1_5466` followed by six version digits, so 1.0.0 is `FM-1_5466010000`. 5466 spells
+LINO on a phone keypad.
+
+## Considered Options
+
+- **Hosting V15 for a one-click return**, as The Firmware Hub does: easier, but an older version that we have not tried
+  on our firmware, and its licence would have to be checked. The page links to the Hub for it.
+- **Requiring a full backup**: safest, but it needs a separate desktop program, and many users have nothing to keep.
+- **Installing m-bootloader for everyone**: an FM-1 that does not start could be recovered from its keys. But it writes
+  the boot area, which a normal install never touches, and a failure there is the hardest to repair.
+
+## Consequences
+
+- When another firmware is installed, the user must tick "I have a backup, or nothing to keep". The page says that saved
+  sounds and projects may be lost, that returning to the official firmware does not bring them back, and that M-Flasher
+  makes a full copy. Updates do not ask, because we save nothing (ADR 0008).
+- m-bootloader is offered as an option, off by default, with its risk explained.
+- The page has a recovery table, ordered by what the user sees. It must say that OCT- at power-on, the Hub's general
+  advice, opens the screen calibration here: the key is REC.
+- The Hub offers everyone the newest release with a `.fwsc`, pre-releases included. Versions before 1.0 are therefore
+  numbered 0.x, which the Hub marks as beta. After 1.0, a beta's GitHub release carries a zip and no `.fwsc`, and is
+  installed from a separate page.
+- A `firmware-v…` tag makes GitHub build and sign the package and prepare a draft release. That exact file is tested on a
+  real FM-1 before a person approves it.
+- We can only test on flash chip `0xB36014`. Until someone tests `0x856014`, the page and the README say it is untested.
+- Before the first release, check again that no other firmware uses an identity starting with `FM-1_5466`.

@@ -44,16 +44,18 @@ export function load(global: object, version: string): void {
     return;
   }
 
-  let told: unknown;
-  const play = () => {
+  // `pattern` cannot be in NEEDS: it is not there until something plays. Starting from a value of our own,
+  // the message still appears once if Strudel renames it.
+  let reported: unknown = VERSION;
+  const reportNoDevice = () => {
     const { pattern } = page.strudelMirror.repl.scheduler;
-    if (told === pattern) return;
-    told = pattern;
+    if (reported === pattern) return;
+    reported = pattern;
     page.logger('[lino] No Device is connected: lines with .lino() are silent. The Device is an FM-1 running Strudelino.');
   };
 
   const lino: Lino = function () {
-    return this.onSchedule(play, true);
+    return this.onSchedule(reportNoDevice, true);
   };
   lino[VERSION] = version;
   patterns.lino = lino;

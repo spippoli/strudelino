@@ -57,13 +57,20 @@ test('the missing Device is reported once per evaluation, not per line or note',
   assert.match(log[0]!, /no Device is connected/i);
 });
 
-for (const [path, remove] of [
-  ['Pattern.prototype.onSchedule', (page) => { delete page.Pattern.prototype.onSchedule; }],
-  ['Pattern.prototype.onSchedule', (page) => { delete page.Pattern; }],
-  ['logger', (page) => { delete page.logger; }],
-  ['strudelMirror.repl.scheduler', (page) => { delete page.strudelMirror; }],
-] as [string, (page: Record<string, any>) => void][]) {
-  test(`a missing page internal is named: ${path}, after ${remove}`, () => {
+test('the missing Device is still reported if Strudel no longer exposes the pattern that plays', () => {
+  const { page, Pattern, log, note } = fakePage();
+  load(page, '1.0.0');
+  note(line(Pattern));
+  assert.equal(log.length, 1);
+});
+
+for (const [gone, path, remove] of [
+  ['onSchedule', 'Pattern.prototype.onSchedule', (page) => { delete page.Pattern.prototype.onSchedule; }],
+  ['Pattern', 'Pattern.prototype.onSchedule', (page) => { delete page.Pattern; }],
+  ['logger', 'logger', (page) => { delete page.logger; }],
+  ['strudelMirror', 'strudelMirror.repl.scheduler', (page) => { delete page.strudelMirror; }],
+] as [string, string, (page: Record<string, any>) => void][]) {
+  test(`a missing page internal is named: ${gone}`, () => {
     const { page, Pattern } = fakePage();
     remove(page);
     assert.throws(() => load(page, '1.0.0'), (e: Error) => e.message.includes(path) && e.message.includes('1.0.0'));

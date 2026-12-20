@@ -7,7 +7,7 @@ the costs measured on the FM-1, this cut far fewer held notes than fixed voices 
 Device.
 
 Supersaws are stereo on units with two working cores and mono on the others. A sound the Device does not have is
-silent, and the Library says so once.
+silent, and the Library says so once per name at each evaluation.
 
 ## Considered Options
 

@@ -2,7 +2,7 @@
 
 A new firmware for the M-VAVE FM-1 synth plus a library for strudel.cc, designed together so that Strudel is the FM-1's interface and the FM-1 is Strudel's control surface. End goal: an open source release listed on The Firmware Hub.
 
-**State: design phase.** No code or toolchain yet. Add build, test and install commands here when they exist.
+**State: design finished, nothing built yet.** What to build, in which order and what is unproven is in `docs/spec/first-release.md`: read it before implementing. No code or toolchain yet. Add build, test and install commands here when they exist.
 
 ## Priorities
 
@@ -31,7 +31,7 @@ When goals conflict, the higher one wins:
 
 ## Open decisions
 
-The first ones are settled in `docs/adr/`. Those still open are tickets of [the release map](https://github.com/spippoli/strudelino/issues/1). Settle them with the user and do not pick one silently while implementing.
+The first release is settled in `docs/spec/first-release.md` and `docs/adr/`. If something it needs is missing or turns out wrong, settle it with the user and update the spec in the same PR. Do not pick silently while implementing.
 
 ## Facts to design around
 

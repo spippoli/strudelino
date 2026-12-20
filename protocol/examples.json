@@ -1,0 +1,1965 @@
+{
+  "about": [
+    "Examples of every message of protocol.md, for the tests of the firmware, the Library and protocol/test.",
+    "SPDX-License-Identifier: GPL-3.0-or-later",
+    "examples: direction is \"to device\" or \"to page\". bytes are hex, one whole message. meaning is what a reader gets.",
+    "meaning.damaged names why a frame is dropped. Control values are in their units: compare them within one step of their kind.",
+    "Times inside frames (time, held, roundtrip) are in ticks of 0.25 ms. type \"stock\" is stock .midi() into the Device.",
+    "timing: a timed record with the low 14 bits \"time\", when the Device time is \"now\" (28 bits).",
+    "sequences: the seq of bundles in the order they arrive, and how many are counted as lost."
+  ],
+  "examples": [
+    {
+      "name": "hello from a page with session 4660, protocol 0.1",
+      "direction": "to device",
+      "bytes": "F0 7D 55 01 00 01 24 34 26 F7",
+      "meaning": {
+        "type": "hello",
+        "major": 0,
+        "minor": 1,
+        "session": 4660
+      }
+    },
+    {
+      "name": "goodbye on pagehide",
+      "direction": "to device",
+      "bytes": "F0 7D 55 02 24 34 26 F7",
+      "meaning": {
+        "type": "goodbye",
+        "session": 4660
+      }
+    },
+    {
+      "name": "answer to question 5, held 0.75 ms by the page",
+      "direction": "to device",
+      "bytes": "F0 7D 55 03 24 34 05 00 03 1D F7",
+      "meaning": {
+        "type": "answer",
+        "session": 4660,
+        "question": 5,
+        "held": 3
+      }
+    },
+    {
+      "name": "answer held longer than the field holds",
+      "direction": "to device",
+      "bytes": "F0 7D 55 03 24 34 06 7F 7F 21 F7",
+      "meaning": {
+        "type": "answer",
+        "session": 4660,
+        "question": 6,
+        "held": 16383
+      }
+    },
+    {
+      "name": "the first note of stage 1: a sawtooth a2 of 0.25 s, all at defaults",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 00 01 00 08 01 3E 40 01 2D 00 47 5E 3D F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 0,
+        "records": [
+          {
+            "record": "note",
+            "part": 1,
+            "time": 8000,
+            "sound": "sawtooth",
+            "pitch": 45,
+            "duration": 0.25
+          }
+        ]
+      }
+    },
+    {
+      "name": "the bass line of the spec: lpf from a slider, fuzz on the Part, two notes",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 01 01 00 11 01 00 64 01 21 00 47 5E 09 44 0F 29 20 00 7F 09 00 01 00 11 01 08 4C 01 2D 00 47 5E 09 44 0F 29 20 00 7F 09 00 45 F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 1,
+        "records": [
+          {
+            "record": "note",
+            "part": 1,
+            "time": 100,
+            "sound": "sawtooth",
+            "pitch": 33,
+            "duration": 0.25,
+            "controls": {
+              "lpf": 800,
+              "fuzz": 0.5
+            },
+            "follow": [
+              {
+                "control": "lpf",
+                "binding": 0
+              }
+            ]
+          },
+          {
+            "record": "note",
+            "part": 1,
+            "time": 1100,
+            "sound": "sawtooth",
+            "pitch": 45,
+            "duration": 0.25,
+            "controls": {
+              "lpf": 800,
+              "fuzz": 0.5
+            },
+            "follow": [
+              {
+                "control": "lpf",
+                "binding": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a chord of three notes at the same time, each with its sound",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 02 01 00 0E 02 7D 00 03 3C 00 57 5E 01 10 00 2B 13 19 01 00 0E 02 7D 00 03 3F 40 57 5E 01 10 00 2B 13 19 01 00 0E 02 7D 00 03 43 00 57 5E 01 10 00 2B 13 19 0E F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 2,
+        "records": [
+          {
+            "record": "note",
+            "part": 2,
+            "time": 16000,
+            "sound": "triangle",
+            "pitch": 60,
+            "duration": 1,
+            "controls": {
+              "gain": 0.5,
+              "room": 0.3
+            }
+          },
+          {
+            "record": "note",
+            "part": 2,
+            "time": 16000,
+            "sound": "triangle",
+            "pitch": 63.5,
+            "duration": 1,
+            "controls": {
+              "gain": 0.5,
+              "room": 0.3
+            }
+          },
+          {
+            "record": "note",
+            "part": 2,
+            "time": 16000,
+            "sound": "triangle",
+            "pitch": 67,
+            "duration": 1,
+            "controls": {
+              "gain": 0.5,
+              "room": 0.3
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "a whole amplitude envelope, level, pan, orbit and sends",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 03 01 00 26 01 01 48 04 30 00 4F 5E 01 13 1A 02 26 33 03 20 00 04 00 02 05 22 4B 06 45 14 07 20 00 08 49 6B 2A 19 4C 2B 5F 7F 45 F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 3,
+        "records": [
+          {
+            "record": "note",
+            "part": 1,
+            "time": 200,
+            "sound": "square",
+            "pitch": 48,
+            "duration": 0.5,
+            "controls": {
+              "gain": 0.6,
+              "postgain": 1.2,
+              "pan": 0.25,
+              "orbit": 2,
+              "attack": 0.01,
+              "decay": 0.2,
+              "sustain": 0.5,
+              "release": 0.3,
+              "delay": 0.4,
+              "room": 1.5
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "the low-pass with its envelope, the 24 dB ladder and its drive",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 04 01 00 23 03 02 2C 01 24 00 3F 5E 09 32 01 0A 10 00 0B 60 00 0C 1A 4B 0D 41 05 0E 00 00 0F 3D 14 10 00 01 11 02 00 66 F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 4,
+        "records": [
+          {
+            "record": "note",
+            "part": 3,
+            "time": 300,
+            "sound": "sawtooth",
+            "pitch": 36,
+            "duration": 0.125,
+            "controls": {
+              "lpf": 300,
+              "lpq": 8,
+              "lpenv": 4,
+              "lpattack": 0.005,
+              "lpdecay": 0.14,
+              "lpsustain": 0,
+              "lprelease": 0.1,
+              "ftype": 1,
+              "drive": 2
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "high-pass, band-pass, pitch envelope and vibrato",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 05 01 00 23 04 03 10 06 48 00 5F 5E 12 2A 42 13 04 00 14 48 1E 15 08 00 16 34 00 17 45 14 18 3D 14 19 05 00 1A 00 20 26 F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 5,
+        "records": [
+          {
+            "record": "note",
+            "part": 4,
+            "time": 400,
+            "sound": "sine",
+            "pitch": 72,
+            "duration": 2,
+            "controls": {
+              "hpf": 200,
+              "hpq": 2,
+              "bpf": 1000,
+              "bpq": 4,
+              "penv": -12,
+              "pattack": 0.2,
+              "pdecay": 0.1,
+              "vib": 5,
+              "vibmod": 0.25
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "a supersaw with its oscillator controls and drift; pulse width",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 06 01 00 14 02 03 74 02 39 00 54 35 1B 00 07 1C 00 26 1D 33 19 1F 0A 00 01 00 0B 03 03 74 05 2D 00 54 35 1E 13 19 3F F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 6,
+        "records": [
+          {
+            "record": "note",
+            "part": 2,
+            "time": 500,
+            "sound": "supersaw",
+            "pitch": 57,
+            "duration": 0.75,
+            "controls": {
+              "unison": 7,
+              "detune": 0.3,
+              "spread": 0.8,
+              "drift": 10
+            }
+          },
+          {
+            "record": "note",
+            "part": 3,
+            "time": 500,
+            "sound": "pulse",
+            "pitch": 45,
+            "duration": 0.75,
+            "controls": {
+              "pw": 0.3
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "an FM note with its envelope, distort and shape",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 07 01 00 23 04 04 58 10 40 00 4F 5E 20 02 00 21 01 40 22 00 01 23 22 4B 24 45 14 25 13 19 26 01 40 27 33 19 28 13 19 5D F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 7,
+        "records": [
+          {
+            "record": "note",
+            "part": 4,
+            "time": 600,
+            "sound": "fm",
+            "pitch": 64,
+            "duration": 0.5,
+            "controls": {
+              "fm": 2,
+              "fmh": 1.5,
+              "fmenv": 1,
+              "fmattack": 0.01,
+              "fmdecay": 0.2,
+              "fmsustain": 0.3,
+              "distort": 1.5,
+              "distortvol": 0.8,
+              "shape": 0.3
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "the noise sounds",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 08 01 00 08 01 05 3C 07 00 00 3D 14 01 00 08 01 06 20 08 00 00 3D 14 01 00 08 01 07 04 09 00 00 3D 14 75 F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 8,
+        "records": [
+          {
+            "record": "note",
+            "part": 1,
+            "time": 700,
+            "sound": "white",
+            "pitch": 0,
+            "duration": 0.1
+          },
+          {
+            "record": "note",
+            "part": 1,
+            "time": 800,
+            "sound": "pink",
+            "pitch": 0,
+            "duration": 0.1
+          },
+          {
+            "record": "note",
+            "part": 1,
+            "time": 900,
+            "sound": "brown",
+            "pitch": 0,
+            "duration": 0.1
+          }
+        ]
+      }
+    },
+    {
+      "name": "every drum sound once, in the four Kits; natural length unless decay or clip",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 09 01 00 0B 00 07 68 20 00 00 3D 14 2F 00 00 01 00 0B 00 08 65 21 00 00 00 00 2F 00 01 01 00 0E 00 09 62 22 00 00 00 00 2F 00 02 06 35 14 01 00 0E 00 0A 5F 23 00 00 3D 14 2F 00 03 12 32 01 01 00 0B 00 0B 5C 24 00 00 00 00 2F 00 00 01 00 0B 00 0C 59 25 00 00 00 00 2F 00 01 01 00 0B 00 0D 56 26 00 00 3D 14 2F 00 02 01 00 0B 00 0E 53 27 00 00 00 00 2F 00 03 01 00 0B 00 0F 50 28 00 00 00 00 2F 00 00 01 00 0B 00 10 4D 29 00 00 3D 14 2F 00 01 01 00 0B 00 11 4A 2A 00 00 00 00 2F 00 02 2B F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 9,
+        "records": [
+          {
+            "record": "note",
+            "part": 0,
+            "time": 1000,
+            "sound": "bd",
+            "pitch": 0,
+            "duration": 0.1,
+            "controls": {
+              "kit": 0
+            }
+          },
+          {
+            "record": "note",
+            "part": 0,
+            "time": 1125,
+            "sound": "sd",
+            "pitch": 0,
+            "duration": 0,
+            "controls": {
+              "kit": 1
+            }
+          },
+          {
+            "record": "note",
+            "part": 0,
+            "time": 1250,
+            "sound": "hh",
+            "pitch": 0,
+            "duration": 0,
+            "controls": {
+              "kit": 2,
+              "decay": 0.05
+            }
+          },
+          {
+            "record": "note",
+            "part": 0,
+            "time": 1375,
+            "sound": "oh",
+            "pitch": 0,
+            "duration": 0.1,
+            "controls": {
+              "kit": 3,
+              "hpf": 300
+            }
+          },
+          {
+            "record": "note",
+            "part": 0,
+            "time": 1500,
+            "sound": "cp",
+            "pitch": 0,
+            "duration": 0,
+            "controls": {
+              "kit": 0
+            }
+          },
+          {
+            "record": "note",
+            "part": 0,
+            "time": 1625,
+            "sound": "rim",
+            "pitch": 0,
+            "duration": 0,
+            "controls": {
+              "kit": 1
+            }
+          },
+          {
+            "record": "note",
+            "part": 0,
+            "time": 1750,
+            "sound": "lt",
+            "pitch": 0,
+            "duration": 0.1,
+            "controls": {
+              "kit": 2
+            }
+          },
+          {
+            "record": "note",
+            "part": 0,
+            "time": 1875,
+            "sound": "mt",
+            "pitch": 0,
+            "duration": 0,
+            "controls": {
+              "kit": 3
+            }
+          },
+          {
+            "record": "note",
+            "part": 0,
+            "time": 2000,
+            "sound": "ht",
+            "pitch": 0,
+            "duration": 0,
+            "controls": {
+              "kit": 0
+            }
+          },
+          {
+            "record": "note",
+            "part": 0,
+            "time": 2125,
+            "sound": "cr",
+            "pitch": 0,
+            "duration": 0.1,
+            "controls": {
+              "kit": 1
+            }
+          },
+          {
+            "record": "note",
+            "part": 0,
+            "time": 2250,
+            "sound": "rd",
+            "pitch": 0,
+            "duration": 0,
+            "controls": {
+              "kit": 2
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "a kick ducks orbits 2 and 3",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 0A 01 00 08 00 0F 50 20 00 00 00 00 02 00 07 0F 50 02 45 14 3F 7F 02 00 07 0F 50 03 45 14 20 00 21 F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 10,
+        "records": [
+          {
+            "record": "note",
+            "part": 0,
+            "time": 2000,
+            "sound": "bd",
+            "pitch": 0,
+            "duration": 0
+          },
+          {
+            "record": "duck",
+            "time": 2000,
+            "orbit": 2,
+            "attack": 0.2,
+            "depth": 1
+          },
+          {
+            "record": "duck",
+            "time": 2000,
+            "orbit": 3,
+            "attack": 0.2,
+            "depth": 0.5
+          }
+        ]
+      }
+    },
+    {
+      "name": "the delay time without a note, after a change of tempo",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 0B 03 00 0B 17 38 2C 49 6B 2D 26 33 2E 67 5E 57 F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 11,
+        "records": [
+          {
+            "record": "settings",
+            "time": 3000,
+            "controls": {
+              "delaytime": 0.3,
+              "delayfeedback": 0.6,
+              "roomsize": 4
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "KNOB 1 moved the slider of Binding 0, which feeds lpf",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 0C 04 00 04 00 09 4F 5D 4F F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 12,
+        "records": [
+          {
+            "record": "knob",
+            "binding": 0,
+            "control": "lpf",
+            "value": 1500
+          }
+        ]
+      }
+    },
+    {
+      "name": "stop: forget waiting notes and release",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 0D 05 00 00 06 F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 13,
+        "records": [
+          {
+            "record": "release"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a record of an unknown kind is skipped, the note after it plays",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 0E 30 00 03 01 02 03 01 00 08 01 1F 20 01 2D 00 47 5E 35 F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 14,
+        "records": [
+          {
+            "record": "unknown",
+            "kind": 48,
+            "payload": "01 02 03"
+          },
+          {
+            "record": "note",
+            "part": 1,
+            "time": 4000,
+            "sound": "sawtooth",
+            "pitch": 45,
+            "duration": 0.25
+          }
+        ]
+      }
+    },
+    {
+      "name": "a control of an unknown id is skipped, the others are used",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 0F 01 00 0E 01 20 04 01 2D 00 47 5E 01 10 00 64 01 02 0A F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 15,
+        "records": [
+          {
+            "record": "note",
+            "part": 1,
+            "time": 4100,
+            "sound": "sawtooth",
+            "pitch": 45,
+            "duration": 0.25,
+            "controls": {
+              "gain": 0.5
+            },
+            "skipped": [
+              100
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "bundle 127, after which seq starts again from 0",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 7F 01 00 08 01 20 68 01 2D 00 47 5E 34 F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 127,
+        "records": [
+          {
+            "record": "note",
+            "part": 1,
+            "time": 4200,
+            "sound": "sawtooth",
+            "pitch": 45,
+            "duration": 0.25
+          }
+        ]
+      }
+    },
+    {
+      "name": "the first row: lpf of the bass, group 1 of 2",
+      "direction": "to device",
+      "bytes": "F0 7D 55 20 24 34 00 00 00 02 19 4D 6C 70 66 00 62 61 73 73 00 38 30 30 00 1D F7",
+      "meaning": {
+        "type": "slider",
+        "session": 4660,
+        "row": 0,
+        "empty": false,
+        "soundOnly": false,
+        "group": 0,
+        "groups": 2,
+        "position": 3277,
+        "name": "lpf",
+        "block": "bass",
+        "value": "800"
+      }
+    },
+    {
+      "name": "a slider in a variable shows SOUND ONLY",
+      "direction": "to device",
+      "bytes": "F0 7D 55 20 24 34 01 02 00 02 7F 7F 63 75 74 00 6C 65 61 64 00 30 2E 34 32 00 5F F7",
+      "meaning": {
+        "type": "slider",
+        "session": 4660,
+        "row": 1,
+        "empty": false,
+        "soundOnly": true,
+        "group": 0,
+        "groups": 2,
+        "position": 16383,
+        "name": "cut",
+        "block": "lead",
+        "value": "0.42"
+      }
+    },
+    {
+      "name": "an empty fourth row",
+      "direction": "to device",
+      "bytes": "F0 7D 55 20 24 34 03 01 01 02 00 00 00 00 00 01 F7",
+      "meaning": {
+        "type": "slider",
+        "session": 4660,
+        "row": 3,
+        "empty": true,
+        "soundOnly": false,
+        "group": 1,
+        "groups": 2,
+        "position": 0,
+        "name": "",
+        "block": "",
+        "value": ""
+      }
+    },
+    {
+      "name": "the longest texts: 12, 12 and 8 characters",
+      "direction": "to device",
+      "bytes": "F0 7D 55 20 24 34 02 00 00 01 40 00 64 65 6C 61 79 66 65 65 64 62 61 63 00 64 72 75 6D 73 5F 61 6E 64 5F 68 68 00 2D 31 32 33 34 2E 35 36 00 00 F7",
+      "meaning": {
+        "type": "slider",
+        "session": 4660,
+        "row": 2,
+        "empty": false,
+        "soundOnly": false,
+        "group": 0,
+        "groups": 1,
+        "position": 8192,
+        "name": "delayfeedbac",
+        "block": "drums_and_hh",
+        "value": "-1234.56"
+      }
+    },
+    {
+      "name": "playing, with edits not yet evaluated, Block 2 muted",
+      "direction": "to device",
+      "bytes": "F0 7D 55 21 24 34 01 01 01 02 01 00 00 00 01 F7",
+      "meaning": {
+        "type": "page",
+        "session": 4660,
+        "playing": true,
+        "edited": true,
+        "mistake": false,
+        "blocks": [
+          "sounds",
+          "muted",
+          "sounds",
+          "none",
+          "none",
+          "none"
+        ]
+      }
+    },
+    {
+      "name": "stopped after a mistake in the code",
+      "direction": "to device",
+      "bytes": "F0 7D 55 21 24 34 00 02 01 01 01 01 01 02 7E F7",
+      "meaning": {
+        "type": "page",
+        "session": 4660,
+        "playing": false,
+        "edited": false,
+        "mistake": true,
+        "blocks": [
+          "sounds",
+          "sounds",
+          "sounds",
+          "sounds",
+          "sounds",
+          "muted"
+        ]
+      }
+    },
+    {
+      "name": "one .keys() sound, a supersaw pad on Part 2",
+      "direction": "to device",
+      "bytes": "F0 7D 55 22 24 34 01 00 02 70 61 64 00 02 05 4F 5E 06 08 01 07 3F 7F 08 5C 35 09 55 05 4A F7",
+      "meaning": {
+        "type": "keys",
+        "session": 4660,
+        "total": 1,
+        "slot": 0,
+        "part": 2,
+        "name": "pad",
+        "sound": "supersaw",
+        "controls": {
+          "attack": 0.5,
+          "decay": 0.001,
+          "sustain": 1,
+          "release": 1.5,
+          "lpf": 2000
+        }
+      }
+    },
+    {
+      "name": "no .keys() sound left in the code",
+      "direction": "to device",
+      "bytes": "F0 7D 55 22 24 34 00 06 F7",
+      "meaning": {
+        "type": "keys",
+        "session": 4660,
+        "total": 0
+      }
+    },
+    {
+      "name": "a frame of an unknown type is ignored",
+      "direction": "to device",
+      "bytes": "F0 7D 55 30 24 34 09 09 66 F7",
+      "meaning": {
+        "type": "unknown",
+        "code": 48,
+        "fields": "24 34 09 09"
+      }
+    },
+    {
+      "name": "damaged: a wrong check",
+      "direction": "to device",
+      "bytes": "F0 7D 55 01 00 01 24 34 27 F7",
+      "meaning": {
+        "damaged": "check"
+      }
+    },
+    {
+      "name": "damaged: 241 bytes, one more than a frame may hold",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 10 01 01 65 01 27 08 01 2D 00 1F 20 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 04 F7",
+      "meaning": {
+        "damaged": "too long"
+      }
+    },
+    {
+      "name": "damaged: a note on arrives before the frame ends",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 11 01 00 08 01 27 6C 01 90 3C 64",
+      "meaning": {
+        "damaged": "interrupted"
+      }
+    },
+    {
+      "name": "damaged: an answer without its held field",
+      "direction": "to device",
+      "bytes": "F0 7D 55 03 24 34 07 1E F7",
+      "meaning": {
+        "damaged": "short"
+      }
+    },
+    {
+      "name": "damaged: a record longer than what is left of the frame",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 12 01 00 14 01 00 00 01 00 6F F7",
+      "meaning": {
+        "damaged": "overrun"
+      }
+    },
+    {
+      "name": "damaged: controls that are not a multiple of three bytes",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 13 01 00 0C 01 28 50 01 2D 00 1F 20 01 00 00 02 0F F7",
+      "meaning": {
+        "damaged": "controls"
+      }
+    },
+    {
+      "name": "damaged: a name of 13 characters",
+      "direction": "to device",
+      "bytes": "F0 7D 55 20 24 34 00 00 00 01 00 00 61 62 63 64 65 66 67 68 69 6A 6B 6C 6D 00 62 00 31 00 39 F7",
+      "meaning": {
+        "damaged": "text"
+      }
+    },
+    {
+      "name": "damaged: a slider row whose last text has no end",
+      "direction": "to device",
+      "bytes": "F0 7D 55 20 24 34 00 00 00 01 00 00 6C 70 66 00 62 61 73 73 00 38 30 34 F7",
+      "meaning": {
+        "damaged": "text"
+      }
+    },
+    {
+      "name": "welcome: the hello of 4660 is in control, firmware 0.1.0",
+      "direction": "to page",
+      "bytes": "F0 7D 55 41 00 01 24 34 00 01 00 00 3A 6F 1A 15 00 05 7F 40 01 02 03 43 F7",
+      "meaning": {
+        "type": "welcome",
+        "major": 0,
+        "minor": 1,
+        "session": 4660,
+        "firmware": [
+          0,
+          1,
+          0
+        ],
+        "question": 0,
+        "time": 123456789,
+        "encoders": [
+          0,
+          5,
+          127,
+          64,
+          1,
+          2,
+          3
+        ]
+      }
+    },
+    {
+      "name": "welcome from a Device with protocol 0.2: nobody gets the session",
+      "direction": "to page",
+      "bytes": "F0 7D 55 41 00 02 00 00 00 02 00 09 00 00 1F 20 00 00 00 00 00 00 00 73 F7",
+      "meaning": {
+        "type": "welcome",
+        "major": 0,
+        "minor": 2,
+        "session": 0,
+        "firmware": [
+          0,
+          2,
+          0
+        ],
+        "question": 9,
+        "time": 4000,
+        "encoders": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "name": "a question without the round trip of the previous one",
+      "direction": "to page",
+      "bytes": "F0 7D 55 42 24 34 01 3A 6F 1A 20 7F 7F 00 05 7F 40 01 02 03 3A F7",
+      "meaning": {
+        "type": "question",
+        "session": 4660,
+        "question": 1,
+        "time": 123456800,
+        "roundtrip": null,
+        "encoders": [
+          0,
+          5,
+          127,
+          64,
+          1,
+          2,
+          3
+        ]
+      }
+    },
+    {
+      "name": "a question just before Device time wraps, with a round trip of 3 ms",
+      "direction": "to page",
+      "bytes": "F0 7D 55 42 24 34 7F 7F 7F 7F 7F 00 0C 01 01 01 01 01 01 01 58 F7",
+      "meaning": {
+        "type": "question",
+        "session": 4660,
+        "question": 127,
+        "time": 268435455,
+        "roundtrip": 12,
+        "encoders": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "name": "a question with no page in control",
+      "direction": "to page",
+      "bytes": "F0 7D 55 42 00 00 02 00 00 1F 20 7F 7F 00 00 00 00 00 00 00 7F F7",
+      "meaning": {
+        "type": "question",
+        "session": 0,
+        "question": 2,
+        "time": 4000,
+        "roundtrip": null,
+        "encoders": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "name": "status after a welcome: two cores, nothing counted",
+      "direction": "to page",
+      "bytes": "F0 7D 55 43 24 34 02 09 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 5A F7",
+      "meaning": {
+        "type": "status",
+        "session": 4660,
+        "cores": 2,
+        "counters": {
+          "damaged": 0,
+          "lost": 0,
+          "late": 0,
+          "too late": 0,
+          "full": 0,
+          "refused": 0,
+          "skipped": 0,
+          "dropped voices": 0,
+          "late blocks": 0
+        }
+      }
+    },
+    {
+      "name": "status on one core, with counts",
+      "direction": "to page",
+      "bytes": "F0 7D 55 43 24 34 01 09 00 01 00 02 00 03 00 04 00 05 00 06 00 07 00 08 7F 7F 39 F7",
+      "meaning": {
+        "type": "status",
+        "session": 4660,
+        "cores": 1,
+        "counters": {
+          "damaged": 1,
+          "lost": 2,
+          "late": 3,
+          "too late": 4,
+          "full": 5,
+          "refused": 6,
+          "skipped": 7,
+          "dropped voices": 8,
+          "late blocks": 16383
+        }
+      }
+    },
+    {
+      "name": "status from a newer Device with a tenth counter",
+      "direction": "to page",
+      "bytes": "F0 7D 55 43 24 34 02 0A 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 05 54 F7",
+      "meaning": {
+        "type": "status",
+        "session": 4660,
+        "cores": 2,
+        "counters": {
+          "damaged": 0,
+          "lost": 0,
+          "late": 0,
+          "too late": 0,
+          "full": 0,
+          "refused": 0,
+          "skipped": 0,
+          "dropped voices": 0,
+          "late blocks": 0
+        },
+        "extra": [
+          5
+        ]
+      }
+    },
+    {
+      "name": "damaged: a welcome with a wrong check",
+      "direction": "to page",
+      "bytes": "F0 7D 55 41 00 01 24 34 00 01 00 00 00 00 00 01 00 05 7F 40 01 02 03 5A F7",
+      "meaning": {
+        "damaged": "check"
+      }
+    },
+    {
+      "name": "KNOB 1 turned, count 5",
+      "direction": "to page",
+      "bytes": "BF 14 05",
+      "meaning": {
+        "type": "encoder",
+        "encoder": "KNOB 1",
+        "count": 5
+      }
+    },
+    {
+      "name": "KNOB 2 turned, count 127",
+      "direction": "to page",
+      "bytes": "BF 15 7F",
+      "meaning": {
+        "type": "encoder",
+        "encoder": "KNOB 2",
+        "count": 127
+      }
+    },
+    {
+      "name": "KNOB 3 turned, count 0",
+      "direction": "to page",
+      "bytes": "BF 16 00",
+      "meaning": {
+        "type": "encoder",
+        "encoder": "KNOB 3",
+        "count": 0
+      }
+    },
+    {
+      "name": "KNOB 4 turned, count 64",
+      "direction": "to page",
+      "bytes": "BF 17 40",
+      "meaning": {
+        "type": "encoder",
+        "encoder": "KNOB 4",
+        "count": 64
+      }
+    },
+    {
+      "name": "SELECT turned, count 1",
+      "direction": "to page",
+      "bytes": "BF 18 01",
+      "meaning": {
+        "type": "encoder",
+        "encoder": "SELECT",
+        "count": 1
+      }
+    },
+    {
+      "name": "ALGORITHM turned, count 2",
+      "direction": "to page",
+      "bytes": "BF 19 02",
+      "meaning": {
+        "type": "encoder",
+        "encoder": "ALGORITHM",
+        "count": 2
+      }
+    },
+    {
+      "name": "PRESETS turned, count 3",
+      "direction": "to page",
+      "bytes": "BF 1A 03",
+      "meaning": {
+        "type": "encoder",
+        "encoder": "PRESETS",
+        "count": 3
+      }
+    },
+    {
+      "name": "PLAY pressed",
+      "direction": "to page",
+      "bytes": "BF 66 7F",
+      "meaning": {
+        "type": "button",
+        "button": "PLAY",
+        "pressed": true
+      }
+    },
+    {
+      "name": "SAVE released",
+      "direction": "to page",
+      "bytes": "BF 67 00",
+      "meaning": {
+        "type": "button",
+        "button": "SAVE",
+        "pressed": false
+      }
+    },
+    {
+      "name": "HOME pressed",
+      "direction": "to page",
+      "bytes": "BF 68 7F",
+      "meaning": {
+        "type": "button",
+        "button": "HOME",
+        "pressed": true
+      }
+    },
+    {
+      "name": "FX released",
+      "direction": "to page",
+      "bytes": "BF 69 00",
+      "meaning": {
+        "type": "button",
+        "button": "FX",
+        "pressed": false
+      }
+    },
+    {
+      "name": "SEL pressed",
+      "direction": "to page",
+      "bytes": "BF 6A 7F",
+      "meaning": {
+        "type": "button",
+        "button": "SEL",
+        "pressed": true
+      }
+    },
+    {
+      "name": "ENV released",
+      "direction": "to page",
+      "bytes": "BF 6B 00",
+      "meaning": {
+        "type": "button",
+        "button": "ENV",
+        "pressed": false
+      }
+    },
+    {
+      "name": "LFO pressed",
+      "direction": "to page",
+      "bytes": "BF 6C 7F",
+      "meaning": {
+        "type": "button",
+        "button": "LFO",
+        "pressed": true
+      }
+    },
+    {
+      "name": "EDIT released",
+      "direction": "to page",
+      "bytes": "BF 6D 00",
+      "meaning": {
+        "type": "button",
+        "button": "EDIT",
+        "pressed": false
+      }
+    },
+    {
+      "name": "GLO pressed",
+      "direction": "to page",
+      "bytes": "BF 6E 7F",
+      "meaning": {
+        "type": "button",
+        "button": "GLO",
+        "pressed": true
+      }
+    },
+    {
+      "name": "OCT- released",
+      "direction": "to page",
+      "bytes": "BF 6F 00",
+      "meaning": {
+        "type": "button",
+        "button": "OCT-",
+        "pressed": false
+      }
+    },
+    {
+      "name": "OCT+ pressed",
+      "direction": "to page",
+      "bytes": "BF 70 7F",
+      "meaning": {
+        "type": "button",
+        "button": "OCT+",
+        "pressed": true
+      }
+    },
+    {
+      "name": "ARP released",
+      "direction": "to page",
+      "bytes": "BF 71 00",
+      "meaning": {
+        "type": "button",
+        "button": "ARP",
+        "pressed": false
+      }
+    },
+    {
+      "name": "SEQ pressed",
+      "direction": "to page",
+      "bytes": "BF 72 7F",
+      "meaning": {
+        "type": "button",
+        "button": "SEQ",
+        "pressed": true
+      }
+    },
+    {
+      "name": "REC released",
+      "direction": "to page",
+      "bytes": "BF 73 00",
+      "meaning": {
+        "type": "button",
+        "button": "REC",
+        "pressed": false
+      }
+    },
+    {
+      "name": "a key pressed: middle C",
+      "direction": "to page",
+      "bytes": "9F 3C 64",
+      "meaning": {
+        "type": "key",
+        "note": 60,
+        "pressed": true
+      }
+    },
+    {
+      "name": "the same key released",
+      "direction": "to page",
+      "bytes": "8F 3C 00",
+      "meaning": {
+        "type": "key",
+        "note": 60,
+        "pressed": false
+      }
+    },
+    {
+      "name": "stock: note on, channel 1, velocity 100",
+      "direction": "to device",
+      "bytes": "90 3C 64",
+      "meaning": {
+        "type": "stock",
+        "action": "note on",
+        "part": 1,
+        "note": 60,
+        "gain": 0.7874015748031497
+      }
+    },
+    {
+      "name": "stock: note off, channel 1",
+      "direction": "to device",
+      "bytes": "80 3C 00",
+      "meaning": {
+        "type": "stock",
+        "action": "note off",
+        "part": 1,
+        "note": 60
+      }
+    },
+    {
+      "name": "stock: note on with velocity 0 is a note off, channel 4",
+      "direction": "to device",
+      "bytes": "93 3E 00",
+      "meaning": {
+        "type": "stock",
+        "action": "note off",
+        "part": 4,
+        "note": 62
+      }
+    },
+    {
+      "name": "stock: General MIDI note 35 on channel 10 plays bd",
+      "direction": "to device",
+      "bytes": "99 23 7F",
+      "meaning": {
+        "type": "stock",
+        "action": "note on",
+        "part": 0,
+        "sound": "bd",
+        "gain": 1
+      }
+    },
+    {
+      "name": "stock: General MIDI note 36 on channel 10 plays bd",
+      "direction": "to device",
+      "bytes": "99 24 7F",
+      "meaning": {
+        "type": "stock",
+        "action": "note on",
+        "part": 0,
+        "sound": "bd",
+        "gain": 1
+      }
+    },
+    {
+      "name": "stock: General MIDI note 37 on channel 10 plays rim",
+      "direction": "to device",
+      "bytes": "99 25 7F",
+      "meaning": {
+        "type": "stock",
+        "action": "note on",
+        "part": 0,
+        "sound": "rim",
+        "gain": 1
+      }
+    },
+    {
+      "name": "stock: General MIDI note 38 on channel 10 plays sd",
+      "direction": "to device",
+      "bytes": "99 26 7F",
+      "meaning": {
+        "type": "stock",
+        "action": "note on",
+        "part": 0,
+        "sound": "sd",
+        "gain": 1
+      }
+    },
+    {
+      "name": "stock: General MIDI note 39 on channel 10 plays cp",
+      "direction": "to device",
+      "bytes": "99 27 7F",
+      "meaning": {
+        "type": "stock",
+        "action": "note on",
+        "part": 0,
+        "sound": "cp",
+        "gain": 1
+      }
+    },
+    {
+      "name": "stock: General MIDI note 40 on channel 10 plays sd",
+      "direction": "to device",
+      "bytes": "99 28 7F",
+      "meaning": {
+        "type": "stock",
+        "action": "note on",
+        "part": 0,
+        "sound": "sd",
+        "gain": 1
+      }
+    },
+    {
+      "name": "stock: General MIDI note 41 on channel 10 plays lt",
+      "direction": "to device",
+      "bytes": "99 29 7F",
+      "meaning": {
+        "type": "stock",
+        "action": "note on",
+        "part": 0,
+        "sound": "lt",
+        "gain": 1
+      }
+    },
+    {
+      "name": "stock: General MIDI note 42 on channel 10 plays hh",
+      "direction": "to device",
+      "bytes": "99 2A 7F",
+      "meaning": {
+        "type": "stock",
+        "action": "note on",
+        "part": 0,
+        "sound": "hh",
+        "gain": 1
+      }
+    },
+    {
+      "name": "stock: General MIDI note 43 on channel 10 plays lt",
+      "direction": "to device",
+      "bytes": "99 2B 7F",
+      "meaning": {
+        "type": "stock",
+        "action": "note on",
+        "part": 0,
+        "sound": "lt",
+        "gain": 1
+      }
+    },
+    {
+      "name": "stock: General MIDI note 44 on channel 10 plays hh",
+      "direction": "to device",
+      "bytes": "99 2C 7F",
+      "meaning": {
+        "type": "stock",
+        "action": "note on",
+        "part": 0,
+        "sound": "hh",
+        "gain": 1
+      }
+    },
+    {
+      "name": "stock: General MIDI note 45 on channel 10 plays mt",
+      "direction": "to device",
+      "bytes": "99 2D 7F",
+      "meaning": {
+        "type": "stock",
+        "action": "note on",
+        "part": 0,
+        "sound": "mt",
+        "gain": 1
+      }
+    },
+    {
+      "name": "stock: General MIDI note 46 on channel 10 plays oh",
+      "direction": "to device",
+      "bytes": "99 2E 7F",
+      "meaning": {
+        "type": "stock",
+        "action": "note on",
+        "part": 0,
+        "sound": "oh",
+        "gain": 1
+      }
+    },
+    {
+      "name": "stock: General MIDI note 47 on channel 10 plays mt",
+      "direction": "to device",
+      "bytes": "99 2F 7F",
+      "meaning": {
+        "type": "stock",
+        "action": "note on",
+        "part": 0,
+        "sound": "mt",
+        "gain": 1
+      }
+    },
+    {
+      "name": "stock: General MIDI note 48 on channel 10 plays ht",
+      "direction": "to device",
+      "bytes": "99 30 7F",
+      "meaning": {
+        "type": "stock",
+        "action": "note on",
+        "part": 0,
+        "sound": "ht",
+        "gain": 1
+      }
+    },
+    {
+      "name": "stock: General MIDI note 49 on channel 10 plays cr",
+      "direction": "to device",
+      "bytes": "99 31 7F",
+      "meaning": {
+        "type": "stock",
+        "action": "note on",
+        "part": 0,
+        "sound": "cr",
+        "gain": 1
+      }
+    },
+    {
+      "name": "stock: General MIDI note 50 on channel 10 plays ht",
+      "direction": "to device",
+      "bytes": "99 32 7F",
+      "meaning": {
+        "type": "stock",
+        "action": "note on",
+        "part": 0,
+        "sound": "ht",
+        "gain": 1
+      }
+    },
+    {
+      "name": "stock: General MIDI note 51 on channel 10 plays rd",
+      "direction": "to device",
+      "bytes": "99 33 7F",
+      "meaning": {
+        "type": "stock",
+        "action": "note on",
+        "part": 0,
+        "sound": "rd",
+        "gain": 1
+      }
+    },
+    {
+      "name": "stock: General MIDI note 52 on channel 10 plays cr",
+      "direction": "to device",
+      "bytes": "99 34 7F",
+      "meaning": {
+        "type": "stock",
+        "action": "note on",
+        "part": 0,
+        "sound": "cr",
+        "gain": 1
+      }
+    },
+    {
+      "name": "stock: General MIDI note 53 on channel 10 plays rd",
+      "direction": "to device",
+      "bytes": "99 35 7F",
+      "meaning": {
+        "type": "stock",
+        "action": "note on",
+        "part": 0,
+        "sound": "rd",
+        "gain": 1
+      }
+    },
+    {
+      "name": "stock: General MIDI note 55 on channel 10 plays cr",
+      "direction": "to device",
+      "bytes": "99 37 7F",
+      "meaning": {
+        "type": "stock",
+        "action": "note on",
+        "part": 0,
+        "sound": "cr",
+        "gain": 1
+      }
+    },
+    {
+      "name": "stock: General MIDI note 57 on channel 10 plays cr",
+      "direction": "to device",
+      "bytes": "99 39 7F",
+      "meaning": {
+        "type": "stock",
+        "action": "note on",
+        "part": 0,
+        "sound": "cr",
+        "gain": 1
+      }
+    },
+    {
+      "name": "stock: General MIDI note 59 on channel 10 plays rd",
+      "direction": "to device",
+      "bytes": "99 3B 7F",
+      "meaning": {
+        "type": "stock",
+        "action": "note on",
+        "part": 0,
+        "sound": "rd",
+        "gain": 1
+      }
+    },
+    {
+      "name": "stock: another note on channel 10 is silent",
+      "direction": "to device",
+      "bytes": "99 3C 64",
+      "meaning": {
+        "type": "stock",
+        "action": "ignored"
+      }
+    },
+    {
+      "name": "stock: drums ignore note off",
+      "direction": "to device",
+      "bytes": "89 24 00",
+      "meaning": {
+        "type": "stock",
+        "action": "ignored"
+      }
+    },
+    {
+      "name": "stock: a note on channel 5 is ignored",
+      "direction": "to device",
+      "bytes": "94 3C 64",
+      "meaning": {
+        "type": "stock",
+        "action": "ignored"
+      }
+    },
+    {
+      "name": "stock: CC 7, volume of Part 2",
+      "direction": "to device",
+      "bytes": "B1 07 7F",
+      "meaning": {
+        "type": "stock",
+        "action": "control",
+        "part": 2,
+        "control": "volume",
+        "value": 1
+      }
+    },
+    {
+      "name": "stock: CC 10 at 64 is the exact centre",
+      "direction": "to device",
+      "bytes": "B0 0A 40",
+      "meaning": {
+        "type": "stock",
+        "action": "control",
+        "part": 1,
+        "control": "pan",
+        "value": 0.5
+      }
+    },
+    {
+      "name": "stock: CC 10 at 32",
+      "direction": "to device",
+      "bytes": "B0 0A 20",
+      "meaning": {
+        "type": "stock",
+        "action": "control",
+        "part": 1,
+        "control": "pan",
+        "value": 0.25
+      }
+    },
+    {
+      "name": "stock: CC 10 at 127 is fully right",
+      "direction": "to device",
+      "bytes": "B0 0A 7F",
+      "meaning": {
+        "type": "stock",
+        "action": "control",
+        "part": 1,
+        "control": "pan",
+        "value": 1
+      }
+    },
+    {
+      "name": "stock: CC 71, lpq",
+      "direction": "to device",
+      "bytes": "B0 47 7F",
+      "meaning": {
+        "type": "stock",
+        "action": "control",
+        "part": 1,
+        "control": "lpq",
+        "value": 50
+      }
+    },
+    {
+      "name": "stock: CC 72, release",
+      "direction": "to device",
+      "bytes": "B0 48 40",
+      "meaning": {
+        "type": "stock",
+        "action": "control",
+        "part": 1,
+        "control": "release",
+        "value": 2.0316200632401262
+      }
+    },
+    {
+      "name": "stock: CC 73, attack",
+      "direction": "to device",
+      "bytes": "B2 49 0A",
+      "meaning": {
+        "type": "stock",
+        "action": "control",
+        "part": 3,
+        "control": "attack",
+        "value": 0.0496000992001984
+      }
+    },
+    {
+      "name": "stock: CC 74, lpf",
+      "direction": "to device",
+      "bytes": "B0 4A 40",
+      "meaning": {
+        "type": "stock",
+        "action": "control",
+        "part": 1,
+        "control": "lpf",
+        "value": 1289.8375254249422
+      }
+    },
+    {
+      "name": "stock: CC 74 at 0 is 20 Hz",
+      "direction": "to device",
+      "bytes": "B0 4A 00",
+      "meaning": {
+        "type": "stock",
+        "action": "control",
+        "part": 1,
+        "control": "lpf",
+        "value": 20
+      }
+    },
+    {
+      "name": "stock: CC 75, decay of the drums",
+      "direction": "to device",
+      "bytes": "B9 4B 7F",
+      "meaning": {
+        "type": "stock",
+        "action": "control",
+        "part": 0,
+        "control": "decay",
+        "value": 8
+      }
+    },
+    {
+      "name": "stock: CC 91, room",
+      "direction": "to device",
+      "bytes": "B3 5B 20",
+      "meaning": {
+        "type": "stock",
+        "action": "control",
+        "part": 4,
+        "control": "room",
+        "value": 0.25196850393700787
+      }
+    },
+    {
+      "name": "stock: CC 123 releases channel 1",
+      "direction": "to device",
+      "bytes": "B0 7B 00",
+      "meaning": {
+        "type": "stock",
+        "action": "release channel",
+        "part": 1
+      }
+    },
+    {
+      "name": "stock: CC 120 releases channel 10",
+      "direction": "to device",
+      "bytes": "B9 78 00",
+      "meaning": {
+        "type": "stock",
+        "action": "release channel",
+        "part": 0
+      }
+    },
+    {
+      "name": "stock: another CC is ignored",
+      "direction": "to device",
+      "bytes": "B0 01 40",
+      "meaning": {
+        "type": "stock",
+        "action": "ignored"
+      }
+    },
+    {
+      "name": "stock: program change is ignored",
+      "direction": "to device",
+      "bytes": "C0 05",
+      "meaning": {
+        "type": "stock",
+        "action": "ignored"
+      }
+    },
+    {
+      "name": "stock: pitch bend is ignored",
+      "direction": "to device",
+      "bytes": "E0 00 40",
+      "meaning": {
+        "type": "stock",
+        "action": "ignored"
+      }
+    },
+    {
+      "name": "stock: Stop releases everything",
+      "direction": "to device",
+      "bytes": "FC",
+      "meaning": {
+        "type": "stock",
+        "action": "release all"
+      }
+    },
+    {
+      "name": "stock: Start is ignored",
+      "direction": "to device",
+      "bytes": "FA",
+      "meaning": {
+        "type": "stock",
+        "action": "ignored"
+      }
+    },
+    {
+      "name": "stock: Continue is ignored",
+      "direction": "to device",
+      "bytes": "FB",
+      "meaning": {
+        "type": "stock",
+        "action": "ignored"
+      }
+    },
+    {
+      "name": "stock: Clock is ignored",
+      "direction": "to device",
+      "bytes": "F8",
+      "meaning": {
+        "type": "stock",
+        "action": "ignored"
+      }
+    }
+  ],
+  "timing": [
+    {
+      "name": "ahead",
+      "now": 1000,
+      "time": 1400,
+      "result": {
+        "ahead": 400
+      }
+    },
+    {
+      "name": "due now",
+      "now": 1000,
+      "time": 1000,
+      "result": {
+        "ahead": 0
+      }
+    },
+    {
+      "name": "ahead across the 14-bit wrap",
+      "now": 16380,
+      "time": 4,
+      "result": {
+        "ahead": 8
+      }
+    },
+    {
+      "name": "ahead across the 28-bit wrap",
+      "now": 268435454,
+      "time": 1,
+      "result": {
+        "ahead": 3
+      }
+    },
+    {
+      "name": "the furthest ahead: 2.04775 s",
+      "now": 0,
+      "time": 8191,
+      "result": {
+        "ahead": 8191
+      }
+    },
+    {
+      "name": "one more tick is late, and dropped",
+      "now": 0,
+      "time": 8192,
+      "result": {
+        "late": 8192,
+        "action": "drop"
+      }
+    },
+    {
+      "name": "late by 75 ms: played at once",
+      "now": 5000,
+      "time": 4700,
+      "result": {
+        "late": 300,
+        "action": "play"
+      }
+    },
+    {
+      "name": "late by exactly 100 ms: played at once",
+      "now": 5000,
+      "time": 4600,
+      "result": {
+        "late": 400,
+        "action": "play"
+      }
+    },
+    {
+      "name": "late by 100.25 ms: dropped",
+      "now": 5000,
+      "time": 4599,
+      "result": {
+        "late": 401,
+        "action": "drop"
+      }
+    },
+    {
+      "name": "late across the 14-bit wrap",
+      "now": 10,
+      "time": 16000,
+      "result": {
+        "late": 394,
+        "action": "play"
+      }
+    }
+  ],
+  "sequences": [
+    {
+      "name": "in order",
+      "seq": [
+        5,
+        6,
+        7
+      ],
+      "lost": 0
+    },
+    {
+      "name": "two missing",
+      "seq": [
+        5,
+        8
+      ],
+      "lost": 2
+    },
+    {
+      "name": "round from 127 to 0",
+      "seq": [
+        126,
+        127,
+        0,
+        1
+      ],
+      "lost": 0
+    },
+    {
+      "name": "two missing across the wrap",
+      "seq": [
+        127,
+        2
+      ],
+      "lost": 2
+    }
+  ]
+}

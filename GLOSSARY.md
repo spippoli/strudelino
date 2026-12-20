@@ -20,6 +20,14 @@ _Avoid_: Synth, instrument, algorithm
 One independent sound on the Device, with its own Engine. Never a Strudel pattern.
 _Avoid_: Track, channel, voice
 
+**Kit**:
+One of the Device's sets of drum sounds.
+_Avoid_: Bank, preset
+
 **Binding**:
 The link between a knob on the Device and a slider in the Strudel code. It follows the slider when the code changes.
 _Avoid_: Mapping, assignment
+
+**Block**:
+One labelled pattern in the Strudel code, such as `bass:` or `$:`. It may play on the Device or in the browser.
+_Avoid_: Line, track, Part

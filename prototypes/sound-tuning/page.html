@@ -1,0 +1,42 @@
+<!doctype html><html lang="it"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PROTOTIPO: stab e lead</title>
+<style>
+:root{color-scheme:dark}body{font:16px/1.5 system-ui,sans-serif;background:#15171a;color:#e8e6e1;max-width:900px;margin:0 auto;padding:24px 24px 80px}
+h1{font-size:23px;margin:0}h2{font-size:18px;margin:34px 0 2px}p{color:#b5b3ad;margin:4px 0 12px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}button{font:inherit;background:#24272c;color:inherit;border:1px solid #3b3f46;border-radius:6px;padding:7px 13px;cursor:pointer;text-align:left}
+button:hover{border-color:#888}button:focus-visible{outline:2px solid #fff}button.on{background:#f0b429;color:#15171a;border-color:#f0b429}
+#bar{position:sticky;top:0;background:#15171a;padding:12px 0;border-bottom:1px solid #33363c;z-index:1}
+.s{border-top:1px solid #2b2e33;padding:12px 0}.s b{margin-right:8px}.s small{color:#b5b3ad}pre{margin:6px 0;color:#9fb7a4;font-size:13px;white-space:pre-wrap}
+.sp{flex:1}textarea{width:100%;box-sizing:border-box;height:190px;background:#0f1113;color:inherit;border:1px solid #3b3f46;font:13px monospace;padding:8px}
+</style>
+<h1>Stab e lead, e il nuovo clipping</h1>
+<p>Suoni calcolati sul computer. Tutte le versioni hanno lo stesso volume.</p>
+<div id="bar" class="row"><button id="stop">Ferma</button><button id="back">Batteria e basso</button><button id="space">Delay e riverbero</button><span id="now" class="sp"></span></div>
+<h2>1. Senti differenza tra X e Y?</h2>
+<p>Una è il clipping di prima, l'altra quello nuovo, in ordine casuale. Passa dall'una all'altra mentre suona.</p><div id="ab"></div>
+<h2>2. Stab</h2><p>“Morbido” e “Secco” sono due attacchi dello stesso suono. Il codice è indicativo.</p><div id="stab"></div>
+<h2>3. Lead</h2><div id="lead"></div>
+<h2>Risposte, da copiare nella chat</h2><textarea id="out" readonly></textarea><div class="row"><button id="copy">Copia</button></div>
+<script>
+const A={};/*DATA*/;const $=i=>document.getElementById(i),buf={},ans={},AB=[['line','Linea techno'],['punkbass','Basso punk con fuzz'],['lead','Lead punk con fuzz']],flip=AB.map(()=>Math.random()<.5?1:0);
+let ctx,cur,bk,t0=0,now=null,backOn=true,spaceOn=true,seq=0;
+const load=k=>buf[k]??=new Promise((ok,no)=>{const s=document.createElement('script');s.src=k+'.js';s.onerror=no;s.onload=()=>{const b=atob(A[k]);delete A[k];ctx.decodeAudioData(Uint8Array.from(b,c=>c.charCodeAt(0)).buffer).then(ok,no)};document.head.append(s)});
+const kill=n=>{if(!n)return;n.g.gain.setTargetAtTime(0,ctx.currentTime,.006);n.s.stop(ctx.currentTime+.06)};
+function start(b,v){const s=ctx.createBufferSource(),g=ctx.createGain();s.buffer=b;s.loop=true;g.gain.value=0;g.gain.setTargetAtTime(v,ctx.currentTime,.006);s.connect(g).connect(ctx.destination);s.start(0,Math.max(0,ctx.currentTime-t0)%b.duration);return{s,g}}
+async function play(n){ctx??=new AudioContext();ctx.resume();const fresh=!now||now.id!==n.id;now=n;draw();const me=++seq,r=await Promise.all([load(n.ab?n.key:n.key+(spaceOn?0:1)),n.ab?null:load('b_'+n.id)]);if(me!==seq||!now)return;
+ if(fresh)t0=ctx.currentTime;kill(cur);cur=start(r[0],.6);if(fresh){kill(bk);bk=r[1]?start(r[1],backOn?.6:0):null}}
+function stop(){seq++;kill(cur);kill(bk);cur=bk=now=null;draw()}
+const btn=(t,on,f)=>{const b=document.createElement('button');b.textContent=t;b.className=on?'on':'';b.setAttribute('aria-pressed',!!on);b.onclick=f;return b};
+const pick=(k,v)=>{ans[k]=ans[k]===v?undefined:v;draw()};
+function draw(){$('back').className=backOn?'on':'';$('space').className=spaceOn?'on':'';$('now').textContent=now?'▶ '+now.label:'';
+ $('ab').innerHTML='';AB.forEach(([k,t],i)=>{const d=document.createElement('div');d.className='s row';const b=document.createElement('b');b.textContent=t;d.append(b);
+  ['X','Y'].forEach((l,j)=>d.append(btn('▶ '+l,now&&now.key==='ab_'+k+(j^flip[i]),()=>play({id:'ab'+k,key:'ab_'+k+(j^flip[i]),label:t+' '+l,ab:1}))));
+  const s=document.createElement('span');s.className='sp';d.append(s);['Meglio X','Meglio Y','Uguali'].forEach(v=>d.append(btn(v,ans['ab'+k]===v,()=>pick('ab'+k,v))));$('ab').append(d)});
+ for(const g in D){$(g).innerHTML='';D[g].forEach(x=>{const d=document.createElement('div');d.className='s';const h=document.createElement('div');const b=document.createElement('b');b.textContent=x.t;const m=document.createElement('small');m.textContent=x.h;h.append(b,m);
+  const r=document.createElement('div');r.className='row';['Morbido','Secco'].forEach((l,p)=>r.append(btn('▶ '+l,now&&now.key===x.k+p,()=>play({id:x.k,key:x.k+p,label:x.t+', '+l.toLowerCase()}))));
+  const s=document.createElement('span');s.className='sp';r.append(s);['Sì, morbido','Sì, secco','Quasi','No'].forEach(v=>r.append(btn(v,ans[x.k]===v,()=>pick(x.k,v))));
+  const c=document.createElement('pre');c.textContent=x.c;d.append(h,r,c);$(g).append(d)})}
+ $('out').value=[...AB.map(([k,t],i)=>{const a=ans['ab'+k];return `${t}: ${!a?'-':a==='Uguali'?a:a+' = '+((a.endsWith('X')?0:1)^flip[i]?'nuovo':'vecchio')}`}),...Object.values(D).flat().map(x=>`${x.t}: ${ans[x.k]??'-'}`)].join('\n')}
+$('stop').onclick=stop;$('back').onclick=()=>{backOn=!backOn;bk?.g.gain.setTargetAtTime(backOn?.6:0,ctx.currentTime,.01);draw()};$('space').onclick=()=>{spaceOn=!spaceOn;now&&!now.ab?play(now):draw()};
+$('copy').onclick=()=>navigator.clipboard.writeText($('out').value).then(()=>$('copy').textContent='Copiato');draw();
+</script></html>

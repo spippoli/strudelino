@@ -2,6 +2,8 @@
 
 Throwaway code for [Tune stabs and leads, and settle the technical floor](https://github.com/spippoli/strudelino/issues/31). **Computer only: nothing here has run on an FM-1.**
 
+**Decided with the user on 2026-12-20:** all eleven sounds in `sounds.py` stay, with the soft attack (`punch` 0). The new clips are used, `avg.h` as it is by default. `penv` and `pdecay` join the controls.
+
 ```sh
 export BASE=/path/to/fm1-base          # a clone at 3a13209
 uv run --with numpy python page.py     # the listening page: .work-sound-tuning/page/index.html

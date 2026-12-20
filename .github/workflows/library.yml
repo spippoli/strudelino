@@ -1,0 +1,92 @@
+# Tests the Library, then loads it in Chrome on the live strudel.cc, only when the PR changes the Library.
+# If the live test fails, main's Library runs its own live test. When that fails too, the cause is not in the PR:
+# Strudel changed or is down, so the PR is not blocked.
+name: library
+
+on:
+  pull_request:
+    paths:
+      - library/**
+      - .github/workflows/library.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  library:
+    name: Unit tests and live strudel.cc
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: library
+    steps:
+      # every action pinned to a commit, since a tag can be moved
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce   # v7.2.0
+        with:
+          node-version: 24
+
+      - run: npm ci --ignore-scripts
+
+      - name: Types
+        run: npm run check
+
+      - name: Unit tests
+        run: npm test
+
+      - name: One file, with only our code
+        run: npm run build
+
+      - name: The PR's Library on the live strudel.cc
+        id: pr
+        continue-on-error: true
+        run: npm run test:live
+
+      - name: Get main, to see whether its Library fails too
+        if: steps.pr.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+          ref: main
+          path: main
+
+      - name: Build main's Library
+        if: steps.pr.outcome == 'failure'
+        working-directory: main
+        run: |
+          if [ ! -f library/package.json ]; then
+            echo "::error::The live test failed, and main has no Library to compare with."
+            exit 1
+          fi
+          cd library
+          npm ci --ignore-scripts
+          npm run build
+
+      - name: Main's Library on the live strudel.cc
+        id: main
+        if: steps.pr.outcome == 'failure'
+        continue-on-error: true
+        working-directory: main/library
+        run: npm run test:live
+
+      - name: Who is to blame
+        if: steps.pr.outcome == 'failure'
+        env:
+          MAIN: ${{ steps.main.outcome }}
+        run: |
+          if [ "$MAIN" = failure ]; then
+            message="The live test failed, and so did the one of main's Library: strudel.cc changed or is down. This PR is not blocked, but its Library was not proven on the live site."
+            echo "::warning::$message"
+            echo "$message" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::The live test failed, and main's Library passes its own: the cause is in this PR."
+            exit 1
+          fi

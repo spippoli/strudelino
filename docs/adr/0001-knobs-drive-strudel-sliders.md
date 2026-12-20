@@ -2,8 +2,9 @@
 
 KNOB 1-4 move the standard `slider()` of the unmodified strudel.cc, and the number in the code follows live. The
 Library edits that number through the page's own editor and updates the control and the value in the same call. This
-relies on Strudel internals that may change, but a shared pattern then contains the sound that was heard and still
-works for people without a Device. A prototype on the live site confirmed that it works and feels right.
+relies on Strudel internals that may change, but a shared pattern then contains the sound that was heard, and its
+sliders are Strudel's own for everyone. Lines sent to the Device are silent without one (ADR 0008). A prototype on the
+live site confirmed that it works and feels right.
 
 A Binding belongs to a slider, not to a place in the order: editing or evaluating the code does not move a knob to
 another slider. New sliders take the first free knob.

@@ -7,23 +7,21 @@ Strudelino is two things designed together:
 - **a new firmware for the FM-1**, written for sound quality, with synth engines shaped around Strudel's own vocabulary
 - **a library for strudel.cc** that makes the FM-1 feel like part of Strudel: patterns play the synth, and its knobs, keys and buttons act on your code
 
-> **Status: design phase.** There is nothing to install yet. Everything below describes the goal, not current features.
+> **Status: design finished, nothing built yet.** There is nothing to install. Everything below is planned: the details are in the [spec of the first release](docs/spec/first-release.md).
 
 ## What it should feel like
 
 Plug in the FM-1, open strudel.cc in Chrome or Edge, add one line, press play:
 
 ```js
-await import('https://…/strudelino.js') // single quotes matter in Strudel
+await import('https://cdn.jsdelivr.net/npm/strudelino@1.0.0') // not published yet
 
 note("c2 eb2 g2 bb2")
   .s("sawtooth")
   .lpf(slider(800, 100, 8000)) // turn KNOB 1: this slider moves
   .room(.3)
-  .fm1out()
+  .lino()
 ```
-
-*API sketch: names may change.*
 
 ### Strudel → FM-1
 
@@ -36,8 +34,8 @@ note("c2 eb2 g2 bb2")
 | --- | --- |
 | **KNOB 1–4** | Move the `slider()`s in your code, on screen too |
 | **Screen** | Shows the name and value of what each knob controls |
-| **Keys** | Play notes into a pattern |
-| **Buttons** | Play, stop, and actions you assign, such as muting a pattern |
+| **Keys** | Play the FM-1 directly, with the sound of a pattern |
+| **Buttons** | Play, stop, evaluate, undo, and mute the first six patterns |
 
 The knobs are endless encoders, so a value never jumps when you touch one.
 

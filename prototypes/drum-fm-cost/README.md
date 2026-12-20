@@ -2,7 +2,18 @@
 
 Throwaway code for [Decide Engines, polyphony and Parts](https://github.com/spippoli/strudelino/issues/9). It adds eleven synthesised drums and an FM voice to the benchmark in [`voice-cost`](../voice-cost), so that one install and one command can measure them on the FM-1.
 
-**Nothing here has run on an FM-1 yet.** It was run on the computer, in the `fm1-base` simulator, and compiled for the device.
+**Measured on the FM-1 on 2026-12-20**, build `A1953CA8`. % of one core per sounding voice:
+
+| Voice | at 2x | at 1x |
+|---|--:|--:|
+| `bd`, toms | 3.0 | 1.5 |
+| `sd`, `rim` | 4.9 | 2.4 |
+| `cp` | 2.5 | 1.3 |
+| `hh oh cr rd` | 3.1 | 1.5 |
+| FM, two sines: no filter / filter C | 2.4 / 6.4 | – |
+| FM, three sines: no filter / filter C | 3.4 / 7.4 | – |
+
+The full figures are in the issue. After listening, the user kept all four kits, heard no difference between hats at 1x and 2x, and wants FM in the first release.
 
 ## Measuring it on the FM-1
 

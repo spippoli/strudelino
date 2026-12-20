@@ -1,7 +1,7 @@
 /* PROTOTYPE, throwaway. The benchmark's shell: MIDI in picks what runs, a SysEx report says what it cost.
  * CC (any channel): 20 voices held, 21 osc, 22 filter, 23 stereo, 24 fuzz 0/2/4, 25 shared saturation, 26 space,
  * 27 loops 0 flash 1 RAM 2 RAM with divisions, 28 second core, 29 screen load, 30 clear the figures, 31 single
- * operations, 33 render in halves of 128, 74 cutoff (64 = the patch's); program change: a patch, all held voices off.
+ * operations, 33 render in halves of 128, 34 voices notes may use, 74 cutoff (64 = the patch's); program change: a patch, all held voices off.
  * SPDX-License-Identifier: GPL-3.0-or-later */
 #include "dsp.h"
 
@@ -35,6 +35,7 @@ static void midi(void)
             case 30: clear_stats(); break;
             case 31: want_micro = 1; break;
             case 33: halves = v != 0; break;
+            case 34: vmax = v < 1u ? 1 : v > NV ? NV : (int)v; dsp_hold(0); break;
             case 74: cutmod = ((float)v - 64.f) / 16.f; break;
             default: break;
         }
@@ -67,7 +68,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 }
 
 void app_panic(void) { dsp_hold(0); }
-void app_init(void) { dsp_init(); (void)plat_cpu2_set(1); }
+void app_init(void) { dsp_init(); (void)plat_cpu2_set(1); plat_usb_audio_full(1); }
 void app_say(const char *a, const char *b) { (void)a; (void)b; }
 void app_input_only(void) {}
 void app_ui_init(void) { lcd_fill(0, 0, 240, 240, C_BLACK); }

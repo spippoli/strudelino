@@ -7,8 +7,11 @@ Needs `fm1-base` at `3a1320992d02fc030cc195558d0dfad0368e1085` and the JieLi too
 ```sh
 python3 tools/build.py <this directory>          # in fm1-base; installing writes the flash
 python bench.py cost | full | micro              # needs mido and python-rtmidi
-python bench.py play garage 2 out.wav
+python bench.py listen WORK/rec && python listen.py WORK   # the comparison page
+python usbrec.py              # clean USB recording under load
 ```
+
+Keep the `fm1-base` clone outside this directory: its build scans everything in here.
 
 - `kern.h`: the inner loops, built three times (from flash, from RAM, from RAM with divisions)
 - `dsp.c`: voices, effects and the single-operation timings; `app.c`: MIDI control, screen and report

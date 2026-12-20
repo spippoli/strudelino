@@ -46,7 +46,8 @@ static Voice vo[NV];
 Patch patch;
 float cutmod;
 static float cutnow, driftk = 1.f;
-int kern = K_RAM, cores2;
+int kern = K_RAMDIV, cores2, vmax = NV;
+uint32_t stolen;
 Cost cost;
 uint32_t micro[NMICRO];
 static uint32_t ages;
@@ -95,10 +96,16 @@ static void start(Voice *v, int note, float vel)
 }
 void dsp_on(int note, float vel)
 {
-    int i, b = 0;
-    for (i = 0; i < NV; i++) if (!vo[i].on) { b = i; break; }
-    if (i == NV) for (i = 1; i < NV; i++) if (vo[i].age < vo[b].age) b = i;
-    start(&vo[b], note, vel);
+    int i, b = -1; float q = 9.f;
+    for (i = 0; i < vmax; i++) if (!vo[i].on) { start(&vo[i], note, vel); return; }
+    for (i = 0; i < vmax; i++) if (!vo[i].gate && vo[i].amp < q) { q = vo[i].amp; b = i; }   /* the quietest one let go */
+    if (b < 0) for (b = 0, i = 1; i < vmax; i++) if (vo[i].age < vo[b].age) b = i;            /* else the oldest */
+    {   /* taken over without a click: filter and level go on from where they are */
+        Voice o = vo[b]; Voice *v = &vo[b];
+        start(v, note, vel); stolen++;
+        for (i = 0; i < 8; i++) { v->zl[i] = o.zl[i]; v->zr[i] = o.zr[i]; }
+        v->G = o.G; v->D = o.D; v->a = o.a; v->b = o.b; v->v = o.v; v->t = v->amp = o.amp; v->fresh = 0;
+    }
 }
 void dsp_off(int note)
 {
@@ -172,7 +179,7 @@ static void step(Voice *v, float *bl, float *br)
       v->G = G; v->D = D; v->a = na; v->b = nb; v->v = e; }
     if (patch.filt) { CALL(filtb, (x, bl, v->zl, &c)); if (st) CALL(filtb, (y, br, v->zr, &c)); }
     else { CALL(filtc, (x, bl, v->zl, &c)); if (st) CALL(filtc, (y, br, v->zr, &c)); }
-    if (!v->gate && v->amp < 1e-4f) v->on = 0;
+    if (!v->gate && v->amp < 1e-3f) v->on = 0;
 }
 
 static int share, frames;                                /* voices i with i % share == core */

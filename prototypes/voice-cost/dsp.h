@@ -15,7 +15,8 @@ typedef struct {
 } Cost;
 extern Patch patch;
 extern float cutmod;                                  /* octaves, smoothed over about 5 ms */
-extern int kern, cores2;
+extern int kern, cores2, vmax;                       /* vmax: voices notes may use */
+extern uint32_t stolen;
 extern Cost cost;
 void dsp_init(void);
 void dsp_on(int note, float vel);

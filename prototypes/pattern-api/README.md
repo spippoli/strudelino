@@ -38,6 +38,8 @@ To run the tests, get Strudel's source and `playwright-core` outside this folder
 
 ## Known limits
 
+- Pressing Ctrl+Enter again while `lino.js` is still downloading doubles the `$:` blocks until the next evaluation.
+  Strudel does this with any `await` in the code.
 - Right after play, the first events can land on the wrong Part: Strudel exposes the new pattern slightly after it
   starts. The real Library must find another way.
 - Parts are planned by looking 8 cycles ahead, so a sound that appears later goes to Part 1.

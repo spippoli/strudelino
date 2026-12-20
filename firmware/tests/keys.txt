@@ -1,0 +1,10 @@
+# One key, A3 (220 Hz), recorded from before it is pressed until after it is released.
+master 4096
+wait 200
+wav keys.wav
+wait 200
+key 4 down
+wait 600
+key 4 up
+wait 200
+wavstop

@@ -1,0 +1,17 @@
+# Strudelino's build settings (fm1-base/tools/build.py describes every key)
+name = "strudelino"
+id_prefix = "FM-1_5466"        # ours alone (docs/adr/0009): development FM-1_546600, releases FM-1_5466XXYYZZ
+usb_manufacturer = "Strudelino"
+usb_product = "Strudelino FM-1"
+ble = false                    # JieLi's Bluetooth libraries cannot go into a GPL firmware
+link = false                   # Ableton Link would make the whole firmware GPL-3.0-only
+vendored = ["fm1-base/"]       # the submodule sits in the app's folder: the build's register check is for our files
+
+# firmware.json, for firmware hubs
+title = "Strudelino"
+author = "spippoli"
+repo = "https://github.com/spippoli/strudelino"
+licence = "GPL-3.0-or-later"
+tagline = "a firmware to play the FM-1 from Strudel"
+description = "In development. The keys play a plain sawtooth."
+tags = ["synth", "experimental"]

@@ -1,0 +1,24 @@
+# Strudelino firmware
+
+An app on [fm1-base](https://github.com/charlesvestal/fm1-base). For now each key plays a plain sawtooth, one note at a
+time, and the screen shows the name and version. **Tested in the simulator only, never on an FM-1.**
+
+Needs Linux x86-64 or an Apple silicon Mac, with `git`, `curl`, `make` and a C compiler. On a Mac the package build also
+needs Docker or podman.
+
+```sh
+make setup      # once: fetches the pinned toolchain into fm1-base/.toolchain, checking every download
+make test       # builds the simulator, runs the scripts in tests/ and checks the sound and the screen
+make package    # builds build/strudelino.fwsc and checks its size, identity and update loader
+```
+
+Nothing here talks to an FM-1.
+
+When a screen changes on purpose, show the old and the new one in the PR. Once the
+maintainer approves it, copy it from `build/sim/` to `tests/approved/`.
+
+## Licence
+
+GPL-3.0-or-later: see [LICENSE](LICENSE). `fm1-base/` is an unmodified submodule under MPL-2.0, with parts under the
+licences listed in its [LICENSING.md](https://github.com/charlesvestal/fm1-base/blob/3a1320992d02fc030cc195558d0dfad0368e1085/LICENSING.md).
+Every package also contains three files of JieLi's AC79 SDK, under Apache-2.0.

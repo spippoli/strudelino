@@ -1,0 +1,20 @@
+# A second key takes over while the first stays down, and gives the sound back when released.
+master 4096
+wait 200
+key 4 down
+wait 200
+key 11 down
+wait 50
+wav second.wav
+wait 300
+wavstop
+key 11 up
+wait 50
+wav first_again.wav
+wait 300
+wavstop
+key 4 up
+wait 50
+wav silence.wav
+wait 200
+wavstop

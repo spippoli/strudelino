@@ -2,7 +2,17 @@
 
 A new firmware for the M-VAVE FM-1 synth plus a library for strudel.cc, designed together so that Strudel is the FM-1's interface and the FM-1 is Strudel's control surface. End goal: an open source release listed on The Firmware Hub.
 
-**State: design finished, nothing built yet.** What to build, in which order and what is unproven is in `docs/spec/first-release.md`: read it before implementing. No code or toolchain yet. Add build, test and install commands here when they exist.
+**State: stage 1 of the build order.** What to build, in which order and what is unproven is in `docs/spec/first-release.md`: read it before implementing. So far only `firmware/` exists, and it has run in the simulator only. Add commands here as other parts appear.
+
+## Commands
+
+Run in `firmware/`. None of them talks to an FM-1.
+
+- `make setup`: once per clone or worktree. Fetches the submodule and the toolchain pinned in `fm1-base/tools/toolchain.lock`.
+- `make test`: builds the simulator and runs every test. One file: `fm1-base/.venv/bin/python tests/test_simulator.py`, after `make simulator`.
+- `make package`: builds `build/strudelino.fwsc`, and fails past the RAM or flash limits or without the update loader.
+
+A new simulator script goes in `firmware/tests/*.txt`, with its check in `test_simulator.py`. The commands scripts can use are listed at the top of `fm1-base/host/plat_host.c`. Approved screens are in `firmware/tests/approved/`: changing one needs the user's approval.
 
 ## Priorities
 

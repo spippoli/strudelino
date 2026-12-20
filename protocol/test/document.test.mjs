@@ -4,7 +4,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { BUTTONS, CONTROLS, COUNTERS, decode, ENCODERS, KINDS, SOUNDS, STOCK_CC, unhex } from './reference.mjs';
+import {
+  BUNDLE_HEADER, BUTTONS, CONTROLS, COUNTERS, DAMAGE, decode, ENCODERS, FRAME_TYPES, KINDS, PAGE_TYPES, RECORD_NAMES, SOUNDS,
+  STOCK_CC, unhex,
+} from './reference.mjs';
 
 const doc = readFileSync(new URL('../protocol.md', import.meta.url), 'utf8');
 const { examples } = JSON.parse(readFileSync(new URL('../examples.json', import.meta.url), 'utf8'));
@@ -69,7 +72,7 @@ test('every record has the payload size of the document', () => {
   );
   assert.deepEqual(Object.keys(sizes).map(Number), [1, 2, 3, 4, 5]);
   for (const e of decoded.filter((e) => e.m.type === 'bundle')) {
-    let i = 7;
+    let i = BUNDLE_HEADER;
     for (const r of e.m.records) {
       const [kind, length] = [e.b[i], (e.b[i + 1] << 7) | e.b[i + 2]];
       i += 3 + length;
@@ -84,10 +87,9 @@ test('every record has the payload size of the document', () => {
 test('the examples cover every message, record, control, sound and counter', () => {
   const seen = (pick) => new Set(decoded.flatMap((e) => pick(e.m) ?? []));
   const types = seen((m) => m.type);
-  for (const t of ['hello', 'goodbye', 'answer', 'bundle', 'slider', 'page', 'keys', 'welcome', 'question', 'status',
-    'encoder', 'button', 'key', 'stock', 'unknown']) assert.ok(types.has(t), t);
+  for (const t of [...FRAME_TYPES, ...PAGE_TYPES, 'stock', 'unknown']) assert.ok(types.has(t), t);
   const records = seen((m) => m.records?.map((r) => r.record));
-  for (const r of ['note', 'duck', 'settings', 'knob', 'release', 'unknown']) assert.ok(records.has(r), r);
+  for (const r of [...RECORD_NAMES, 'unknown']) assert.ok(records.has(r), r);
   const notes = decoded.flatMap((e) => [...(e.m.records ?? []), e.m]);
   const controls = new Set(notes.flatMap((r) => Object.keys(r.controls ?? {})));
   for (const c of CONTROLS) assert.ok(controls.has(c.name), c.name);
@@ -98,5 +100,5 @@ test('the examples cover every message, record, control, sound and counter', () 
   const counted = decoded.filter((e) => e.m.type === 'status').flatMap((e) => Object.entries(e.m.counters));
   for (const n of COUNTERS) assert.ok(counted.some(([k, v]) => k === n && v > 0), n);
   const damaged = seen((m) => m.damaged);
-  for (const d of ['check', 'too long', 'interrupted', 'short', 'overrun', 'controls', 'text']) assert.ok(damaged.has(d), d);
+  for (const d of DAMAGE) assert.ok(damaged.has(d), d);
 });

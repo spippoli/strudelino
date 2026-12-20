@@ -3,12 +3,14 @@
 // uses it: each side has its own code, and both are checked against examples.json.
 
 const ID = [0x7d, 0x55];
+/** F0, the id, the type, session·2 and seq: where a bundle's first record starts. */
+export const BUNDLE_HEADER = 7;
 export const MAX_FRAME = 240;
 export const NONE = 16383; // roundtrip without a value
 const hi = (v) => (v >> 7) & 127;
 const lo = (v) => v & 127;
-const two = (v) => [hi(v), lo(v)];
-const four = (v) => [(v >> 21) & 127, (v >> 14) & 127, (v >> 7) & 127, v & 127];
+const u14Bytes = (v) => [hi(v), lo(v)];
+const u28Bytes = (v) => [...u14Bytes(v >> 14), ...u14Bytes(v & 16383)];
 const sum = (b) => b.reduce((s, x) => s + x, 0);
 const check = (body) => (128 - (sum(body) % 128)) % 128;
 const hex = (b) => b.map((x) => x.toString(16).toUpperCase().padStart(2, '0')).join(' ');
@@ -66,6 +68,8 @@ export const BUTTONS = ['PLAY', 'SAVE', 'HOME', 'FX', 'SEL', 'ENV', 'LFO', 'EDIT
 const BLOCKS = ['none', 'sounds', 'muted'];
 
 // --- reading helpers: each throws Damaged with the reason a frame is dropped -------------------------------------
+/** Every reason a frame is dropped as damaged (section 10). */
+export const DAMAGE = ['check', 'too long', 'interrupted', 'short', 'overrun', 'controls', 'text'];
 class Damaged extends Error {}
 
 class Reader {
@@ -120,7 +124,7 @@ function writeControls(m) {
   const out = [];
   for (const [name, value] of Object.entries(m.controls ?? {})) {
     const c = CONTROL_BY_NAME[name];
-    out.push(c.id, ...two(KINDS[c.kind].to(value)));
+    out.push(c.id, ...u14Bytes(KINDS[c.kind].to(value)));
   }
   for (const f of m.follow ?? []) out.push(FOLLOW, CONTROL_BY_NAME[f.control].id, f.binding);
   return out;
@@ -141,19 +145,19 @@ const RECORDS = {
       ...readControls(r),
     }),
     write: (m) => [
-      m.part, ...two(m.time), SOUNDS[m.sound], ...two(KINDS.small.to(m.pitch)), ...two(KINDS.time.to(m.duration)),
+      m.part, ...u14Bytes(m.time), SOUNDS[m.sound], ...u14Bytes(KINDS.small.to(m.pitch)), ...u14Bytes(KINDS.time.to(m.duration)),
       ...writeControls(m),
     ],
   },
   2: {
     record: 'duck',
     read: (r) => ({ time: r.u14(), orbit: r.byte(), attack: KINDS.time.from(r.u14()), depth: KINDS.level.from(r.u14()) }),
-    write: (m) => [...two(m.time), m.orbit, ...two(KINDS.time.to(m.attack)), ...two(KINDS.level.to(m.depth))],
+    write: (m) => [...u14Bytes(m.time), m.orbit, ...u14Bytes(KINDS.time.to(m.attack)), ...u14Bytes(KINDS.level.to(m.depth))],
   },
   3: {
     record: 'settings',
     read: (r) => ({ time: r.u14(), ...readControls(r) }),
-    write: (m) => [...two(m.time), ...writeControls(m)],
+    write: (m) => [...u14Bytes(m.time), ...writeControls(m)],
   },
   4: {
     record: 'knob',
@@ -163,11 +167,13 @@ const RECORDS = {
     },
     write: (m) => {
       const c = CONTROL_BY_NAME[m.control];
-      return [m.binding, c.id, ...two(KINDS[c.kind].to(m.value))];
+      return [m.binding, c.id, ...u14Bytes(KINDS[c.kind].to(m.value))];
     },
   },
   5: { record: 'release', read: () => ({}), write: () => [] },
 };
+/** The names of the records a bundle can hold. */
+export const RECORD_NAMES = Object.values(RECORDS).map((t) => t.record);
 const RECORD_BY_NAME = Object.fromEntries(Object.entries(RECORDS).map(([k, t]) => [t.record, { kind: +k, ...t }]));
 
 function readRecord(r) {
@@ -180,7 +186,7 @@ function readRecord(r) {
 
 function writeRecord(m) {
   const payload = m.record === 'unknown' ? unhex(m.payload) : RECORD_BY_NAME[m.record].write(m);
-  return [m.record === 'unknown' ? m.kind : RECORD_BY_NAME[m.record].kind, ...two(payload.length), ...payload];
+  return [m.record === 'unknown' ? m.kind : RECORD_BY_NAME[m.record].kind, ...u14Bytes(payload.length), ...payload];
 }
 
 // --- frames (sections 5, 7, 9) ----------------------------------------------------------------------------------
@@ -190,13 +196,13 @@ const FRAMES = {
   0x01: {
     type: 'hello',
     read: (r) => ({ major: r.byte(), minor: r.byte(), session: r.u14() }),
-    write: (m) => [m.major, m.minor, ...two(m.session)],
+    write: (m) => [m.major, m.minor, ...u14Bytes(m.session)],
   },
-  0x02: { type: 'goodbye', read: (r) => ({ session: r.u14() }), write: (m) => two(m.session) },
+  0x02: { type: 'goodbye', read: (r) => ({ session: r.u14() }), write: (m) => u14Bytes(m.session) },
   0x03: {
     type: 'answer',
     read: (r) => ({ session: r.u14(), question: r.byte(), held: r.u14() }),
-    write: (m) => [...two(m.session), m.question, ...two(m.held)],
+    write: (m) => [...u14Bytes(m.session), m.question, ...u14Bytes(m.held)],
   },
   0x10: {
     type: 'bundle',
@@ -205,7 +211,7 @@ const FRAMES = {
       while (r.left) m.records.push(readRecord(r));
       return m;
     },
-    write: (m) => [...two(m.session), m.seq, ...m.records.flatMap(writeRecord)],
+    write: (m) => [...u14Bytes(m.session), m.seq, ...m.records.flatMap(writeRecord)],
   },
   0x20: {
     type: 'slider',
@@ -217,7 +223,7 @@ const FRAMES = {
       };
     },
     write: (m) => [
-      ...two(m.session), m.row, (m.empty ? 1 : 0) | (m.soundOnly ? 2 : 0), m.group, m.groups, ...two(m.position),
+      ...u14Bytes(m.session), m.row, (m.empty ? 1 : 0) | (m.soundOnly ? 2 : 0), m.group, m.groups, ...u14Bytes(m.position),
       ...text(m.name), ...text(m.block), ...text(m.value),
     ],
   },
@@ -227,7 +233,7 @@ const FRAMES = {
       const session = r.u14(), playing = r.byte() === 1, flags = r.byte();
       return { session, playing, edited: flag(flags, 0), mistake: flag(flags, 1), blocks: r.bytes(6).map((b) => BLOCKS[b]) };
     },
-    write: (m) => [...two(m.session), m.playing ? 1 : 0, (m.edited ? 1 : 0) | (m.mistake ? 2 : 0), ...m.blocks.map((b) => BLOCKS.indexOf(b))],
+    write: (m) => [...u14Bytes(m.session), m.playing ? 1 : 0, (m.edited ? 1 : 0) | (m.mistake ? 2 : 0), ...m.blocks.map((b) => BLOCKS.indexOf(b))],
   },
   0x22: {
     type: 'keys',
@@ -237,7 +243,7 @@ const FRAMES = {
       return m;
     },
     write: (m) => [
-      ...two(m.session), m.total,
+      ...u14Bytes(m.session), m.total,
       ...(m.total ? [m.slot, m.part, ...text(m.name), SOUNDS[m.sound], ...writeControls(m)] : []),
     ],
   },
@@ -247,7 +253,7 @@ const FRAMES = {
       major: r.byte(), minor: r.byte(), session: r.u14(), firmware: r.bytes(3), question: r.byte(), time: r.u28(),
       encoders: r.bytes(7),
     }),
-    write: (m) => [m.major, m.minor, ...two(m.session), ...m.firmware, m.question, ...four(m.time), ...m.encoders],
+    write: (m) => [m.major, m.minor, ...u14Bytes(m.session), ...m.firmware, m.question, ...u28Bytes(m.time), ...m.encoders],
   },
   0x42: {
     type: 'question',
@@ -256,7 +262,7 @@ const FRAMES = {
       if (m.roundtrip === NONE) m.roundtrip = null;
       return m;
     },
-    write: (m) => [...two(m.session), m.question, ...four(m.time), ...two(m.roundtrip ?? NONE), ...m.encoders],
+    write: (m) => [...u14Bytes(m.session), m.question, ...u28Bytes(m.time), ...u14Bytes(m.roundtrip ?? NONE), ...m.encoders],
   },
   0x43: {
     type: 'status',
@@ -268,10 +274,12 @@ const FRAMES = {
     },
     write: (m) => {
       const values = [...COUNTERS.map((n) => m.counters[n]), ...(m.extra ?? [])];
-      return [...two(m.session), m.cores, values.length, ...values.flatMap(two)];
+      return [...u14Bytes(m.session), m.cores, values.length, ...values.flatMap(u14Bytes)];
     },
   },
 };
+/** The names of the frames, both directions. */
+export const FRAME_TYPES = Object.values(FRAMES).map((t) => t.type);
 const FRAME_BY_TYPE = Object.fromEntries(Object.entries(FRAMES).map(([k, t]) => [t.type, { code: +k, ...t }]));
 
 function text(s) {
@@ -333,18 +341,28 @@ function readStock([status, a, b]) {
   return ignored;
 }
 
+/** The CCs on channel 16 the Device sends to the page, from the first number of each range. */
+const PAGE_CCS = [
+  { type: 'encoder', first: 20, names: ENCODERS, read: (v) => ({ count: v }), write: (m) => m.count },
+  { type: 'button', first: 102, names: BUTTONS, read: (v) => ({ pressed: v === 127 }), write: (m) => (m.pressed ? 127 : 0) },
+];
+
 function readToPage([status, a, b]) {
-  if (status === 0xbf && a >= 20 && a < 20 + ENCODERS.length) return { type: 'encoder', encoder: ENCODERS[a - 20], count: b };
-  if (status === 0xbf && a >= 102 && a < 102 + BUTTONS.length) return { type: 'button', button: BUTTONS[a - 102], pressed: b === 127 };
+  for (const r of PAGE_CCS) {
+    if (status === 0xbf && a >= r.first && a < r.first + r.names.length) return { type: r.type, [r.type]: r.names[a - r.first], ...r.read(b) };
+  }
   if (status === 0x9f || status === 0x8f) return { type: 'key', note: a, pressed: status === 0x9f && b > 0 };
   return { type: 'ignored' };
 }
 
 function writeToPage(m) {
-  if (m.type === 'encoder') return [0xbf, 20 + ENCODERS.indexOf(m.encoder), m.count];
-  if (m.type === 'button') return [0xbf, 102 + BUTTONS.indexOf(m.button), m.pressed ? 127 : 0];
+  const r = PAGE_CCS.find((r) => r.type === m.type);
+  if (r) return [0xbf, r.first + r.names.indexOf(m[r.type]), r.write(m)];
   return m.pressed ? [0x9f, m.note, 100] : [0x8f, m.note, 0];
 }
+
+/** The plain MIDI messages to the page. */
+export const PAGE_TYPES = [...PAGE_CCS.map((r) => r.type), 'key'];
 
 // --- the interface the tests use --------------------------------------------------------------------------------
 
@@ -368,7 +386,7 @@ const frameOf = (body) => [0xf0, ...ID, ...body, check(body), 0xf7];
 export const kindOf = (name) => KINDS[CONTROL_BY_NAME[name].kind];
 
 /** Section 6, wrap-around: what the Device does with a timed record at `time` (14 bits) when its clock is `now` (28 bits). */
-export function due(now, time) {
+export function whenDue(now, time) {
   const d = (time - (now % 16384) + 16384) % 16384;
   if (d < 8192) return { ahead: d };
   const late = 16384 - d;
@@ -376,7 +394,7 @@ export function due(now, time) {
 }
 
 /** Section 10: how many bundles are counted as lost, for `seq` numbers in order of arrival. */
-export function lost(seqs) {
+export function lostBundles(seqs) {
   let n = 0;
   for (let i = 1; i < seqs.length; i++) n += (seqs[i] - seqs[i - 1] - 1 + 128) % 128;
   return n;

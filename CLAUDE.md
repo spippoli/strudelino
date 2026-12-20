@@ -2,17 +2,29 @@
 
 A new firmware for the M-VAVE FM-1 synth plus a library for strudel.cc, designed together so that Strudel is the FM-1's interface and the FM-1 is Strudel's control surface. End goal: an open source release listed on The Firmware Hub.
 
-**State: stage 1 of the build order.** What to build, in which order and what is unproven is in `docs/spec/first-release.md`: read it before implementing. So far only `firmware/` exists, and it has run in the simulator only. Add commands here as other parts appear.
+**State: stage 1 of the build order.** What to build, in which order and what is unproven is in `docs/spec/first-release.md`: read it before implementing. So far `firmware/` has run in the simulator only, and `library/` loads on strudel.cc but cannot talk to the Device. Add commands here as other parts appear.
 
 ## Commands
 
-Run in `firmware/`. None of them talks to an FM-1.
+None of them talks to an FM-1.
+
+### Firmware, in `firmware/`
 
 - `make setup`: once per clone or worktree. Fetches the submodule and the toolchain pinned in `fm1-base/tools/toolchain.lock`.
 - `make test`: builds the simulator and runs every test. One file: `fm1-base/.venv/bin/python tests/test_simulator.py`, after `make simulator`.
 - `make package`: builds `build/strudelino.fwsc`, and fails past the RAM or flash limits or without the update loader.
 
 A new simulator script goes in `firmware/tests/*.txt`, with its check in `test_simulator.py`. The commands scripts can use are listed at the top of `fm1-base/host/plat_host.c`. Approved screens are in `firmware/tests/approved/`: changing one needs the user's approval.
+
+### Library, in `library/`
+
+- `npm ci`: once per clone or worktree. Needs Node 24 or later.
+- `npm run check`: types.
+- `npm test`: unit tests, on a stand-in for Strudel's page.
+- `npm run build`: builds `dist/strudelino.js`, and fails if it contains or loads code that is not ours.
+- `npm run test:live`: the built file on the live strudel.cc, in a muted Chrome. Needs the network and a build first.
+
+A page internal that the Library starts to use goes in `NEEDS`, in `src/load.ts`.
 
 ## Priorities
 

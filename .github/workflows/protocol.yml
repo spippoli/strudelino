@@ -1,11 +1,14 @@
-# Checks that the protocol's examples agree with its specification, only when the protocol changes.
+# Checks that the protocol's examples agree with its specification, when the protocol changes.
 name: protocol
 
 on:
   pull_request:
-    paths:
+    paths: &protocol
       - protocol/**
       - .github/workflows/protocol.yml
+  push:
+    branches: [main]
+    paths: *protocol
 
 permissions:
   contents: read

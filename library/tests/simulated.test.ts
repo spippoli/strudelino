@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// The built Library in Chrome, talking to the real firmware in the simulator (simulator.ts). The page is a small
+// stand-in for strudel.cc, so that this test needs no network: live.test.ts checks the real page.
+// Needs `npm run build` here and `make setup simulator` in firmware/.
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { type Browser, type Page, chromium } from 'playwright-core';
+import { Simulator, type Traffic } from './simulator.ts';
+
+const FILE = fileURLToPath(new URL('../dist/strudelino.js', import.meta.url));
+const PAGE = 'https://strudel.test/';
+const CONNECTED = /^\[lino\] Connected to the Device: Strudelino FM-1 firmware a development build, protocol 0\.1, Library \d+\.\d+\.\d+/;
+const TICKS_PER_MS = 4;
+
+/** The parts of Strudel's page that the Library uses, and its log. */
+const STANDIN = `<!doctype html><script type="module">
+  globalThis.Pattern = class Pattern { onSchedule() { return this; } };
+  globalThis.test = { log: [] };
+  globalThis.logger = (message) => test.log.push(message);
+  globalThis.strudelMirror = { repl: { scheduler: {} } };
+  await import('${PAGE}strudelino.js');
+</script>`;
+
+let browser: Browser;
+before(async () => {
+  browser = await chromium.launch({ channel: 'chrome', args: ['--mute-audio'] });
+});
+after(() => browser?.close());
+
+async function open(device: Simulator) {
+  const page = await (await browser.newContext()).newPage();
+  await page.route(`${PAGE}**`, (route) =>
+    route.request().url() === PAGE
+      ? route.fulfill({ body: STANDIN, contentType: 'text/html' })
+      : route.fulfill({ path: FILE, contentType: 'text/javascript' }),
+  );
+  await device.attach(page);
+  await page.goto(PAGE);
+  return page;
+}
+
+const log = (page: Page) => page.evaluate(() => (globalThis as any).test.log as string[]);
+
+async function until<T>(what: string, check: () => Promise<T | undefined | false>, ms = 5000): Promise<T> {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    const result = await check();
+    if (result) return result;
+    assert.ok(Date.now() < deadline, `waited ${ms} ms for ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+const connected = (page: Page) => until('the connection', async () => (await log(page)).find((line) => CONNECTED.test(line)));
+
+/** A frame's type and its session: [type, session]. A hello has its version first. */
+const head = (t: Traffic) => {
+  const at = t.data[3] === 0x01 ? 6 : 4;
+  return [t.data[3], (t.data[at]! << 7) | t.data[at + 1]!];
+};
+const frames = (device: Simulator, type: number, from: Traffic['from']) =>
+  device.traffic.filter((t) => t.from === from && t.data[0] === 0xf0 && t.data[3] === type);
+
+test('the Library finds the Device, says hello, and the log gives both versions', async () => {
+  const device = new Simulator();
+  try {
+    const page = await open(device);
+    await connected(page);
+    assert.equal(frames(device, 0x01, 0).length, 1, 'one hello was enough');
+    assert.equal(frames(device, 0x41, 'device').length, 1, 'one welcome');
+  } finally {
+    await device.stop();
+  }
+});
+
+test('the Device asks every second, and the Library answers each question at once', async () => {
+  const device = new Simulator();
+  try {
+    const page = await open(device);
+    await connected(page);
+    const session = head(frames(device, 0x01, 0)[0]!)[1];
+    await new Promise((resolve) => setTimeout(resolve, 3500));
+    const questions = frames(device, 0x42, 'device').filter((t) => head(t)[1] === session);
+    const answers = frames(device, 0x03, 0).map((t) => t.data[6]);
+    assert.ok(questions.length >= 3, `${questions.length} questions`);
+    for (const q of questions.slice(0, -1)) assert.ok(answers.includes(q.data[6]), `question ${q.data[6]} answered`);
+    const time = (q: Traffic) => ((q.data[7]! << 21) | (q.data[8]! << 14) | (q.data[9]! << 7) | q.data[10]!);
+    const roundtrip = (q: Traffic) => (q.data[11]! << 7) | q.data[12]!;
+    for (const [a, b] of questions.slice(1).map((q, i) => [questions[i]!, q])) {
+      assert.ok(Math.abs(time(b!) - time(a!) - 1000 * TICKS_PER_MS) <= TICKS_PER_MS, 'a second apart');
+      assert.notEqual(roundtrip(b!), 16383, 'with the round trip of the one before');
+    }
+  } finally {
+    await device.stop();
+  }
+});
+
+test('with two pages, the last hello wins and the other page is told', async () => {
+  const device = new Simulator();
+  try {
+    const first = await open(device);
+    await connected(first);
+    const second = await open(device);
+    await connected(second);
+    const told = await until('the first page told', async () =>
+      (await log(first)).find((line) => line.startsWith('[lino] Another page has the Device')));
+    assert.ok(told);
+    const theirs = head(frames(device, 0x01, 1)[0]!)[1];
+    await until('a question for the second page', async () =>
+      frames(device, 0x42, 'device').some((t) => head(t)[1] === theirs));
+    assert.ok(!(await log(second)).some((line) => line.includes('Another page')));
+  } finally {
+    await device.stop();
+  }
+});
+
+test('plain MIDI sent by the Device reaches the Library', async () => {
+  const device = new Simulator();
+  try {
+    const page = await open(device);
+    await connected(page);
+    await device.key(4, 100);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await device.key(4, 0);
+    const delivered = await until('the key messages', async () => {
+      const all = await page.evaluate(() => (globalThis as any).strudelinoDelivered as { data: number[]; listeners: number }[]);
+      const keys = all.filter((m) => m.data[0] !== 0xf0);
+      return keys.length >= 2 && keys;
+    });
+    assert.deepEqual(delivered.map((m) => m.data), [[0x9f, 57, 64], [0x8f, 57, 0]]);
+    assert.ok(delivered.every((m) => m.listeners === 1), "the Library's listener had them");
+  } finally {
+    await device.stop();
+  }
+});
+
+test('a page that goes says goodbye, and the Device ends its session', async () => {
+  const device = new Simulator();
+  try {
+    const page = await open(device);
+    await connected(page);
+    const session = head(frames(device, 0x01, 0)[0]!)[1];
+    // (as the page goes: a binding called while it closes may not reach the test)
+    await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide')));
+    assert.deepEqual(head(frames(device, 0x02, 0)[0]!), [0x02, session]);
+    const after = device.traffic.length;
+    await until('a question with no page in control', async () =>
+      device.traffic.slice(after).some((t) => t.from === 'device' && t.data[3] === 0x42 && head(t)[1] === 0), 2500);
+  } finally {
+    await device.stop();
+  }
+});

@@ -38,7 +38,7 @@ int main(int c, char **v)
             else if (!strcmp(w, "drum") && sscanf(p, "%d %f", &a, &x) == 2) drum_on(a, x);
             else if (!strcmp(w, "kit") && sscanf(p, "%d", &a) == 1) kitn = a;
             else if (!strcmp(w, "glob") && sscanf(p, "%15s %f", n, &x) == 2) {
-                if (!strcmp(n, "avg")) avg = x > 0; else if (!strcmp(n, "still")) driftk = x > 0 ? 0.f : 1.f; else if (!strcmp(n, "dtime")) { dlen = (uint32_t)(x * FS); if (dlen > DLY) dlen = DLY; }
+                if (!strcmp(n, "avg")) avg = x > 0; else if (!strcmp(n, "ffilt")) ffilt = x > 0; else if (!strcmp(n, "ofilt")) ofilt = x > 0; else if (!strcmp(n, "fzv")) fzv = (int)x; else if (!strcmp(n, "fzk")) fzk = x; else if (!strcmp(n, "fzb")) fzb = x; else if (!strcmp(n, "fz2")) fz2 = x; else if (!strcmp(n, "fzo")) fzo = x; else if (!strcmp(n, "ca")) CA = x; else if (!strcmp(n, "cb")) CB = x; else if (!strcmp(n, "cc")) CC = x; else if (!strcmp(n, "co")) CO = x; else if (!strcmp(n, "two")) two = (int)x; else if (!strcmp(n, "simp")) simp = (int)x; else if (!strcmp(n, "still")) driftk = x > 0 ? 0.f : 1.f; else if (!strcmp(n, "dtime")) { dlen = (uint32_t)(x * FS); if (dlen > DLY) dlen = DLY; }
                 else if (!strcmp(n, "dfb")) dfb = x; else if (!strcmp(n, "rfb")) rfb = x; else if (!strcmp(n, "duck")) duckon = x > 0; else if (!strcmp(n, "lim")) limon = x > 0; else if (!strcmp(n, "drev")) { drev = x; drefresh(); } else if (!strcmp(n, "budget")) budget = (int)x;
                 for (i = 0; i < NP; i++) refresh(&pt[i]);
             }

@@ -42,3 +42,6 @@ if __name__ == '__main__':
     for p in ('line', 'punkbass', 'lead'): ab(p, 0); ab(p, 1)
     D = {n: [dict(k=k, t=v[0], h=v[1], c=v[10]) for k, v in g.items()] for n, g in (('stab', STABS), ('lead', LEADS))}
     open(OUT+'/index.html', 'w').write(open(H+'/page.html').read().replace('/*DATA*/', 'const D='+json.dumps(D)))
+    h = open(H+'/page.html').read().replace('/*DATA*/', 'const D={}').replace("[['line','Linea techno'],['punkbass','Basso punk con fuzz'],['lead','Lead punk con fuzz']]", "[['punkbass','Basso punk con fuzz'],['line','Linea techno']]")
+    a, b = h.index('<h2>2. Stab'), h.index('<h2>Risposte'); h = h[:a]+h[b:]; h = h.replace('Stab e lead, e il nuovo clipping', 'Secondo confronto: il basso punk').replace('<h2>1. ', '<h2>')
+    open(OUT+'/round2.html', 'w').write(h)

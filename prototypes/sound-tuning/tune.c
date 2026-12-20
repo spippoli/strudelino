@@ -69,7 +69,8 @@ static uint8_t dmetal;
 static uint32_t ages;
 static int frames, nc = 1, fxon = 1, limon = 1, duckon, budget;
 int cores2, two_now;
-static int avg = 1, truew, shared;                                /* shared: notes of a Part with the same pan and sends mixed once, not one by one */
+static int avg = 1, ofilt, ffilt, fzv = 1,   /* ffilt: the new filter C also before a fuzz */   /* ofilt: the old filter; fzv: 0 the old fuzz, 1 one clip, 2 two */
+     truew, shared;                                /* shared: notes of a Part with the same pan and sends mixed once, not one by one */
 static float driftk = 1.f;                               /* 0 on the computer, to measure aliasing */
 Cost cost;
 Steal steal;
@@ -249,7 +250,7 @@ static void step(Voice *v, uint32_t core, int at)
         if (v->fresh) { v->G = G; v->D = D; v->a = na; v->b = nb; v->fresh = 0; }
         c.dG = (G - v->G) * (1.f / CH); c.dD = (D - v->D) * (1.f / CH); c.da = (na - v->a) * (1.f / CH); c.db = (nb - v->b) * (1.f / CH); c.dv = (e - v->v) * (1.f / CH);
         c.G = v->G; c.D = v->D; c.a = v->a; c.b = v->b; c.v = v->v; v->G = G; v->D = D; v->a = na; v->b = nb;
-        for (q = 0; q <= st; q++) { float *z = q ? v->zr : v->zl, *in = q ? y : x; clr(o[q], CH); if (avg) { if (p->filt) XC(filtb_avg, (in, o[q], z, &c, zbx[v - vo][q])); else XC(filtc_avg, (in, o[q], z, &c)); } else if (p->filt) CALL(filtb, (in, o[q], z, &c)); else CALL(filtc, (in, o[q], z, &c)); }
+        for (q = 0; q <= st; q++) { float *z = q ? v->zr : v->zl, *in = q ? y : x; clr(o[q], CH); if (avg && !ofilt && (!p->fuzz || p->filt || ffilt)) { if (p->filt) XC(filtb_avg, (in, o[q], z, &c, zbx[v - vo][q])); else XC(filtc_avg, (in, o[q], z, &c, zbx[v - vo][q])); } else if (p->filt) CALL(filtb, (in, o[q], z, &c)); else CALL(filtc, (in, o[q], z, &c)); }
     }
     v->v = e;
     for (q = 0; q <= st; q++) {
@@ -308,7 +309,8 @@ static void jb(uint32_t core)                            /* fuzz: the first Part
     for (i = 0; i < NP; i++) if (pt[i].fuzz && (nc == 1 || (n++ & 1) == (int)core)) {
         Part *p = &pt[i]; float *b = fbus[core][i], (*g)[2 * BLK] = gbus[core];
         if (nc == 2) XC(addn, (fbus[!core][i], b, 2 * frames));
-        if (avg) XC(fuzz_avg, (b, p->zf, 2 * frames, p->fgain, p->fk75, p->low, p->tone));
+        if (avg && fzv == 2) XC(fuzz_avg2, (b, p->zf, 2 * frames, p->fgain, p->fk75, p->low, p->tone));
+        else if (avg && fzv) XC(fuzz_avg, (b, p->zf, 2 * frames, p->fgain, p->fk75, p->low, p->tone));
         else if (p->fuzz == 2) CALL(fuzz2, (b, p->zf, 2 * frames, p->fgain, p->low, p->tone));
         else CALL(fuzz4, (b, p->zf, 2 * frames, p->fgain, p->low, p->tone));
         for (k = 0; k < 2 * frames; k += CH) { float a = p->dg[k / CH], da = (p->dg[k / CH + 1] - a) * (1.f / CH);

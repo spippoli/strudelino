@@ -18,14 +18,19 @@ The aliasing came from the clip inside filter C's loop and from the fuzz. Both n
 | Filter C, low / medium / high drive | -67 / -50 / -40 | -73 / -75 / -62 |
 | Filter B, low / medium / high drive | -69 / -70 / -44 | -69 / -68 / -67 |
 | `distort` at 3 | -44 | -61 |
-| Heavy fuzz | -34 | -58 |
+| Heavy fuzz, cutoff 4 kHz | -34 | -57 |
 
 Estimated cost on the FM-1, from the instructions in a device build that was never installed: filter C +0.2 points a voice, filter B +0.1, `distort` +0.3, fuzz -0.7.
+
+**The filter before a fuzz keeps its old clip.** The user heard the new one on the punk bass (round 1), and `bass.py` found why: the new loop clip moves some harmonics by 2 dB or more, and the fuzz makes that audible. With the old filter and the new fuzz the tone is within 0.7 dB, and the fuzz alone removes enough aliasing. Without fuzz the new filter is within 0.4 dB. A closer clip made of two curves also works everywhere, but is estimated at +1.9 points a voice.
+
+Weak point: maximum drive, cutoff at 9 kHz and fuzz together stay at -43 to -51 dB.
 
 ## Files
 
 - `avg.h`: the new loops. `tune.c`: a copy of `../effects-cost/fx.c` that uses them, with `avg` to go back
 - `sounds.py`: the stabs and leads. `page.py`, `page.html`: the page
+- `bass.py`: the tone of the clips on the basses. `page/round2.html`: the second comparison
 - `lib.py`, `host.c`: driving it. `alias.c`, `alias.py`: the first comparison. `estimate.py`: the cost
 
 All code is written from scratch, GPL-3.0-or-later.

@@ -13,6 +13,7 @@ export type State =
   | 'looking' // asking for MIDI, or waiting for a welcome
   | 'unsupported' // the browser has no Web MIDI
   | 'refused' // MIDI access was refused
+  | 'failed' // MIDI access failed otherwise
   | 'absent' // no port of the Device
   | 'silent' // the Device's ports, but no welcome
   | 'mismatch' // another protocol version: no notes
@@ -43,16 +44,17 @@ export interface Device {
 }
 
 const NOTICES: Partial<Record<State, string>> = {
-  unsupported: 'No Device is connected: this browser has no Web MIDI, so lines with .lino() are silent. Use Chrome or Edge.',
+  unsupported: 'No Device is connected: this browser has no Web MIDI, so patterns with .lino() are silent. Use Chrome or Edge.',
   refused:
-    'No Device is connected: MIDI access was refused, so lines with .lino() are silent. ' +
+    'No Device is connected: MIDI access was refused, so patterns with .lino() are silent. ' +
     "Allow MIDI devices for this site in the browser's site settings, then reload the page.",
-  absent: 'No Device is connected: lines with .lino() are silent. The Device is an FM-1 running Strudelino, on USB.',
+  failed: 'No Device is connected: MIDI could not be opened, so patterns with .lino() are silent. Reload the page to try again.',
+  absent: 'No Device is connected: patterns with .lino() are silent. The Device is an FM-1 running Strudelino, on USB.',
   silent:
-    'No Device is connected: an FM-1 was found but did not answer, so lines with .lino() are silent. ' +
+    'No Device is connected: an FM-1 was found but did not answer, so patterns with .lino() are silent. ' +
     'Is it running Strudelino?',
-  replaced: 'Another page has the Device: lines with .lino() are silent here. Reload this page to take the Device back.',
-  ended: 'The Device ended the connection: lines with .lino() are silent. Reload the page to connect again.',
+  replaced: 'Another page has the Device: patterns with .lino() are silent here. Reload this page to take the Device back.',
+  ended: 'The Device ended the connection: patterns with .lino() are silent. Reload the page to connect again.',
 };
 
 const version = (numbers: number[]) => numbers.join('.');
@@ -68,6 +70,8 @@ export function connect(options: Options): Device {
   let saidCores = false;
 
   const send = (data: Uint8Array) => output?.send(data);
+  /** at once, with the ticks the page held the question since it arrived */
+  const reply = (question: number, arrived: number) => send(protocol.answer(session, question, (now() - arrived) * TICKS_PER_MS));
 
   function sayHello(tries: number) {
     retry = setTimeout(() => {
@@ -88,19 +92,21 @@ export function connect(options: Options): Device {
       state = 'mismatch';
       mismatch =
         `The Device speaks protocol ${theirs} (firmware ${firmware}) and Strudelino ${options.version} speaks ` +
-        `${version([protocol.MAJOR, protocol.MINOR])}: update ${older}. Lines with .lino() are silent until then.`;
+        `${version([protocol.MAJOR, protocol.MINOR])}: update ${older}. Patterns with .lino() are silent until then.`;
       log(mismatch);
       return;
     }
     if (w.session !== session) return; // (a compatible hello always takes the session: not ours, a stale welcome)
-    state = 'connected';
-    log(`Connected to the Device: Strudelino FM-1 firmware ${firmware}, protocol ${theirs}, Library ${options.version}.`);
-    send(protocol.answer(session, w.question, (now() - arrived) * TICKS_PER_MS));
+    if (state !== 'connected') {
+      state = 'connected';
+      log(`Connected to the Device: Strudelino FM-1 firmware ${firmware}, protocol ${theirs}, Library ${options.version}.`);
+    }
+    reply(w.question, arrived); // (also the welcome to another page's hello of another protocol: this page keeps the session)
   }
 
   function question(q: protocol.Question, arrived: number) {
     if (q.session === session) {
-      if (state === 'connected') send(protocol.answer(session, q.question, (now() - arrived) * TICKS_PER_MS));
+      if (state === 'connected') reply(q.question, arrived);
       return;
     }
     if (state !== 'connected') return;
@@ -137,7 +143,7 @@ export function connect(options: Options): Device {
       access = await options.midi();
     } catch (e) {
       const name = (e as { name?: string })?.name;
-      state = name === 'NotAllowedError' || name === 'SecurityError' ? 'refused' : 'unsupported';
+      state = name === 'NotAllowedError' || name === 'SecurityError' ? 'refused' : name === 'TypeError' ? 'unsupported' : 'failed';
       return;
     }
     const find = <T extends MIDIPort>(ports: ReadonlyMap<string, T>) =>

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { connect, type Options } from '../src/device.ts';
-import { FakeDevice } from './fake-device.ts';
+import { FakeDevice, write } from './fake-device.ts';
 
 const SESSION = 4660;
 /** lets the Library's awaits (MIDI access, opening the port) run */
@@ -54,6 +54,25 @@ test("another page's hello takes the Device: this page is told, and stops answer
   assert.equal(log.length, 2);
   assert.match(log[1]!, /Another page has the Device/);
   assert.equal(device.notice(), log[1]!.replace('[lino] ', ''));
+});
+
+test("the welcome to another page's hello of another protocol is answered, and this page stays connected", async (t) => {
+  const fake = new FakeDevice();
+  const { device, log } = await start(t, async () => fake.access());
+  const answers = fake.frames(0x03).length;
+  // what the Device sends when the other page's hello has another protocol: its own version, this page's session
+  fake.deliver(write.welcome({ major: 0, minor: 1, session: SESSION, firmware: [0, 1, 0], question: 8, time: 5000, encoders: [0, 0, 0, 0, 0, 0, 0] }));
+  assert.equal(device.state, 'connected');
+  assert.equal(log.length, 1, log.join('\n'));
+  assert.equal(fake.frames(0x03).length, answers + 1);
+});
+
+test('a MIDI failure other than a refusal has its own message', async (t) => {
+  const { device } = await start(t, async () => {
+    throw new DOMException('The MIDI service is not available', 'AbortError');
+  });
+  assert.equal(device.state, 'failed');
+  assert.match(device.notice()!, /^No Device is connected: MIDI could not be opened/);
 });
 
 test('a question without a session after a connection means that the Device ended it', async (t) => {

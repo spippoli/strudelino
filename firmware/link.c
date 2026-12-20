@@ -363,8 +363,8 @@ static void link_poll(void)
         session_end();
     if (usb && now - asked_ms >= QUESTION_MS)
         ask(T_QUESTION, session);
-    if (session && status_due())
-        status();
+    if (usb && status_due())
+        status();                        /* (also with no page in control: the refused ones) */
 }
 
 static void link_init(void) { firmware_version(); }

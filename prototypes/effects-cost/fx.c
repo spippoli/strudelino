@@ -68,6 +68,7 @@ static uint8_t dmetal;
 static uint32_t ages;
 static int frames, nc = 1, fxon = 1, limon = 1, duckon, budget;
 int cores2, two_now;
+static int truew, shared;                                /* shared: notes of a Part with the same pan and sends mixed once, not one by one */
 static float driftk = 1.f;                               /* 0 on the computer, to measure aliasing */
 Cost cost;
 Steal steal;
@@ -111,7 +112,7 @@ static void refresh(Part *p)
     panof(p->pan, 1.f, p->dly, p->rev, p->mx); p->sends = p->dly > 0.f || p->rev > 0.f;
     n = p->stereo && p->osc == O_SUPER ? 2 : 1;
     p->est = (uint8_t)(W[0] + (p->osc == O_FM2 ? 2 * W[7] : p->osc == O_FM3 ? 3 * W[7] : W[1] * (p->osc == O_SUPER ? 7 : p->osc == O_SAW ? 1 : p->osc == O_REESE ? 2 : 3))
-        + n * ((p->filt == 0 ? W[2] : p->filt == 1 ? W[3] : 4) + (p->hpf > 0.f ? W[4] : 0) + (p->bpf > 0.f ? W[4] : 0) + (p->dist > 0.f ? W[5] : 0)) + (p->sends ? W[6] : W[6] / 2));
+        + n * ((p->filt == 0 ? W[2] : p->filt == 1 ? W[3] : 4) + (p->hpf > 0.f ? W[4] : 0) + (p->bpf > 0.f ? W[4] : 0) + (p->dist > 0.f ? W[5] : 0)) + (shared ? 0 : p->sends ? W[6] : W[6] / 2));
 }
 static void drefresh(void)
 {
@@ -140,11 +141,19 @@ static void start(Voice *v, int part, int note, float vel, int taken)
         v->G = o.G; v->D = o.D; v->a = o.a; v->b = o.b; v->v = o.v; v->t = v->amp = o.amp; v->fresh = 0;
     }
 }
+/* what a drum voice really costs, as measured with its way into the mix and its own effects. Used by host.c, and by the budget with truew */
+static uint32_t drumw(int m)
+{
+    static const uint8_t T[4] = {45, 63, 39, 23}, S[4] = {15, 14, 14, 8};
+    uint32_t one_ = m == M_METAL ? 5u : 10u;
+    if (!truew) return WD[m];
+    return T[m] - (shared ? S[m] : 0u) + (dhp > 0.f && (!dmetal || m == M_METAL) ? one_ : 0u) + (ddist > 0.f ? one_ : 0u);
+}
 static uint32_t load(void)
 {
     uint32_t s = 0; int i;
     for (i = 0; i < NV; i++) if (vo[i].on) s += pt[vo[i].part].est;
-    for (i = 0; i < ND; i++) if (dr[i].on) s += WD[dr[i].p->m];
+    for (i = 0; i < ND; i++) if (dr[i].on) s += drumw(dr[i].p->m);
     return s;
 }
 /* which voice gives way: the quietest one let go, else the oldest of the Part that uses most */
@@ -170,7 +179,7 @@ static void note_on(int part, int note, float vel)
     int b = -1; uint32_t t = steal.tails + steal.held;
     steal.notes++; make_room(pt[part].est, &b); start(&vo[b], part, note, vel, steal.tails + steal.held != t);
 }
-static void drum_on(int snd, float vel) { steal.notes++; make_room(WD[KITS[kitn][snd].m], 0); hit(snd, vel, 0); if (snd == BD && duckon) duckt = 0.f; }
+static void drum_on(int snd, float vel) { steal.notes++; make_room(drumw(KITS[kitn][snd].m), 0); hit(snd, vel, 0); if (snd == BD && duckon) duckt = 0.f; }
 static void hold(int part, int n)
 {
     static const uint8_t N[8] = {45, 52, 57, 60, 64, 67, 69, 72}; int i, k = 0;
@@ -272,7 +281,7 @@ static void share(void)                                  /* the dearest first wo
     for (i = 0; i < NV + ND; i++) {
         uint32_t w; int c;
         if (i < NV ? !vo[i].on : !dr[i - NV].on) continue;
-        w = i < NV ? pt[vo[i].part].est : WD[dr[i - NV].p->m]; c = nc == 2 && s[1] < s[0]; s[c] += w; job[c][njob[c]++] = (uint8_t)i;
+        w = i < NV ? pt[vo[i].part].est : drumw(dr[i - NV].p->m); c = nc == 2 && s[1] < s[0]; s[c] += w; job[c][njob[c]++] = (uint8_t)i;
     }
 }
 static void ja(uint32_t core)

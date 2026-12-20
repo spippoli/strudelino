@@ -4,7 +4,21 @@ Throwaway code for [Measure the decided effects on the FM-1](https://github.com/
 mix in one program: four synth Parts (Synth and FM) and the drum Part, `hpf`, `bpf` and `distort` per note, fuzz per Part, pan and
 sends per note, ducking, a 1-second delay, a reverb, a limiter, and voices taken from one budget by cost. On one core or two.
 
-**Not measured yet.**
+**Measured on the FM-1 on 2026-12-20**, build `42318AC7` (commit `6ab2146`). Main figures, % of one core:
+
+| What | Cost |
+|---|--:|
+| Fixed, nothing playing: one core / two cores | 15.9 / 10.9 |
+| of which sends, delay and reverb / limiter | 7.1 / 0.7 |
+| Voice with its way into the mix: saw, supersaw mono, supersaw stereo, FM with filter | 6.7, 12.7, 18.8, 7.7 |
+| `hpf`, `bpf` or `distort`, each, on a mono voice | 1.0 to 1.1 |
+| Sends on a mono voice / ducking | 0.5 / 0 |
+| Fuzz on a Part: 2x / 4x | 4.4 / 7.9 |
+| Drums with their way into the mix: `bd`, `sd`, `cp`, `hh` | 4.5, 6.3, 3.9, 2.3 |
+| `hpf` or `distort` on a drum: 2x sounds / hats and cymbals | 1.0 / 0.5 |
+
+The budget in that build counts drums too low, so its songs pass the ceiling. `fx.c` has since got `truew` (right drum costs) and `shared`
+(notes of a Part mixed once), which are only a cost model for `host.c`: they have not run on the FM-1.
 
 ## Measuring it on the FM-1
 
@@ -28,6 +42,7 @@ Step 3 writes the flash. **It needs the user's explicit go-ahead on that day, an
 ## Files
 
 - `fx.c`, `kern.h`: the mix and the new loops. Voice, FM and drum loops come unchanged from `../voice-cost` and `../drum-fm-cost`; `drums.h` is copied
+- `model.py`, `onecore.py`: the cost model against the measured songs, what gives way, and the sounds of the listening page. `usblong.py`: USB recording for longer
 - `app.c`: MIDI in, screen, report. `bench.py`: the measurement; `--sim HOST` tests the script on the simulator
 - `songs.py`: five songs, played the same on the FM-1 and the computer. `host.c`, `check.py`: the computer's version and its checks
 

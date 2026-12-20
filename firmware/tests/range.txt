@@ -1,0 +1,14 @@
+# The lowest key, F3, then the highest, G5.
+master 4096
+wait 200
+wav lowest.wav
+key 0 down
+wait 400
+key 0 up
+wavstop
+wait 200
+wav highest.wav
+key 26 down
+wait 400
+key 26 up
+wavstop

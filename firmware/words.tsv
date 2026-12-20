@@ -1,0 +1,5 @@
+# The words a screen reader says (fm1-base's announce.c): the text on the screen <TAB> what to say.
+# The build needs an address for them. Ours is not published yet: it comes with the site.
+# url: https://spippoli.github.io/strudelino/words/
+STRUDELINO	strudelino
+DEV	development version

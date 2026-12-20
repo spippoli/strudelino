@@ -1,0 +1,3 @@
+# The first screen, after the boot splash.
+wait 300
+shot screen.png

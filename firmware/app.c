@@ -1,0 +1,104 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Strudelino. For now the keys play a plain sawtooth, one note at a time, and the screen shows the name and version.
+ * Compiled after fm1-base in the same unit (device/unity.c, host/plat_host.c): its drawing (gfx.c) and screen reader
+ * (announce.c) are in scope. */
+#include "fastmath.h"
+
+#define SAMPLE_RATE 44117.65f            /* the FM-1's own rate */
+#define LOWEST_KEY 53                    /* key 0 is F3 */
+#define MIDI_A_BLOCK 64u                 /* the most MIDI messages read in one audio block */
+#define LEVEL (0.25f * 8388607.0f)       /* a quarter of full scale: no limiter yet */
+#define FADE_STEP (1.0f / 128.0f)        /* note start and end, 3 ms: no click */
+
+/* ------------------------------------------------------------------ sound --- */
+static volatile int32_t held_note = -1;  /* main loop to audio interrupt: the MIDI note to play, -1 for none */
+static float phase, phase_step, fade, gain_now;   /* the audio interrupt's own */
+
+/* what to add at a sawtooth's jump so that it aliases less (polyBLEP); p is the phase, 0..1 */
+static float round_jump(float p, float step)
+{
+    if (p < step) {
+        p /= step;
+        return 1.0f - (2.0f - p) * p;
+    }
+    if (p > 1.0f - step) {
+        p = (p - 1.0f) / step;
+        return -1.0f - (2.0f + p) * p;
+    }
+    return 0.0f;
+}
+
+void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
+{
+    uint32_t i, packet;
+    int port;
+    int32_t note = held_note;
+    float target = note >= 0 ? 1.0f : 0.0f;
+    float gain_step = ((float)master_q12 / 4096.0f * LEVEL - gain_now) / (float)n;
+    for (i = 0; i < MIDI_A_BLOCK && plat_midi_in(&packet, &port); i++)
+        ;                                    /* not used yet, but a full queue would hold up the computer */
+    if (note >= 0)                           /* (after a release the last note fades out at its own pitch) */
+        phase_step = 440.0f * fm_exp2f((float)(note - 69) / 12.0f) / SAMPLE_RATE;
+    for (i = 0; i < n; i++) {
+        int32_t s;
+        if (fade < target)
+            fade += FADE_STEP;
+        else if (fade > target)
+            fade -= FADE_STEP;
+        gain_now += gain_step;
+        phase += phase_step;
+        if (phase >= 1.0f)
+            phase -= 1.0f;
+        s = (int32_t)((2.0f * phase - 1.0f + round_jump(phase, phase_step)) * fade * gain_now);
+        lr[2 * i] = s;
+        lr[2 * i + 1] = s;
+    }
+}
+
+void app_init(void) {}
+
+void app_panic(void)
+{
+    held_note = -1;
+    fade = 0.0f;
+}
+
+/* ------------------------------------------------------------------- keys --- */
+/* The last key pressed plays. When it is released, the highest key still down takes over. */
+static void read_keys(void)
+{
+    static uint32_t before;
+    uint32_t keys = plat_keys(), pressed = keys & ~before;
+    int32_t k, now = held_note < 0 ? -1 : held_note - LOWEST_KEY;
+    if (keys == before)
+        return;
+    if (!pressed && now >= 0 && (keys >> now & 1u))
+        pressed = 1u << now;                 /* another key was released: no change */
+    if (!pressed)
+        pressed = keys;
+    for (k = NKEYS - 1; k >= 0 && !(pressed >> k & 1u); k--)
+        ;
+    held_note = k < 0 ? -1 : LOWEST_KEY + k;
+    before = keys;
+}
+
+/* ----------------------------------------------------------------- screen --- */
+void app_ui_init(void)
+{
+    lcd_fill(0, 0, 240, 240, C_BLACK);
+    cv_begin(240, 64, C_BLACK);
+    cv_text((240 - text_w(&FONT_L, APP_NAME)) / 2, 0, &FONT_L, APP_NAME, C_HI);
+    cv_text((240 - text_w(&FONT_B, APP_VERSION)) / 2, 44, &FONT_B, APP_VERSION, C_GRAY);
+    cv_blit(0, 88);
+}
+
+void app_frame(void)
+{
+    read_keys();
+    ann_tick(plat_ms());
+}
+
+void app_input_only(void) { read_keys(); }
+
+/* only to a screen reader: the screen has no place for messages yet */
+void app_say(const char *a, const char *b) { ann_say(a, b, ANN_NOW); }

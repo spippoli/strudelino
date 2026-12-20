@@ -1,0 +1,25 @@
+sysex_log sx.bin
+wait 5000
+shot play.png
+key 3 down 30
+wait 300
+key 3 up
+key 22 down 100
+wait 300
+key 22 up
+wait 200
+tap PLAY
+key 5 down 30
+wait 200
+key 5 up
+wait 300
+shot soft.png
+tap PLAY
+tap PLAY
+key 5 down 110
+wait 200
+key 5 up
+wait 300
+tap PLAY
+shot fast.png
+wait 2500

@@ -1,0 +1,14 @@
+# PROTOTYPE, throwaway: is the velocity of the FM-1's keys good enough to use?
+name = "KEYVEL"
+id_prefix = "FM-1_95"
+usb_manufacturer = "strudelino"
+usb_product = "KEYVEL FM-1"
+ble = false
+ram_layout = "packed"
+tagline = "a measuring tool"
+repo = "https://github.com/spippoli/strudelino"
+licence = "GPL-3.0-or-later"
+credits = ""
+author = "spippoli"
+description = "A throwaway test of the FM-1's key velocity. Not a firmware to play."
+tags = ["utility"]

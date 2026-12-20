@@ -1,6 +1,7 @@
 # Tests the Library, then loads it in Chrome on the live strudel.cc, only when the PR changes the Library.
 # If the live test fails, main's Library runs its own live test. When that fails too, the cause is not in the PR:
-# Strudel changed or is down, so the PR is not blocked.
+# Strudel changed or is down, so the PR is not blocked. Main runs its own test, since a new one in the PR may ask for
+# something that main's Library does not have yet.
 name: library
 
 on:
@@ -48,6 +49,7 @@ jobs:
       - name: The PR's Library on the live strudel.cc
         id: pr
         continue-on-error: true
+        timeout-minutes: 4   # so that a page that hangs still reaches the comparison
         run: npm run test:live
 
       - name: Get main, to see whether its Library fails too
@@ -74,6 +76,7 @@ jobs:
         id: main
         if: steps.pr.outcome == 'failure'
         continue-on-error: true
+        timeout-minutes: 4   # so that a page that hangs still reaches the comparison
         working-directory: main/library
         run: npm run test:live
 
@@ -83,7 +86,7 @@ jobs:
           MAIN: ${{ steps.main.outcome }}
         run: |
           if [ "$MAIN" = failure ]; then
-            message="The live test failed, and so did the one of main's Library: strudel.cc changed or is down. This PR is not blocked, but its Library was not proven on the live site."
+            message="The live test failed, and so did the one of main's Library: strudel.cc changed or is down, or Chrome does not work here. This PR is not blocked, but its Library was not proven on the live site."
             echo "::warning::$message"
             echo "$message" >> "$GITHUB_STEP_SUMMARY"
           else

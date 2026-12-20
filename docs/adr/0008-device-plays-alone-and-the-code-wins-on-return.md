@@ -30,5 +30,9 @@ Device: lines that play on it stay silent until it is ready, then join in time.
 - Parts the code does not use keep their changed sound. The octave and the chosen Part stay too.
 - Notes missed while the Device was away are not played later.
 - Strudel's log is easy to miss, so whatever leaves the Device silent also shows a small notice in the page.
-- Browsers slow the timers of hidden tabs, so the sign of life must not depend on them. This and the 5 seconds are not
-  tested yet.
+- Browsers slow the timers of hidden tabs, so the sign of life does not use them: the Device asks every second and the
+  page answers at once. In Chrome on Linux a hidden tab was never silent for more than 1.1 s, against about a minute
+  with a page timer. A page blocked for 4 s was silent for about 4.5 s, so a limit much below 5 s would be too short.
+- A crashed page cannot say goodbye, so only the 5 seconds notice it.
+- After a pulled cable or a restart the page finds the Device again without a reload. The Library must then synchronise
+  the shared clock anew, because a restarted Device counts from zero.

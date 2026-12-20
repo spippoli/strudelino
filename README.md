@@ -68,6 +68,7 @@ It is early, so ideas and experience with FM-1 audio or Strudel internals are es
 
 - **Firmware:** GPL-3.0-or-later. The files that come from fm1-base stay under MPL-2.0.
 - **Strudel library:** AGPL-3.0-or-later, like Strudel itself.
+- **Protocol specification and its examples:** GPL-3.0-or-later.
 
 ## Credits
 

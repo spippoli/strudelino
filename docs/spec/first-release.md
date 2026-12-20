@@ -140,8 +140,9 @@ Details: [ADR 0005](../adr/0005-timed-notes-over-sysex.md), the
 [protocol research](https://github.com/spippoli/strudelino/blob/research/usb-protocol/docs/research/usb-protocol.md)
 (candidate C, with byte layouts) and its [test on the FM-1](https://github.com/spippoli/strudelino/issues/21).
 
-The first build stage writes the single specification, starting from candidate C, with examples that the tests of both
-sides read. Its control list comes from section 2, not from the research.
+The specification is [protocol/protocol.md](../../protocol/protocol.md), with examples that the tests of both sides read
+in [protocol/examples.json](../../protocol/examples.json). It starts from candidate C, and its control list comes from
+section 2, not from the research.
 
 - **To the Device**: timed notes with their whole sound; ducking events; a Part's `.keys()` sound; the delay time
   without a note; a knob's new value for held and waiting notes; "forget waiting notes and release"; names, Blocks, values

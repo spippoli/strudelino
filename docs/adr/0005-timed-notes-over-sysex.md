@@ -7,8 +7,9 @@ We chose this because a chord sent when it is due arrives spread out, by up to a
 with `fm1-base`'s own queue code). Strudel hands events over at least 142 ms early (measured with Felucca), so a time
 stamp hides the spread without adding delay. A note that knows its length also cannot hang when the page closes.
 
-This was decided before testing it on an FM-1. If the shared clock proves unreliable, the same notes are sent without a
-time and play on arrival.
+This was decided before testing it, then confirmed on an FM-1 from the live strudel.cc. No frame was lost at 90 % load,
+the clocks stayed within 0.8 ms for ten minutes, and the gap between notes varied by 0.05 ms, against 2.9 ms for notes
+played on arrival. The fallback, the same notes without a time, is not needed.
 
 After the first release the protocol only grows by additions. A shared pattern loads an exact Library version forever
 (ADR 0003), so newer firmware must keep playing what older Libraries send.
@@ -25,9 +26,12 @@ After the first release the protocol only grows by additions. A shared pattern l
 - The Library and the Device must share a clock, and the Device must hold notes that are waiting.
 - SysEx must be read in the USB interrupt: `fm1-base`'s normal path takes one frame per screen pass and falls behind.
   Until `fm1-base` offers a clean way, this relies on one of its private variables at the pinned commit.
+- On Linux, bytes sent faster than the Device reads them are lost without an error: about 270 notes a second with rich
+  sounds at 90 % load. The Library must stay well below that.
 - On Stop, waiting notes are dropped and held ones are released. When the page closes, notes already sent play to their
   end.
-- A held note follows a knob through the page, so only the Library owns the value. Applying the knob on the Device at
-  once can be added later.
+- A held note follows a knob through the page, so only the Library owns the value. In a blind test the user heard no
+  difference from applying it on the Device at once. The Library must answer the click at once and not wait for the page
+  to draw: a covered window stops drawing.
 - Newer Libraries still play on older firmware, without the controls it does not know, and suggest an update.
 - Stock `.midi()` works without the Library in a small form, where notes can still hang.

@@ -8,12 +8,13 @@ Throwaway code for [Decide Engines, polyphony and Parts](https://github.com/spip
 
 Step 3 writes the flash. **It needs the user's explicit go-ahead on that day, and the full backup from step 2 first.**
 
-Set these three paths. `BASE` is a clone of `fm1-base` at `3a1320992d02fc030cc195558d0dfad0368e1085` with its submodule, kept outside this directory. `PY` is a Python with `mido`, `python-rtmidi` and `numpy`.
+Set these paths. `REPO` is the main checkout. `BASE` is a clone of `fm1-base` at `3a1320992d02fc030cc195558d0dfad0368e1085` with its submodule, kept outside this directory. `PY` is a Python with `mido`, `python-rtmidi` and `numpy`.
 
 ```sh
 HERE=<this directory>
-BASE=/home/dario/dev/strudelino/.work-voice-cost/fm1-base
-PY=/home/dario/dev/strudelino/.work-voice-cost/venv/bin/python
+REPO=<main checkout>
+BASE=$REPO/.work-voice-cost/fm1-base
+PY=$REPO/.work-voice-cost/venv/bin/python
 ```
 
 **1. Build.** Nothing touches the FM-1. The build must print `loader ... ota.bin` and identity `FM-1_9800`.
@@ -43,14 +44,14 @@ sleep 12; $PY $BASE/tools/fm1_install.py --info      # must say FM-1_9800
 **4. Measure.** It takes about 8 minutes and writes nothing to flash. The FM-1 plays sounds meanwhile: MASTER can be turned down, because the USB recording does not follow it. Do not touch the knobs or use the port from another program.
 
 ```sh
-$PY $HERE/bench.py all /home/dario/dev/strudelino/.work-drum-fm/device
+$PY $HERE/bench.py all $REPO/.work-drum-fm/device
 ```
 
 **5. Listen to the recordings** beside the computer's version. This replaces the page made before the measurement.
 
 ```sh
-gcc -O2 -ffp-contract=off -I$BASE/include $HERE/host.c -o /home/dario/dev/strudelino/.work-drum-fm/host -lm
-$PY $HERE/page.py /home/dario/dev/strudelino/.work-drum-fm/host /home/dario/dev/strudelino/.work-drum-fm/page/index.html /home/dario/dev/strudelino/.work-drum-fm/device
+gcc -O2 -ffp-contract=off -I$BASE/include $HERE/host.c -o $REPO/.work-drum-fm/host -lm
+$PY $HERE/page.py $REPO/.work-drum-fm/host $REPO/.work-drum-fm/page/index.html $REPO/.work-drum-fm/device
 ```
 
 **Going back** writes the flash too, so it needs a go-ahead as well: install another package with `fm1_install.py`, or run `m-flasher download-mode` and then `m-flasher restore <backup>.bin --restart`.

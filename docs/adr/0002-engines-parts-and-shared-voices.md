@@ -11,7 +11,8 @@ silent, and the Library says so once.
 
 ## Considered Options
 
-- **Fixed voices per Part**: easier to predict, but cut 15 % of held notes on one core where the shared budget cut 0.7 %.
+- **Fixed voices per Part**: easier to predict, but on one core 15 % of notes were cut while held, against 0.7 % with the
+  shared budget (published synth patterns).
 - **A shared pool with a fixed count**: either too small for saws or overloaded by supersaws.
 - **FM as a control of the Synth Engine**: less work, and FM is rare in published patterns. The user wants it as an
   Engine of its own.

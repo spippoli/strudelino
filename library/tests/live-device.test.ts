@@ -219,6 +219,32 @@ test('evaluating several times while the Library downloads plays each $: Block o
   }
 });
 
+test('all(lino) plays every $: Block on the Device, and one that already ends with .lino() once', async () => {
+  const device = new Simulator();
+  try {
+    const s = await strudel(device);
+    const code = `${LOAD}$: note("a1 a2").s("sawtooth").clip(.5)\n$: note("<e3 g3>").s("sawtooth").clip(.25).lino()\nall(lino)`;
+    await s.evaluate(code);
+    await s.connected();
+    await wait(1000);
+    const from = device.time;
+    await wait(4000);
+    const notes = sent(device, s.index, from);
+    const seen = new Set<string>();
+    for (const n of notes) {
+      const key = `${Math.round(n.time / 40)} ${n.pitch}`; // (within 10 ms, the same pitch)
+      assert.ok(!seen.has(key), `the note ${n.pitch} at ${n.time} ticks went twice`);
+      seen.add(key);
+    }
+    assert.deepEqual([...new Set(notes.map((n) => n.pitch))].sort(), [33, 45, 52, 55], 'both Blocks play');
+    assert.equal(await s.evalError(), undefined);
+    assert.deepEqual(await s.problems(), []);
+    assert.deepEqual(s.errors, []);
+  } finally {
+    await device.stop();
+  }
+});
+
 test('evaluating again while playing neither repeats nor loses notes already sent', async () => {
   const device = new Simulator();
   try {

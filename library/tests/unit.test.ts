@@ -87,7 +87,11 @@ function fakePage() {
     programs,
     /** the pattern that plays is a new object at every evaluation, as in Strudel */
     evaluate: () => { scheduler.pattern = {}; },
-    note: (pattern: Pattern, hap = A2, seconds = 2, cps = 0.5) => pattern.schedules.forEach((play) => play(hap, seconds, cps)),
+    /** every call is a new hap, as each of Strudel's queries makes new ones, which reaches each onSchedule in turn */
+    note: (pattern: Pattern, hap = A2, seconds = 2, cps = 0.5) => {
+      const scheduled = { ...hap };
+      pattern.schedules.forEach((play) => play(scheduled, seconds, cps));
+    },
   };
 }
 
@@ -383,4 +387,15 @@ test('lino applies .lino() to a pattern, as all(lino) needs', () => {
   const { page, Pattern } = fakePage();
   load(page, '1.0.0');
   assert.equal(page.lino(new Pattern()).dominant, true);
+});
+
+test('all(lino) sends a Block that already ends with .lino() once', () => {
+  const { page, Pattern, note } = fakePage();
+  const played: Timed[] = [];
+  loadOn(page, '1.0.0', () => device('connected', undefined, played));
+  const song = page.lino(line(Pattern)); // what all(lino) makes of $: ….lino()
+  note(song);
+  note(song, A2, 3);
+  note(song, A2, 3); // (another note at the same time)
+  assert.deepEqual(played.map((n) => n.at), [2007, 3007, 3007]);
 });

@@ -133,7 +133,12 @@ export function load(
     stopped: () => found.release(),
   });
 
+  // A note reaches each `.lino()` around it in turn, with the same hap and time: all(lino) wraps Blocks that may
+  // already end with `.lino()`. Only the first sends it.
+  let last: { hap: Hap; seconds: number } | undefined;
   const play = (hap: Hap, seconds: number, cps: number) => {
+    if (last?.hap === hap && last.seconds === seconds) return;
+    last = { hap, seconds };
     const notice = found.notice(); // why the notes stay silent
     if (notice) return warn('notice', notice);
     if (found.state !== 'connected' || typeof hap.value !== 'object' || !hap.value) return;

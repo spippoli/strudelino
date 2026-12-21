@@ -66,8 +66,25 @@ test('a song with only .lino() lines evaluates and reports the missing Device', 
   assert.deepEqual(s.errors, []);
 });
 
+test('all(lino) silences every $: Block, one that already ends with .lino() too, and reports the missing Device once', async () => {
+  const s = await strudel();
+  await s.evaluate(`${LOAD}${line(LOW)}\n${line(HIGH)}`);
+  const both = await s.levels();
+  assert.ok(Math.min(...both) > -50, `both lines play: ${both} dB`);
+
+  await s.evaluate(`${LOAD}${line(LOW)}\n${line(HIGH)}.lino()\nall(lino)`);
+  assert.equal(await s.evalError(), undefined);
+  const [low, high] = (await s.levels()) as [number, number];
+  assert.ok(low < both[0]! - 40 && high < both[1]! - 40, `both Blocks are silent: ${low} dB, ${high} dB`);
+  const messages = await s.lino();
+  assert.equal(messages.length, 1, messages.join('\n'));
+  assert.match(messages[0]!, NO_DEVICE);
+  assert.deepEqual(s.errors, []);
+});
+
 for (const [what, named, change] of [
   ['a name already taken', /\.lino\(\)/, () => { (globalThis as any).Pattern.prototype.lino = () => {}; }],
+  ['the global name lino taken', /the name lino\b/, () => { (globalThis as any).lino = 'theirs'; }],
   ['a missing page internal', /strudelMirror\.repl\.scheduler/, () => {
     const { repl } = (globalThis as any).strudelMirror;
     (globalThis as any).strudelMirror.repl = { ...repl, scheduler: undefined };

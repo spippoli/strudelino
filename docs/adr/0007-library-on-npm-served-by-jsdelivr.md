@@ -38,4 +38,5 @@ when it loads, and says so in one line of Strudel's log, with the new `import` l
 - Betas are published as `1.0.0-beta.1` under npm's `next` label and are never suggested to users of a stable version.
   The protocol may still change during the beta, so a pattern made with one may stop playing.
 - Before the betas, trial versions such as `0.0.1-trial.1` test the publication itself, under npm's `trial` label. They
-  are never suggested to anyone.
+  are never suggested to anyone. npm makes the first version published `latest` whatever its label, so until 1.0.0 an
+  address without a version gives a trial or a beta.

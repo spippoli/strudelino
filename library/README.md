@@ -1,6 +1,6 @@
 # Strudelino library
 
-> **This is a trial version, not for use yet.** Version 0.0.1-trial.1 is published to check that strudel.cc loads the
+> **This is a trial version, not for use yet.** Version 0.0.1-trial.1 exists to check that strudel.cc loads the
 > Library from jsDelivr. It needs the Strudelino firmware on an M-VAVE FM-1, which is not released, and plays only
 > plain sawtooth notes. Keep it out of patterns you share: trial versions stay on npm, but nothing will keep them
 > working. Where the project stands: [github.com/spippoli/strudelino](https://github.com/spippoli/strudelino).

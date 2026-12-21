@@ -33,7 +33,8 @@ for (const address of ADDRESSES) {
     const s = await openStrudel(browser);
     const received: Promise<Buffer>[] = [];
     s.page.on('response', (r) => {
-      if (r.url().startsWith(address) && r.status() === 200) received.push(r.body());
+      const url = r.url();
+      if (url.startsWith(address) && !url.endsWith('.map') && r.status() === 200) received.push(r.body());
     });
     await s.evaluate(`await import('${address}')\nnote("a1 a2").s("sawtooth").lino()`);
     assert.equal(await s.evalError(), undefined);

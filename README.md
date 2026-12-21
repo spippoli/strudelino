@@ -7,7 +7,7 @@ Strudelino is two things designed together:
 - **a new firmware for the FM-1**, written for sound quality, with synth engines shaped around Strudel's own vocabulary
 - **a library for strudel.cc** that makes the FM-1 feel like part of Strudel: patterns play the synth, and its knobs, keys and buttons act on your code
 
-> **Status: just started.** There is nothing to install. The [firmware](firmware/README.md) runs in a simulator on the computer, where its keys play a plain sawtooth. The [library](library/README.md) loads on strudel.cc but cannot talk to the FM-1 yet. Everything below is planned: the details are in the [spec of the first release](docs/spec/first-release.md).
+> **Status: just started.** There is nothing to install. The [firmware](firmware/README.md) runs in a simulator on the computer, where its keys play a plain sawtooth. The [library](library/README.md) loads on strudel.cc and says hello to the firmware, so far only to the one in the simulator: no note reaches the FM-1 yet. Everything below is planned: the details are in the [spec of the first release](docs/spec/first-release.md).
 
 ## What it should feel like
 

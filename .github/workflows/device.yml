@@ -1,0 +1,58 @@
+# The Library in Chrome, talking to the real firmware in the simulator, when the firmware, the Library or the protocol
+# changes. No network is needed past the downloads: the page is a stand-in for strudel.cc (library/tests/simulated.test.ts).
+name: device
+
+on:
+  pull_request:
+    paths: &device
+      - firmware/**
+      - library/**
+      - protocol/**
+      - .gitmodules
+      - .github/workflows/device.yml
+  push:
+    branches: [main]
+    paths: *device
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  device:
+    name: Library with the simulated Device
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      # every action pinned to a commit, since a tag can be moved
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      # the same cache as the firmware's workflow; setup checks every download against the lock's hashes again
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
+        with:
+          path: firmware/fm1-base/.toolchain/downloads
+          key: toolchain-${{ runner.os }}-${{ hashFiles('firmware/fm1-base/tools/toolchain.lock') }}
+
+      - name: The simulator
+        working-directory: firmware
+        run: make setup simulator
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce   # v7.2.0
+        with:
+          node-version: 24
+
+      - name: The Library
+        working-directory: library
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+
+      - name: The Library in Chrome with the simulated Device
+        working-directory: library
+        run: npm run test:device

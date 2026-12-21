@@ -923,6 +923,33 @@
       }
     },
     {
+      "name": "welcome from a development build, firmware 0.0.0",
+      "direction": "to page",
+      "bytes": "F0 7D 55 41 00 01 24 34 00 00 00 01 00 00 03 10 00 00 00 00 00 00 00 52 F7",
+      "meaning": {
+        "type": "welcome",
+        "major": 0,
+        "minor": 1,
+        "session": 4660,
+        "firmware": [
+          0,
+          0,
+          0
+        ],
+        "question": 1,
+        "time": 400,
+        "encoders": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
       "name": "welcome from a Device with protocol 0.2: nobody gets the session",
       "direction": "to page",
       "bytes": "F0 7D 55 41 00 02 00 00 00 02 00 09 00 00 1F 20 00 00 00 00 00 00 00 73 F7",

@@ -156,7 +156,8 @@ start with `Strudelino FM-1`.
 - `major minor`: the Device's protocol version.
 - `session`: the hello's session, if the versions are compatible and the session is now in control. Otherwise the
   session that stays in control, or 0.
-- `firmware`: the firmware version, three numbers 0 to 99, as in the identity `FM-1_5466XXYYZZ`.
+- `firmware`: the firmware version, three numbers 0 to 99, as in the identity `FM-1_5466XXYYZZ`. `0 0 0` is a
+  development build, whose identity is `FM-1_546600`.
 - `question time`: the welcome is also a [question](#question-and-answer), number `question`, sent at Device time `time`.
   The page answers it like any question.
 - `encoders`: the running counts of the seven encoders ([encoders](#encoders-buttons-and-keys)), so that the first

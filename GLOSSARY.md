@@ -31,3 +31,23 @@ _Avoid_: Mapping, assignment
 **Block**:
 One labelled pattern in the Strudel code, such as `bass:` or `$:`. It may play on the Device or in the browser.
 _Avoid_: Line, track, Part
+
+**Session**:
+The number a page picks when it loads, to say hello to the Device. The Device follows one session at a time, the latest compatible hello's: that page is in control.
+_Avoid_: Connection id, client
+
+**Hello**:
+The page's first message to the Device, with its protocol version and session. The Device's reply is the **welcome**.
+_Avoid_: Handshake
+
+**Question**:
+The message the Device sends every second, which the page in control answers at once. The answers keep the session alive and measure the round trip.
+_Avoid_: Ping, heartbeat, keepalive
+
+**Device time**:
+The Device's clock, in ticks of 0.25 ms since power-on, that questions and timed notes use.
+_Avoid_: Timestamp, page time
+
+**Notice**:
+What the Library writes in Strudel's log, once per evaluation, when Blocks with `.lino()` cannot reach the Device.
+_Avoid_: Warning, error

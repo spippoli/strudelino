@@ -2,7 +2,13 @@
 // The Library on a small stand-in for strudel.cc. What the real page does is checked by live.test.ts.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { load } from '../src/load.ts';
+import type { Device, State } from '../src/device.ts';
+import { load as loadOn } from '../src/load.ts';
+
+/** A Device in a fixed state, with the notice that state has. */
+const device = (state: State, notice?: string): Device => ({ state, notice: () => notice, goodbye() {} });
+const absent = device('absent', 'No Device is connected: lines with .lino() are silent.');
+const load = (page: object, version: string) => loadOn(page, version, () => absent);
 
 type OnSchedule = () => void;
 
@@ -107,4 +113,36 @@ test('a copy of another version leaves the first one running and says so', () =>
   assert.equal(Pattern.prototype.lino, first);
   assert.equal(log.length, 1);
   assert.match(log[0]!, /1\.0\.0.*1\.1\.0.*reload/i);
+});
+
+test('a connected Device leaves the log alone', () => {
+  const { page, Pattern, log, evaluate, note } = fakePage();
+  loadOn(page, '1.0.0', () => device('connected'));
+  evaluate();
+  note(line(Pattern));
+  assert.deepEqual(log, []);
+});
+
+test('the notice follows the Device: nothing while the Library looks, then why the lines are silent', () => {
+  const { page, Pattern, log, evaluate, note } = fakePage();
+  let now = device('looking');
+  loadOn(page, '1.0.0', () => ({ get state() { return now.state; }, notice: () => now.notice(), goodbye() {} }));
+  const lino = line(Pattern);
+  evaluate();
+  note(lino);
+  assert.deepEqual(log, []);
+  now = device('refused', 'No Device is connected: MIDI access was refused.');
+  note(lino);
+  note(lino);
+  assert.deepEqual(log, ['[lino] No Device is connected: MIDI access was refused.']);
+});
+
+test('the Library looks for the Device once, and not when another copy is already running', () => {
+  const { page } = fakePage();
+  let looked = 0;
+  const looking = () => (looked++, absent);
+  loadOn(page, '1.0.0', looking);
+  loadOn(page, '1.0.0', looking);
+  loadOn(page, '1.1.0', looking);
+  assert.equal(looked, 1);
 });

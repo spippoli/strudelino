@@ -1,7 +1,9 @@
 # Strudelino firmware
 
 An app on [fm1-base](https://github.com/charlesvestal/fm1-base). For now each key plays a plain sawtooth, one note at a
-time, and the screen shows the name and version. **Tested in the simulator only, never on an FM-1.**
+time, and the screen shows the name and version. It answers the Library's hello, asks its question every second, and
+sends the keys to the page as plain MIDI on channel 16 ([protocol](../protocol/protocol.md)). **Tested in the simulator
+only, never on an FM-1.**
 
 Needs Linux x86-64 or an Apple silicon Mac, with `git`, `curl`, `make` and a C compiler. On a Mac the package build also
 needs Docker or podman.

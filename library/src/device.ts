@@ -19,6 +19,15 @@ export const FIXED_LATENCY_MS = 3.5;
 export const FRAMES_A_SECOND = 100;
 const DEFAULT_GAIN = protocol.KINDS.gain(0.8);
 
+/** What the log says when one of the Device's counts grows by n (protocol.md, section 10). */
+const GROWN: Record<string, (n: number) => string> = {
+  damaged: (n) => `${n === 1 ? '1 frame' : `${n} frames`} reached the Device damaged, and were left out.`,
+  lost: (n) => `${n === 1 ? '1 bundle' : `${n} bundles`} of notes never reached the Device.`,
+  late: (n) => `${n === 1 ? '1 note' : `${n} notes`} reached the Device late, and played late.`,
+  'too late': (n) => `${n === 1 ? '1 note' : `${n} notes`} reached the Device too late to play.`,
+  full: (n) => `${n === 1 ? '1 note was' : `${n} notes were`} left out: too many were waiting on the Device.`,
+};
+
 export type State =
   | 'looking' // asking for MIDI, or waiting for a welcome
   | 'unsupported' // the browser has no Web MIDI
@@ -92,6 +101,7 @@ export function connect(options: Options): Device {
   let output: MIDIOutput | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let saidCores = false;
+  let counted: Record<string, number> | undefined; // the Device's counts in the last status
   const clock = new Clock();
   let seq = 0;
   let pending: Timed[] = [];
@@ -130,6 +140,7 @@ export function connect(options: Options): Device {
       log(`Connected to the Device: Strudelino FM-1 firmware ${firmware}, protocol ${theirs}, Library ${options.version}.`);
       clock.reset(); // the clock starts again, and so does the count of bundles
       seq = 0;
+      counted = undefined;
     }
     clock.question({ ...w, roundtrip: null }, arrived);
     reply(w.question, arrived); // (also the welcome to another page's hello of another protocol: this page keeps the session)
@@ -149,6 +160,11 @@ export function connect(options: Options): Device {
 
   function status(s: protocol.Status) {
     if (s.session !== session || state !== 'connected') return;
+    for (const [name, message] of Object.entries(GROWN)) {
+      const grown = counted ? (s.counters[name]! - counted[name]! + 16384) % 16384 : 0;
+      if (grown) warn(name, message(grown));
+    }
+    counted = s.counters;
     if (s.cores === 1 && !saidCores) {
       saidCores = true;
       log('The Device renders sound on one core: a reduced mode, with fewer voices.');

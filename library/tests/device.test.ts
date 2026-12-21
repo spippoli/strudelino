@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { connect, FIXED_LATENCY_MS, type Options } from '../src/device.ts';
+import { COUNTERS } from '../src/protocol.ts';
 import { FakeDevice, write } from './fake-device.ts';
 
 const SESSION = 4660;
@@ -232,4 +233,17 @@ test('no notes go before the first round trip, nor when this page has lost the D
   device.play({ at: 500, pitch: 45, duration: 0.25, gain: 0.8 });
   await pass();
   assert.equal(fake.frames(0x10).length, 0);
+});
+
+test("the Device's counts that grow are told in the log, from the status after the welcome on", async (t) => {
+  const { fake, warned } = await playing(t); // (the fake Device's status after the welcome counts nothing)
+  const zero = Object.fromEntries(COUNTERS.map((name) => [name, 0]));
+  const status = (counters: Record<string, number>) => fake.deliver(write.status({ session: SESSION, cores: 2, counters: { ...zero, ...counters } }));
+  status({ damaged: 1, lost: 2, 'too late': 1, full: 5, late: 16383 });
+  status({ damaged: 1, lost: 2, 'too late': 1, full: 5, late: 16383 });
+  status({ damaged: 1, lost: 2, 'too late': 1, full: 5, late: 1 });
+  assert.deepEqual(warned.map((w) => w.split(':')[0]), ['damaged', 'lost', 'late', 'too late', 'full', 'late']);
+  assert.match(warned[0]!, /1 frame reached the Device damaged/);
+  assert.match(warned[1]!, /2 bundles of notes never reached the Device/);
+  assert.match(warned[5]!, /2 notes reached the Device late/, 'counts wrap at 16384');
 });

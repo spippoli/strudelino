@@ -17,6 +17,11 @@ MIDI with SysEx, finds the Device and says hello: Strudel's log then says that t
 of the firmware and the Library. It answers the Device's question every second, keeps a clock in step with the
 Device's, says which side to update when their protocols differ, and tells a page when another one has taken the Device.
 
+A pattern loads one exact version, so it never changes by itself. When it loads, the Library also asks jsDelivr
+(`data.jsdelivr.com`) which versions are published, without waiting for the answer. If there is a newer one, Strudel's
+log says so in one line, with the `import` line to copy. A stable version is only told of stable versions, a beta or a
+trial also of betas, and trial versions are never suggested. If the check fails, nothing is said.
+
 A Block that ends with `.lino()` plays on the Device instead of the browser: each note goes ahead of time, stamped with
 the moment Strudel means it to play, with its pitch (`note`, `freq`, `octave`), length (`clip` included) and level
 (`gain` times `velocity`). For now the only sound is `sawtooth`, and the other controls are not sent: a note with any

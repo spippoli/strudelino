@@ -30,7 +30,7 @@ for (const address of ADDRESSES) {
     assert.equal(response.headers.get('access-control-allow-origin'), '*');
     assert.ok(built.equals(Buffer.from(await response.arrayBuffer())), `${response.url} is not the local build`);
 
-    const s = await openStrudel(browser);
+    const s = await openStrudel(browser, undefined, 'jsDelivr'); // this version is the newest: nothing to say
     const received: Promise<Buffer>[] = [];
     s.page.on('response', (r) => {
       const url = r.url();

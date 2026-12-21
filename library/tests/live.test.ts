@@ -2,9 +2,10 @@
 // The built Library on the live https://strudel.cc, in a muted Chrome with an empty profile. Needs the network.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { type Browser, chromium } from 'playwright-core';
-import { openStrudel } from './strudel-page.ts';
+import { openStrudel, VERSIONS } from './strudel-page.ts';
 
 const FILE = fileURLToPath(new URL('../dist/strudelino.min.js', import.meta.url));
 // The addresses look like the users' ones, but the browser gets FILE: nothing is asked to jsDelivr.
@@ -24,8 +25,11 @@ before(async () => {
 });
 after(() => browser?.close());
 
-const strudel = async () => {
-  const s = await openStrudel(browser, { address: ADDRESS, file: FILE });
+const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+const NEWER = /^\[lino\] Strudelino (\S+) is out\. .*: await import\('https:\/\/cdn\.jsdelivr\.net\/npm\/strudelino@\1'\)$/;
+
+const strudel = async (versions: readonly string[] | 'jsDelivr' = [version]) => {
+  const s = await openStrudel(browser, { address: ADDRESS, file: FILE }, versions);
   return { ...s, levels: () => s.levels([LOW, HIGH]) };
 };
 
@@ -99,3 +103,41 @@ for (const [what, named, change] of [
     assert.match(messages[0]!, named);
   });
 }
+
+test('a newer version is said in one line, with the import line to copy, and the song still plays', async () => {
+  const s = await strudel([version, '99.0.0-beta.1', '98.0.0', '0.0.1-trial.99']);
+  await s.evaluate(`${LOAD}${line(LOW)}\n${line(HIGH)}.lino()`);
+  assert.equal(await s.evalError(), undefined);
+  const said = (await s.lino()).filter((message) => !NO_DEVICE.test(message));
+  assert.equal(said.length, 1, said.join('\n'));
+  assert.match(said[0]!, NEWER);
+  assert.equal(NEWER.exec(said[0]!)![1], version.includes('-') ? '99.0.0-beta.1' : '98.0.0');
+  assert.ok((await s.levels())[0]! > -50, 'the normal line plays');
+
+  // evaluating again does not ask again: the Library is already there
+  await s.evaluate(`${LOAD}${line(LOW)}`);
+  assert.equal((await s.lino()).filter((message) => NEWER.test(message)).length, 1);
+  assert.deepEqual(s.errors, []);
+});
+
+test('the real jsDelivr answers the page, and the check says at most one well-formed line', async () => {
+  const s = await strudel('jsDelivr');
+  const answered = s.page.waitForResponse(VERSIONS);
+  await s.evaluate(`${LOAD}${line(LOW)}.lino()`);
+  const response = await answered;
+  assert.equal(response.status(), 200);
+  assert.equal(response.headers()['access-control-allow-origin'], '*');
+  assert.ok(Array.isArray((await response.json()).versions), 'jsDelivr lists the versions');
+  const said = (await s.lino()).filter((message) => !NO_DEVICE.test(message));
+  assert.ok(said.length <= 1 && said.every((message) => NEWER.test(message)), said.join('\n'));
+  assert.deepEqual(s.errors, []);
+});
+
+test('a check that fails says nothing', async () => {
+  const s = await strudel('jsDelivr');
+  await s.page.route(VERSIONS, (route) => route.abort('internetdisconnected'));
+  await s.evaluate(`${LOAD}${line(LOW)}.lino()`);
+  assert.equal(await s.evalError(), undefined);
+  assert.deepEqual((await s.lino()).filter((message) => !NO_DEVICE.test(message)), []);
+  assert.deepEqual(s.errors, []);
+});

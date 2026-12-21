@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { type Browser, type Page, chromium } from 'playwright-core';
 import * as recording from './recording.ts';
 import { Simulator, type Traffic } from './simulator.ts';
+import { published } from './strudel-page.ts';
 
 const FILE = fileURLToPath(new URL('../dist/strudelino.min.js', import.meta.url));
 const PAGE = 'https://strudel.test/';
@@ -69,6 +70,7 @@ async function open(device: Simulator) {
       ? route.fulfill({ body: STANDIN, contentType: 'text/html' })
       : route.fulfill({ path: FILE, contentType: 'text/javascript' }),
   );
+  await published(page, []);
   await device.attach(page);
   await page.goto(PAGE);
   return page;

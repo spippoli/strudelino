@@ -12,6 +12,7 @@ import { type Browser, chromium } from 'playwright-core';
 import { readBundle } from './fake-device.ts';
 import * as recording from './recording.ts';
 import { Simulator } from './simulator.ts';
+import { published } from './strudel-page.ts';
 
 const FILE = fileURLToPath(new URL('../dist/strudelino.min.js', import.meta.url));
 // The address looks like the users' one, but the browser gets FILE: nothing is asked to jsDelivr.
@@ -56,6 +57,7 @@ async function strudel(device: Simulator, downloadMs = 0) {
     await wait(downloadMs);
     await route.fulfill({ path: FILE, contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' } });
   });
+  await published(page, []);
   await page.addInitScript(() => {
     const log: string[] = ((globalThis as any).lino_log = []);
     document.addEventListener('strudel.log', (e) => log.push((e as CustomEvent).detail.message));

@@ -1,13 +1,33 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The live https://strudel.cc in Chrome, as the tests that need the network use it.
 import assert from 'node:assert/strict';
-import type { Browser } from 'playwright-core';
+import type { Browser, Page } from 'playwright-core';
+
+/** Where the Library asks which versions are published. */
+export const VERSIONS = 'https://data.jsdelivr.com/v1/packages/npm/strudelino';
+
+/**
+ * Makes `page` find only `versions` on jsDelivr when the Library looks for a newer one, so that tests do not depend on
+ * what is published on npm.
+ */
+export const published = (page: Page, versions: readonly string[]) =>
+  page.route(VERSIONS, (route) =>
+    route.fulfill({
+      json: { type: 'npm', name: 'strudelino', tags: {}, versions: versions.map((version) => ({ version, links: {} })) },
+      headers: { 'access-control-allow-origin': '*' },
+    }),
+  );
 
 /**
  * Opens https://strudel.cc in a new context of `browser`, keeping Strudel's log and listening to the speakers.
  * With `serve`, the browser gets `serve.file` for any address that starts with `serve.address`, and asks nothing of it.
+ * The Library finds `versions` published on jsDelivr, none by default, or with 'jsDelivr' what is really there.
  */
-export async function openStrudel(browser: Browser, serve?: { address: string; file: string }) {
+export async function openStrudel(
+  browser: Browser,
+  serve?: { address: string; file: string },
+  versions: readonly string[] | 'jsDelivr' = [],
+) {
   const context = await browser.newContext({ serviceWorkers: 'block' });
   const page = await context.newPage();
   const errors: string[] = [];
@@ -18,6 +38,7 @@ export async function openStrudel(browser: Browser, serve?: { address: string; f
       route.fulfill({ path: file, contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' } }),
     );
   }
+  if (versions !== 'jsDelivr') await published(page, versions);
   await page.addInitScript(listen);
   await page.goto('https://strudel.cc/');
   await page.waitForFunction(() => {

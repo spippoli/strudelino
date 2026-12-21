@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The frames of protocol/protocol.md that the Library uses so far: hello, goodbye and answer to the Device; welcome,
-// question and status from it. The tests check them against protocol/examples.json.
+// The frames of protocol/protocol.md that the Library uses so far: hello, goodbye, answer and bundles of notes to the
+// Device; welcome, question and status from it. The tests check them against protocol/examples.json.
 
 export const MAJOR = 0;
 export const MINOR = 1;
@@ -26,6 +26,13 @@ const ID = [0xf0, 0x7d, 0x55];
 const HELLO = 0x01;
 const GOODBYE = 0x02;
 const ANSWER = 0x03;
+const BUNDLE = 0x10;
+const NOTE = 0x01;
+const FOLLOW = 0x7f;
+/** The most bytes of a frame, F0 to F7. */
+export const MAX_FRAME = 240;
+/** F0 7D 55, type, session·2, seq ... check, F7: the bytes of a bundle besides its records. */
+export const BUNDLE_EDGES = 9;
 const WELCOME = 0x41;
 const QUESTION = 0x42;
 const STATUS = 0x43;
@@ -68,6 +75,81 @@ export interface Damaged {
 export type FromDevice = Welcome | Question | Status;
 
 const u14 = (v: number) => [(v >> 7) & 127, v & 127];
+
+// --- section 3: units, each to its 14-bit number ---------------------------------------------------------------
+const clamp = (v: number) => Math.min(16383, Math.max(0, v));
+const linear = (scale: number, offset = 0) => (x: number) => clamp(Math.round(scale * x) + offset);
+export const KINDS = {
+  freq: (f: number) => clamp(Math.round((16383 * Math.log2(Math.max(f, 20) / 20)) / 10)),
+  time: (t: number) => (t <= 0 ? 0 : clamp(Math.max(1, Math.round(1024 * Math.log2(t / 0.0005)) + 1))),
+  gain: linear(4096),
+  level: linear(8191),
+  pan: linear(16382),
+  q: linear(256),
+  octaves: linear(1024, 8192),
+  semitones: linear(128, 8192),
+  small: linear(128),
+  int: (x: number) => clamp(Math.round(x)),
+};
+type Kind = keyof typeof KINDS;
+
+// --- section 8: controls, in the order of their ids, and sounds --------------------------------------------------
+const CONTROL_LIST: [string, Kind][] = [
+  ['gain', 'gain'], ['postgain', 'gain'], ['pan', 'pan'], ['orbit', 'int'],
+  ['attack', 'time'], ['decay', 'time'], ['sustain', 'level'], ['release', 'time'],
+  ['lpf', 'freq'], ['lpq', 'q'], ['lpenv', 'octaves'], ['lpattack', 'time'], ['lpdecay', 'time'], ['lpsustain', 'level'],
+  ['lprelease', 'time'], ['ftype', 'int'], ['drive', 'small'],
+  ['hpf', 'freq'], ['hpq', 'q'], ['bpf', 'freq'], ['bpq', 'q'],
+  ['penv', 'semitones'], ['pattack', 'time'], ['pdecay', 'time'], ['vib', 'small'], ['vibmod', 'small'],
+  ['unison', 'int'], ['detune', 'small'], ['spread', 'level'], ['pw', 'level'], ['drift', 'small'],
+  ['fm', 'small'], ['fmh', 'small'], ['fmenv', 'int'], ['fmattack', 'time'], ['fmdecay', 'time'], ['fmsustain', 'level'],
+  ['distort', 'small'], ['distortvol', 'level'], ['shape', 'level'], ['fuzz', 'level'],
+  ['delay', 'level'], ['room', 'level'],
+  ['delaytime', 'time'], ['delayfeedback', 'level'], ['roomsize', 'time'],
+  ['kit', 'int'],
+];
+export const CONTROLS: Record<string, { id: number; kind: Kind }> = Object.fromEntries(
+  CONTROL_LIST.map(([name, kind], i) => [name, { id: i + 1, kind }]),
+);
+
+export const SOUNDS: Record<string, number> = {
+  sawtooth: 1, supersaw: 2, triangle: 3, square: 4, pulse: 5, sine: 6, white: 7, pink: 8, brown: 9, fm: 16,
+  bd: 32, sd: 33, hh: 34, oh: 35, cp: 36, rim: 37, lt: 38, mt: 39, ht: 40, cr: 41, rd: 42,
+};
+
+/** A timed note (section 7), in the units of section 8. */
+export interface Note {
+  /** 0 the drum Part, 1 to 4 the synth Parts */
+  part: number;
+  /** Device time at which it starts, in ticks: only the low 14 bits are sent */
+  time: number;
+  sound: string;
+  /** MIDI note, with fractions */
+  pitch: number;
+  /** seconds from the start to the release */
+  duration: number;
+  /** controls by name: those absent take their defaults */
+  controls?: Record<string, number>;
+  follow?: { control: string; binding: number }[];
+}
+
+/** A note record: kind, length·2, payload. */
+export function note(n: Note): number[] {
+  const controls = Object.entries(n.controls ?? {}).flatMap(([name, value]) => {
+    const c = CONTROLS[name]!;
+    return [c.id, ...u14(KINDS[c.kind](value))];
+  });
+  const follow = (n.follow ?? []).flatMap((f) => [FOLLOW, CONTROLS[f.control]!.id, f.binding]);
+  const payload = [
+    n.part, ...u14(Math.round(n.time) & 16383), SOUNDS[n.sound]!, ...u14(KINDS.small(n.pitch)), ...u14(KINDS.time(n.duration)),
+    ...controls, ...follow,
+  ];
+  return [NOTE, ...u14(payload.length), ...payload];
+}
+
+/** A bundle of records. Its size is BUNDLE_EDGES plus the records': at most MAX_FRAME. */
+export const bundle = (session: number, seq: number, records: number[][]) =>
+  frame(BUNDLE, [...u14(session), seq & 127, ...records.flat()]);
 
 function frame(type: number, fields: number[]): Uint8Array {
   const body = [type, ...fields];

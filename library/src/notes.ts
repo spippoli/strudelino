@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// A note's value, as Strudel's patterns give it, into the sound the Device plays: Strudel's rules for pitch and level
+// (superdough's getFrequencyFromValue, noteToMidi and its gain times velocity). For now the Device plays only sawtooth.
+
+/** What the Device plays of a note: its sound, MIDI pitch with fractions, and level (gain times velocity). */
+export interface Sound {
+  sound: 'sawtooth';
+  pitch: number;
+  gain: number;
+}
+
+/** A note the Device leaves out: a sound it lacks, or a value that is not a number or a note. */
+export type Left = { missing: string } | { invalid: string };
+
+const SOUNDS: Record<string, 'sawtooth'> = { sawtooth: 'sawtooth', saw: 'sawtooth' };
+const DEFAULT_SOUND = 'triangle'; // Strudel's, when a note has no s
+const DEFAULT_NOTE = 36; // Strudel's synths, when a note has neither note nor freq
+const HIGHEST = 127.99; // a pitch travels as a small: 0 to 127.99
+const CHROMA: Record<string, number> = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 };
+const ACCIDENTAL: Record<string, number> = { '#': 1, s: 1, b: -1, f: -1 };
+
+/** A note name, as Strudel's noteToMidi reads it: c4 is 60, and the octave is 3 when none is given. */
+function midi(name: string): number | undefined {
+  const [, letter, accidentals, octave] = name.match(/^([a-gA-G])([#bsf]*)(-?[0-9]*)$/) ?? [];
+  if (!letter) return undefined;
+  const shift = [...accidentals!].reduce((sum, a) => sum + ACCIDENTAL[a]!, 0);
+  return (Number(octave || 3) + 1) * 12 + CHROMA[letter.toLowerCase()]! + shift;
+}
+
+const number = (v: unknown, otherwise: number) => (v === undefined ? otherwise : typeof v === 'number' ? v : NaN);
+
+export function sound(value: Record<string, unknown>): Sound | Left {
+  const s = String(value.s ?? DEFAULT_SOUND);
+  const kind = SOUNDS[s];
+  if (!kind) return { missing: s };
+  let pitch: number | undefined;
+  const { note, freq } = value;
+  if (typeof note === 'string') pitch = midi(note);
+  else if (typeof note === 'number') pitch = note;
+  else if (typeof freq === 'number' && freq > 0) pitch = 69 + 12 * Math.log2(freq / 440);
+  else if (note === undefined && freq === undefined) pitch = DEFAULT_NOTE;
+  if (pitch === undefined || !Number.isFinite(pitch)) return { invalid: String(note ?? freq) };
+  for (const name of ['octave', 'gain', 'velocity'] as const) {
+    if (!Number.isFinite(number(value[name], 0))) return { invalid: String(value[name]) };
+  }
+  const octave = number(value.octave, 0);
+  const gain = number(value.gain, 0.8) * number(value.velocity, 1);
+  return { sound: kind, pitch: Math.min(HIGHEST, Math.max(0, pitch + 12 * octave)), gain: Math.max(0, gain) };
+}

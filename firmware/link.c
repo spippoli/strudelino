@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* The Device's half of protocol/protocol.md, as far as stage 1 needs it: hello, welcome, the question every second and
- * its answer, goodbye, status, and the keys as plain MIDI. Our SysEx frames are read in the USB interrupt
- * (app_sysex_byte), checked whole and queued with the moment they arrived; the main loop acts on them (link_poll).
- * Included by app.c. */
+ * its answer, goodbye, status, bundles of timed notes and the release, and the keys as plain MIDI. Our SysEx frames are
+ * read in the USB interrupt (app_sysex_byte), checked whole and queued with the moment they arrived; the main loop acts
+ * on them (link_poll) and leaves the notes in the waiting room (notes.c). Included by app.c. */
 
 #define LINK_MAJOR 0u
 #define LINK_MINOR 1u
@@ -16,12 +16,26 @@
 #define TICKS_28 0x0FFFFFFFu             /* Device time: 28 bits of 0.25 ms */
 #define CLOCK_PER_TICK (PLAT_TICKS_PER_US * 250u)   /* clock24 counts in one Device tick */
 #define ENCODERS 7u
+#define TICKS_14 16383u                  /* the low 14 bits of Device time, which timed records carry */
+#define LATE_TICKS 400u                  /* a timed record late by up to 100 ms plays at once; later, it is dropped */
 #define PUBLISH() __asm__ volatile("" ::: "memory")   /* the frame is whole before the main loop sees it counted */
 
 enum { T_HELLO = 0x01, T_GOODBYE = 0x02, T_ANSWER = 0x03, T_BUNDLE = 0x10, T_SLIDER_ROW = 0x20, T_PAGE_STATE = 0x21,
        T_KEYS_SOUND = 0x22, T_WELCOME = 0x41, T_QUESTION = 0x42, T_STATUS = 0x43 };
 enum { C_DAMAGED, C_LOST, C_LATE, C_TOO_LATE, C_FULL, C_REFUSED, C_SKIPPED, C_DROPPED_VOICES, C_LATE_BLOCKS, COUNTERS };
 enum { MISMATCH_NONE, MISMATCH_UPDATE_FIRMWARE, MISMATCH_UPDATE_LIBRARY };
+enum { R_NOTE = 0x01, R_DUCK = 0x02, R_SETTINGS = 0x03, R_KNOB = 0x04, R_RELEASE = 0x05 };
+enum { CTL_GAIN = 1, CTL_LAST = 47, CTL_FOLLOW = 0x7F };   /* control ids (section 8): the ones stage 1 acts on */
+enum { SOUND_SAWTOOTH = 1 };
+
+/* notes.c's, after this file */
+static int notes_wait(uint32_t clock, int at_once, float pitch, float duration, float gain);
+static void notes_release(void);
+#ifdef PLAT_HOST
+static void note_read(uint32_t part, uint32_t time, uint32_t sound, uint32_t pitch, uint32_t duration, uint32_t gain);
+#else
+#define note_read(part, time, sound, pitch, duration, gain) ((void)0)
+#endif
 
 /* ------------------------------------------------------------ Device time --- */
 #ifdef PLAT_HOST
@@ -197,6 +211,7 @@ static uint8_t answered, welcome_waits;  /* the last question has its answer; it
 static uint32_t roundtrip = NONE;        /* of the last question, for the next */
 static uint32_t counters[COUNTERS], damaged_seen, full_seen, status_sent[COUNTERS], status_ms;
 static uint8_t mismatch;                 /* the last hello's protocol: which side to update (shown in stage 4) */
+static uint32_t seq_next;                /* the seq the next bundle should have; NONE: the first after a welcome */
 
 static void firmware_version(void)
 {
@@ -270,6 +285,7 @@ static void hello(uint32_t major, uint32_t minor, uint32_t from)
         session = from;
         answered_ms = plat_ms();
         mismatch = MISMATCH_NONE;
+        seq_next = NONE;
     } else
         mismatch = major * 128u + minor < LINK_MAJOR * 128u + LINK_MINOR ? MISMATCH_UPDATE_LIBRARY : MISMATCH_UPDATE_FIRMWARE;
     welcome_waits = (uint8_t)compatible;
@@ -299,6 +315,102 @@ static void answer(uint32_t from, uint32_t number, uint32_t held, uint32_t arriv
 
 static uint32_t get14(const uint8_t *p) { return (uint32_t)p[0] << 7 | p[1]; }
 
+/* Units of section 3, back from their 14-bit numbers */
+static float from_small(uint32_t v) { return (float)v / 128.0f; }
+static float from_gain(uint32_t v) { return (float)v / 4096.0f; }
+static float from_time(uint32_t v) { return v ? 0.0005f * fm_exp2f((float)(v - 1u) / 1024.0f) : 0.0f; }
+
+/* Whether the records of a bundle hold together, before any is used: a damaged frame is dropped whole. `p` is the
+ * first record, `n` the bytes to the check. */
+static int records_whole(const uint8_t *p, uint32_t n)
+{
+    static const uint8_t fixed[] = {[R_NOTE] = 8, [R_DUCK] = 7, [R_SETTINGS] = 2, [R_KNOB] = 4, [R_RELEASE] = 0};
+    static const uint8_t controls[] = {[R_NOTE] = 1, [R_SETTINGS] = 1};
+    uint32_t i = 0;
+    while (i < n) {
+        uint32_t kind, length;
+        if (n - i < 3u)
+            return 0;                    /* a record cut short */
+        kind = p[i], length = get14(p + i + 1);
+        i += 3u;
+        if (length > n - i)
+            return 0;                    /* running past the frame's end */
+        if (kind < sizeof fixed && kind >= R_NOTE) {
+            if (length < fixed[kind])
+                return 0;                /* shorter than its fixed fields */
+            if (controls[kind] && (length - fixed[kind]) % 3u)
+                return 0;                /* controls are three bytes each */
+        }
+        i += length;
+    }
+    return 1;
+}
+
+/* A note record (section 7): into the waiting room, or dropped and counted. `p` is its payload. */
+static void note(const uint8_t *p, uint32_t length)
+{
+    uint32_t part = p[0], t = get14(p + 1), sound = p[3], pitch = get14(p + 4), duration = get14(p + 6);
+    uint32_t gain = 3277u, k, d, now = time_now & TICKS_14;   /* 0.8: gain's default */
+    int at_once = 0;
+    for (k = 8; k + 3u <= length; k += 3u) {
+        uint32_t id = p[k];
+        if (id == CTL_GAIN)
+            gain = get14(p + k + 1);
+        else if (id > CTL_LAST && id != CTL_FOLLOW)
+            counters[C_SKIPPED]++;       /* a newer Library's: the others are used */
+    }                                    /* (the other controls: from stage 2 on) */
+    note_read(part, t, sound, pitch, duration, gain);
+    if (sound != SOUND_SAWTOOTH || part < 1u || part > 4u) {
+        counters[C_SKIPPED]++;           /* stage 1 plays sawtooths on the synth Parts only */
+        return;
+    }
+    d = (t - now) & TICKS_14;
+    if (d >= 8192u) {
+        if (16384u - d > LATE_TICKS) {
+            counters[C_TOO_LATE]++;
+            return;
+        }
+        counters[C_LATE]++;
+        at_once = 1, d = 0;
+    }
+    if (!notes_wait(time_clock + d * CLOCK_PER_TICK, at_once, from_small(pitch), from_time(duration), from_gain(gain)))
+        counters[C_FULL]++;
+}
+
+/* A bundle (section 7), already checked to come from the page in control. `p` is its type, `n` the bytes to the check. */
+static void bundle(const uint8_t *p, uint32_t n)
+{
+    uint32_t seq = p[3], i;
+    if (!records_whole(p + 4, n - 4u)) {
+        counters[C_DAMAGED]++;
+        return;
+    }
+    if (seq_next != NONE && ((seq - seq_next) & 127u) < 64u)
+        counters[C_LOST] += (seq - seq_next) & 127u;   /* (further: one that came again, or out of order) */
+    seq_next = (seq + 1u) & 127u;
+    time_update();
+    for (i = 4; i < n;) {
+        uint32_t kind = p[i], length = get14(p + i + 1);
+        const uint8_t *r = p + i + 3;
+        i += 3u + length;
+        switch (kind) {
+        case R_NOTE:
+            note(r, length);
+            break;
+        case R_RELEASE:
+            notes_release();
+            break;
+        case R_DUCK:
+        case R_SETTINGS:
+        case R_KNOB:
+            break;                       /* known, and acted on from later stages */
+        default:
+            counters[C_SKIPPED]++;
+            break;
+        }
+    }
+}
+
 static void act(const struct frame *f)
 {
     const uint8_t *p = f->b + 3;         /* the type, then the fields */
@@ -327,10 +439,12 @@ static void act(const struct frame *f)
     case T_ANSWER:
         answer(get14(p + 1), p[3], get14(p + 4), time_at(f->clock));
         break;
-    default:                             /* the pattern's frames: acted on from stage 1's notes on */
+    default:
         if (!session || get14(p + 1) != session)
             counters[C_REFUSED]++;
-        break;
+        else if (type == T_BUNDLE)
+            bundle(p, n);
+        break;                           /* (slider rows, page state, keys sounds: later stages) */
     }
 }
 
@@ -371,19 +485,55 @@ static void link_init(void) { firmware_version(); }
 
 /* --------------------------------------------------------- plain MIDI out --- */
 #ifdef PLAT_HOST
-/* What the simulator cannot show: its --serve prints SysEx, not plain MIDI. "expect plain_out" prints what went out
- * since the last time, a line "mi B0 B1 B2" each, then "ok". */
 static uint32_t plain_kept[256], plain_n;
+static char notes_kept[64][64];
+static uint32_t notes_n;
+static int record_start(const char *path);
+static void record_stop(void);
+
+static void note_read(uint32_t part, uint32_t time, uint32_t sound, uint32_t pitch, uint32_t duration, uint32_t gain)
+{
+    if (notes_n < sizeof notes_kept / sizeof notes_kept[0])
+        snprintf(notes_kept[notes_n++], sizeof notes_kept[0], "note %u %u %u %u %u %u", part, time, sound, pitch,
+                 duration, gain);
+}
+
+/* What the simulator cannot show or do, as commands of a script or, in its --serve mode, as "expect WHAT [VALUE]":
+ *   plain_out          the plain MIDI that went out since the last time, a line "mi B0 B1 B2" each, then "ok": its
+ *                      --serve prints SysEx, not plain MIDI
+ *   notes_read         the note records read since the last time, as their numbers: a line "note part time sound
+ *                      pitch duration gain" each, then "ok"
+ *   device_time TICKS  Device time from now on, as if the Device had been on that long, then "ok"
+ *   record FILE        what the app plays into FILE (notes.c), "record stop" to end it, then "ok" */
 int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, const char *d)
 {
     uint32_t i;
-    (void)b, (void)c, (void)d;
-    if (strcmp(cmd, "expect") || strcmp(a, "plain_out"))
+    const char *what = cmd, *value = a;
+    (void)c, (void)d;
+    if (!strcmp(cmd, "expect"))
+        what = a, value = b;
+    if (!strcmp(what, "plain_out")) {
+        for (i = 0; i < plain_n; i++)
+            printf("mi %02X %02X %02X\n", plain_kept[i] >> 8 & 0xFFu, plain_kept[i] >> 16 & 0xFFu,
+                   plain_kept[i] >> 24 & 0xFFu);
+        plain_n = 0;
+    } else if (!strcmp(what, "notes_read")) {
+        for (i = 0; i < notes_n; i++)
+            printf("%s\n", notes_kept[i]);
+        notes_n = 0;
+    } else if (!strcmp(what, "device_time")) {
+        time_update();
+        time_now = (uint32_t)strtoul(value, 0, 10) & TICKS_28;
+    } else if (!strcmp(what, "record")) {
+        if (!strcmp(value, "stop"))
+            record_stop();
+        else if (!record_start(value)) {
+            printf("FAIL record: cannot write %s\n", value);
+            return 1;
+        }
+    } else
         return 0;
-    for (i = 0; i < plain_n; i++)
-        printf("mi %02X %02X %02X\n", plain_kept[i] >> 8 & 0xFFu, plain_kept[i] >> 16 & 0xFFu, plain_kept[i] >> 24 & 0xFFu);
     printf("ok\n");
-    plain_n = 0;
     return 1;
 }
 #endif

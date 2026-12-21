@@ -2,17 +2,27 @@
 // The Library on a small stand-in for strudel.cc. What the real page does is checked by live.test.ts.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Device, State } from '../src/device.ts';
+import type { Device, State, Timed } from '../src/device.ts';
 import { load as loadOn } from '../src/load.ts';
 
-/** A Device in a fixed state, with the notice that state has. */
-const device = (state: State, notice?: string): Device => ({ state, notice: () => notice, goodbye() {} });
+/** A Device in a fixed state, with the notice that state has. `played` keeps the notes it gets. */
+const device = (state: State, notice?: string, played: Timed[] = []): Device => ({
+  state, notice: () => notice, goodbye() {}, play: (note) => played.push(note),
+});
 const absent = device('absent', 'No Device is connected: lines with .lino() are silent.');
 const load = (page: object, version: string) => loadOn(page, version, () => absent);
 
-type OnSchedule = () => void;
+interface Hap {
+  value: unknown;
+  duration: number | { valueOf(): number };
+}
+type OnSchedule = (hap: Hap, seconds: number, cps: number) => void;
+const A2: Hap = { value: { note: 'a2', s: 'sawtooth' }, duration: 0.5 };
 
-/** A page with only what the Library uses. `evaluate` starts a pattern, `note` schedules one of its notes. */
+/**
+ * A page with only what the Library uses. `evaluate` starts a pattern, `note` schedules one of its notes. Its audio
+ * clock's second s is the page's ms 1000 s + 7.
+ */
 function fakePage() {
   const log: string[] = [];
   class Pattern {
@@ -27,14 +37,17 @@ function fakePage() {
     declare lino: (() => Pattern) | undefined;
   }
   const scheduler: { pattern?: unknown } = {};
-  const page = { Pattern, logger: (message: string) => log.push(message), strudelMirror: { repl: { scheduler } } };
+  const page = {
+    Pattern, logger: (message: string) => log.push(message), strudelMirror: { repl: { scheduler } },
+    getClockBridge: () => ({ getPerformanceTime: (seconds: number) => seconds * 1000 + 7 }),
+  };
   return {
     page: page as Record<string, any>,
     Pattern,
     log,
     /** the pattern that plays is a new object at every evaluation, as in Strudel */
     evaluate: () => { scheduler.pattern = {}; },
-    note: (pattern: Pattern) => pattern.schedules.forEach((play) => play()),
+    note: (pattern: Pattern, hap = A2, seconds = 2, cps = 0.5) => pattern.schedules.forEach((play) => play(hap, seconds, cps)),
   };
 }
 
@@ -57,7 +70,7 @@ test('the missing Device is reported once per evaluation, not per line or note',
   for (const evaluation of [1, 2]) {
     const lines = [line(Pattern), line(Pattern)];
     evaluate();
-    for (let i = 0; i < 5; i++) lines.forEach(note);
+    for (let i = 0; i < 5; i++) lines.forEach((l) => note(l));
     assert.equal(log.length, evaluation);
   }
   assert.match(log[0]!, /no Device is connected/i);
@@ -75,6 +88,7 @@ for (const [gone, path, remove] of [
   ['Pattern', 'Pattern.prototype.onSchedule', (page) => { delete page.Pattern; }],
   ['logger', 'logger', (page) => { delete page.logger; }],
   ['strudelMirror', 'strudelMirror.repl.scheduler', (page) => { delete page.strudelMirror; }],
+  ['getClockBridge', 'getClockBridge', (page) => { delete page.getClockBridge; }],
 ] as [string, string, (page: Record<string, any>) => void][]) {
   test(`a missing page internal is named: ${gone}`, () => {
     const { page, Pattern } = fakePage();
@@ -85,7 +99,7 @@ for (const [gone, path, remove] of [
 }
 
 test('several missing internals give one message', () => {
-  assert.throws(() => load({}, '1.0.0'), /Pattern\.prototype\.onSchedule, logger, strudelMirror\.repl\.scheduler/);
+  assert.throws(() => load({}, '1.0.0'), /Pattern\.prototype\.onSchedule, logger, strudelMirror\.repl\.scheduler, getClockBridge/);
 });
 
 test('a name already taken is named and left alone', () => {
@@ -126,7 +140,7 @@ test('a connected Device leaves the log alone', () => {
 test('the notice follows the Device: nothing while the Library looks, then why the lines are silent', () => {
   const { page, Pattern, log, evaluate, note } = fakePage();
   let now = device('looking');
-  loadOn(page, '1.0.0', () => ({ get state() { return now.state; }, notice: () => now.notice(), goodbye() {} }));
+  loadOn(page, '1.0.0', () => ({ get state() { return now.state; }, notice: () => now.notice(), goodbye() {}, play() {} }));
   const lino = line(Pattern);
   evaluate();
   note(lino);
@@ -145,4 +159,48 @@ test('the Library looks for the Device once, and not when another copy is alread
   loadOn(page, '1.0.0', looking);
   loadOn(page, '1.1.0', looking);
   assert.equal(looked, 1);
+});
+
+test("a connected Device gets each note at the page's time, with Strudel's length, pitch and level", () => {
+  const { page, Pattern, log, evaluate, note } = fakePage();
+  const played: Timed[] = [];
+  loadOn(page, '1.0.0', () => device('connected', undefined, played));
+  const lino = line(Pattern);
+  evaluate();
+  note(lino);                                       // a2 of half a cycle at 0.5 cycles a second, at second 2
+  note(lino, { value: { note: 60, s: 'saw', gain: 0.5, velocity: 0.5 }, duration: { valueOf: () => 0.125 } }, 2.5, 1);
+  assert.deepEqual(played, [
+    { at: 2007, pitch: 45, duration: 1, gain: 0.8 },
+    { at: 2507, pitch: 60, duration: 0.125, gain: 0.25 },
+  ]);
+  assert.deepEqual(log, []);
+});
+
+test('a sound other than sawtooth is silent, with one message per name at each evaluation', () => {
+  const { page, Pattern, log, evaluate, note } = fakePage();
+  const played: Timed[] = [];
+  loadOn(page, '1.0.0', () => device('connected', undefined, played));
+  const lines = [line(Pattern), line(Pattern)];
+  for (const evaluation of [1, 2]) {
+    evaluate();
+    for (let i = 0; i < 3; i++) {
+      note(lines[0]!, { value: { note: 'a2', s: 'triangle' }, duration: 1 });
+      note(lines[1]!, { value: { note: 'a2', s: 'gm_piano' }, duration: 1 });
+      note(lines[1]!, { value: { note: 'a2' }, duration: 1 });
+    }
+    assert.equal(log.length, 2 * evaluation, log.join('\n'));
+  }
+  assert.match(log[0]!, /^\[lino\] The Device has no sound "triangle"/);
+  assert.match(log[1]!, /"gm_piano"/);
+  assert.deepEqual(played, []);
+});
+
+test('a note whose time the page cannot yet tell is left out', () => {
+  const { page, Pattern, evaluate, note } = fakePage();
+  const played: Timed[] = [];
+  page.getClockBridge = () => ({ getPerformanceTime: () => undefined });
+  loadOn(page, '1.0.0', () => device('connected', undefined, played));
+  evaluate();
+  note(line(Pattern));
+  assert.deepEqual(played, []);
 });

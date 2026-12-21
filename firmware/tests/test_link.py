@@ -190,8 +190,8 @@ class FramesInTheInterrupt(unittest.TestCase):
 
     def test_damaged_frames_are_dropped_and_counted(self):
         for name, frame, meaning in examples("to device", "damaged"):
-            if meaning["damaged"] not in ("check", "too long", "interrupted", "short"):
-                continue                               # the damage inside notes and slider rows: later stages
+            if meaning["damaged"] == "text":
+                continue                               # the texts of slider rows: a later stage
             with self.subTest(name):
                 if frame[-1] != 0xF7:
                     frame += bytes([0xF7])             # (cut by a note on: a script's frame still ends with F7)

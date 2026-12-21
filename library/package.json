@@ -11,9 +11,10 @@
   "scripts": {
     "build": "node build.mjs",
     "check": "tsc",
-    "test": "node --test tests/unit.test.ts tests/protocol.test.ts tests/device.test.ts",
+    "test": "node --test tests/unit.test.ts tests/protocol.test.ts tests/device.test.ts tests/clock.test.ts tests/notes.test.ts",
     "test:live": "node --test tests/live.test.ts",
-    "test:device": "node --test tests/simulated.test.ts"
+    "test:device": "node --test tests/simulated.test.ts",
+    "test:live-device": "node --test tests/live-device.test.ts"
   },
   "devDependencies": {
     "@types/node": "24.19.5",

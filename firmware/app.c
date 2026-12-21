@@ -1,19 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Strudelino. For now the keys play a plain sawtooth, one note at a time, the screen shows the name and version, and
- * the Device says hello to the Library (link.c). Compiled after fm1-base in the same unit (device/unity.c,
- * host/plat_host.c): its drawing (gfx.c), screen reader (announce.c) and USB code are in scope. */
+/* Strudelino. For now the keys play a plain sawtooth, one note at a time, the screen shows the name and version, the
+ * Device says hello to the Library (link.c) and plays its timed notes as sawtooths (notes.c). Compiled after fm1-base
+ * in the same unit (device/unity.c, host/plat_host.c): its drawing (gfx.c), screen reader (announce.c) and USB code are
+ * in scope. */
 #include "fastmath.h"
-#include "link.c"
-
-#define SAMPLE_RATE 44117.65f            /* the FM-1's own rate */
-#define LOWEST_KEY 53                    /* key 0 is F3 */
-#define MIDI_A_BLOCK 64u                 /* the most MIDI messages read in one audio block */
-#define LEVEL (0.25f * 8388607.0f)       /* a quarter of full scale: no limiter yet */
-#define FADE_STEP (1.0f / 128.0f)        /* note start and end, 3 ms: no click */
-
-/* ------------------------------------------------------------------ sound --- */
-static volatile int32_t held_note = -1;  /* main loop to audio interrupt: the MIDI note to play, -1 for none */
-static float phase, phase_step, fade, gain_now;   /* the audio interrupt's own */
 
 /* what to add at a sawtooth's jump so that it aliases less (polyBLEP); p is the phase, 0..1 */
 static float round_jump(float p, float step)
@@ -29,31 +19,52 @@ static float round_jump(float p, float step)
     return 0.0f;
 }
 
+#include "link.c"
+#include "notes.c"
+
+#define LOWEST_KEY 53                    /* key 0 is F3 */
+#define MIDI_A_BLOCK 64u                 /* the most MIDI messages read in one audio block */
+#define LEVEL (0.25f * 8388607.0f)       /* a quarter of full scale: no limiter yet */
+#define FADE_STEP (1.0f / 128.0f)        /* note start and end, 3 ms: no click */
+
+/* ------------------------------------------------------------------ sound --- */
+static volatile int32_t held_note = -1;  /* main loop to audio interrupt: the MIDI note to play, -1 for none */
+static float phase, phase_step, fade, gain_now;   /* the audio interrupt's own */
+static float mix[APP_BLOCK];
+
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
     uint32_t i, packet;
     int port;
     int32_t note = held_note;
     float target = note >= 0 ? 1.0f : 0.0f;
-    float gain_step = ((float)master_q12 / 4096.0f * LEVEL - gain_now) / (float)n;
+    float gain_step;
     for (i = 0; i < MIDI_A_BLOCK && plat_midi_in(&packet, &port); i++)
         ;                                    /* not used yet, but a full queue would hold up the computer */
+    if (n > APP_BLOCK)
+        n = APP_BLOCK;                       /* (never: the platform's blocks are APP_BLOCK frames) */
+    gain_step = ((float)master_q12 / 4096.0f - gain_now) / (float)n;
     if (note >= 0)                           /* (after a release the last note fades out at its own pitch) */
-        phase_step = 440.0f * fm_exp2f((float)(note - 69) / 12.0f) / SAMPLE_RATE;
+        phase_step = 440.0f * fm_exp2f((float)(note - 69) / 12.0f) / AUDIO_RATE;
     for (i = 0; i < n; i++) {
-        int32_t s;
         if (fade < target)
             fade += FADE_STEP;
         else if (fade > target)
             fade -= FADE_STEP;
-        gain_now += gain_step;
         phase += phase_step;
         if (phase >= 1.0f)
             phase -= 1.0f;
-        s = (int32_t)((2.0f * phase - 1.0f + round_jump(phase, phase_step)) * fade * gain_now);
+        mix[i] = (2.0f * phase - 1.0f + round_jump(phase, phase_step)) * fade * LEVEL;
+    }
+    notes_render(mix, n);
+    for (i = 0; i < n; i++) {
+        int32_t s;
+        gain_now += gain_step;
+        s = (int32_t)fm_clampf(mix[i] * gain_now, -8388607.0f, 8388607.0f);
         lr[2 * i] = s;
         lr[2 * i + 1] = s;
     }
+    record(lr, n);
 }
 
 void app_init(void) { link_init(); }
@@ -62,6 +73,7 @@ void app_panic(void)
 {
     held_note = -1;
     fade = 0.0f;
+    notes_release();
 }
 
 /* ------------------------------------------------------------------- keys --- */

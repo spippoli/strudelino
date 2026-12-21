@@ -2,7 +2,7 @@
 
 A new firmware for the M-VAVE FM-1 synth plus a library for strudel.cc, designed together so that Strudel is the FM-1's interface and the FM-1 is Strudel's control surface. End goal: an open source release listed on The Firmware Hub.
 
-**State: stage 1 of the build order.** What to build, in which order and what is unproven is in `docs/spec/first-release.md`: read it before implementing. So far `firmware/` has run in the simulator only, and `library/` loads on strudel.cc. The protocol between them is specified in `protocol/protocol.md`: both sides implement the hello, the question every second and its answer, tested against each other in the simulator only. Add commands here as other parts appear.
+**State: stage 1 of the build order.** What to build, in which order and what is unproven is in `docs/spec/first-release.md`: read it before implementing. So far `firmware/` has run in the simulator only, and `library/` loads on strudel.cc. The protocol between them is specified in `protocol/protocol.md`: both sides implement the hello, the question every second and its answer, and timed sawtooth notes in bundles, tested against each other in the simulator only. Add commands here as other parts appear.
 
 ## Commands
 
@@ -14,7 +14,7 @@ None of them talks to an FM-1.
 - `make test`: builds the simulator and runs every test. One file: `fm1-base/.venv/bin/python tests/test_simulator.py`, after `make simulator`.
 - `make package`: builds `build/strudelino.fwsc`, and fails past the RAM or flash limits or without the update loader.
 
-A new simulator script goes in `firmware/tests/*.txt`, with its check in `test_simulator.py`. The protocol's tests are in `test_link.py`: they drive the simulator's `--serve` mode, as a computer drives an FM-1, and read `protocol/examples.json` through `tests/protocol.py`. The commands scripts can use are listed at the top of `fm1-base/host/plat_host.c`. Approved screens are in `firmware/tests/approved/`: changing one needs the user's approval.
+A new simulator script goes in `firmware/tests/*.txt`, with its check in `test_simulator.py`. The protocol's tests are in `test_link.py`: they drive the simulator's `--serve` mode, as a computer drives an FM-1, and read `protocol/examples.json` through `tests/protocol.py`. Timed notes are tested in `test_notes.py`, with scripts that record what the Device plays. The commands scripts can use are listed at the top of `fm1-base/host/plat_host.c`, and ours at `app_host_cmd` in `link.c`. Approved screens are in `firmware/tests/approved/`: changing one needs the user's approval.
 
 ### Library, in `library/`
 
@@ -24,6 +24,7 @@ A new simulator script goes in `firmware/tests/*.txt`, with its check in `test_s
 - `npm run build`: builds `dist/strudelino.js`, and fails if it contains or loads code that is not ours.
 - `npm run test:live`: the built file on the live strudel.cc, in a muted Chrome. Needs the network and a build first.
 - `npm run test:device`: the built file in Chrome, on a stand-in for Strudel's page, talking to the firmware in the simulator. Needs a build first, and `make setup simulator` in `firmware/`.
+- `npm run test:live-device`: the built file on the live strudel.cc, playing a pattern on the firmware in the simulator, which records it. Needs the network, a build and the simulator.
 
 The real firmware in the simulator is the reference Device. `tests/fake-device.ts` stands in only for what it cannot easily do: another protocol version, no answer, MIDI refused.
 

@@ -21,8 +21,13 @@ const kind = (e: Example) => e.meaning.type ?? ('damaged' in e.meaning ? 'damage
 const of = (direction: Example['direction'], ...kinds: string[]) =>
   examples.filter((e) => e.direction === direction && kinds.includes(kind(e)));
 
+/** The bundles of the examples that hold only notes the Library writes: no unknown control. */
+const noteBundles = () =>
+  of('to device', 'bundle').filter((e) => e.meaning.records.every((r: any) => r.record === 'note' && !r.skipped));
+
 test('the examples hold every frame the Library uses', () => {
-  for (const type of ['hello', 'goodbye', 'answer']) assert.ok(of('to device', type).length, type);
+  for (const type of ['hello', 'goodbye', 'answer', 'bundle']) assert.ok(of('to device', type).length, type);
+  assert.ok(noteBundles().length >= 5, 'bundles of notes');
   for (const type of ['welcome', 'question', 'status', 'damaged']) assert.ok(of('to page', type).length, type);
 });
 
@@ -33,6 +38,16 @@ for (const e of of('to device', 'hello', 'goodbye', 'answer')) {
       type === 'hello' ? protocol.hello(session) : type === 'goodbye' ? protocol.goodbye(session) : protocol.answer(session, question, held);
     if (type === 'hello') assert.deepEqual([e.meaning.major, e.meaning.minor], [protocol.MAJOR, protocol.MINOR]);
     assert.deepEqual(frame, bytes(e.bytes));
+  });
+}
+
+for (const e of noteBundles()) {
+  test(`the Library writes: ${e.name}`, () => {
+    const { session, seq, records } = e.meaning;
+    const frame = protocol.bundle(session, seq, records.map((r: protocol.Note) => protocol.note(r)));
+    assert.deepEqual(frame, bytes(e.bytes));
+    assert.ok(frame.length <= protocol.MAX_FRAME);
+    assert.equal(frame.length, protocol.BUNDLE_EDGES + records.reduce((n: number, r: protocol.Note) => n + protocol.note(r).length, 0));
   });
 }
 

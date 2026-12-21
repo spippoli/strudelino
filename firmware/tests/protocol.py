@@ -4,6 +4,7 @@
 For the tests only: the firmware has its own code (link.c), and both are checked against protocol/examples.json.
 """
 import json
+import math
 from pathlib import Path
 
 EXAMPLES_FILE = Path(__file__).resolve().parents[2] / "protocol" / "examples.json"
@@ -11,7 +12,41 @@ EXAMPLES = json.loads(EXAMPLES_FILE.read_text())["examples"]
 ID = bytes([0xF0, 0x7D, 0x55])
 NONE = 16383
 COUNTERS = ["damaged", "lost", "late", "too late", "full", "refused", "skipped", "dropped voices", "late blocks"]
-HELLO, GOODBYE, ANSWER, WELCOME, QUESTION, STATUS = 0x01, 0x02, 0x03, 0x41, 0x42, 0x43
+HELLO, GOODBYE, ANSWER, BUNDLE, WELCOME, QUESTION, STATUS = 0x01, 0x02, 0x03, 0x10, 0x41, 0x42, 0x43
+NOTE, RELEASE = 0x01, 0x05
+SOUNDS = {"sawtooth": 1, "supersaw": 2, "triangle": 3, "square": 4, "pulse": 5, "sine": 6, "white": 7, "pink": 8,
+          "brown": 9, "fm": 16, "bd": 32, "sd": 33, "hh": 34, "oh": 35, "cp": 36, "rim": 37, "lt": 38, "mt": 39,
+          "ht": 40, "cr": 41, "rd": 42}
+GAIN = 1                                           # the control id of gain
+
+
+def clamp14(v):
+    return min(16383, max(0, v))
+
+
+# the kinds of section 3 that notes use: to their 14-bit number, and back
+def to_small(x):
+    return clamp14(math.floor(128 * x + 0.5))
+
+
+def from_small(v):
+    return v / 128
+
+
+def to_gain(x):
+    return clamp14(math.floor(4096 * x + 0.5))
+
+
+def from_gain(v):
+    return v / 4096
+
+
+def to_time(t):
+    return 0 if t <= 0 else clamp14(max(1, math.floor(1024 * math.log2(t / 0.0005) + 0.5) + 1))
+
+
+def from_time(v):
+    return 0 if v == 0 else 0.0005 * 2 ** ((v - 1) / 1024)
 
 
 def example(name):
@@ -48,6 +83,29 @@ def goodbye(session):
 
 def answer(session, question, held):
     return frame(ANSWER, *u14(session), question, *u14(min(held, NONE)))
+
+
+def note(time, pitch, duration, gain=None, part=1, sound="sawtooth"):
+    """A note record: time is the low 14 bits of its Device time, pitch a MIDI note, duration in seconds."""
+    controls = [] if gain is None else [GAIN, *u14(to_gain(gain))]
+    payload = [part, *u14(time & 16383), SOUNDS[sound], *u14(to_small(pitch)), *u14(to_time(duration)), *controls]
+    return [NOTE, *u14(len(payload)), *payload]
+
+
+def release():
+    return [RELEASE, 0, 0]
+
+
+def bundle(session, seq, *records):
+    return frame(BUNDLE, *u14(session), seq & 127, *[b for r in records for b in r])
+
+
+def note_read(line):
+    """The meaning of a simulator's "note part time sound pitch duration gain" line, as examples.json gives a note."""
+    part, time, sound, pitch, duration, gain = (int(x) for x in line.split()[1:])
+    names = {v: k for k, v in SOUNDS.items()}
+    return {"record": "note", "part": part, "time": time, "sound": names.get(sound, sound), "pitch": from_small(pitch),
+            "duration": from_time(duration), "gain": from_gain(gain)}
 
 
 def write(meaning):

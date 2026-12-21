@@ -223,11 +223,16 @@ time stamps). For each question `n`:
 2. When question `n + 1` arrives with `roundtrip(n)` = `r` ticks, the page has one sample:
    `offset = T(n) * 0.25 + r * 0.125 - a(n)` ms, with an uncertainty of `r * 0.125` ms. Device time in ms is then
    about `performance.now() + offset`.
-3. It keeps the sample with the smallest `r` among the last eight.
+3. It keeps the best sample: the one with the smallest `r` among the last eight.
 
-Recommended for the Library: take the first sample as it is, then move towards each new best sample by at most 1 ms
-a second, so that an even hi-hat stays even. Start again from scratch after a welcome, and whenever a question's `time`
-is earlier than expected, since the Device has restarted.
+Recommended for the Library: take the best sample as it is until one with `r` of at most 16 ticks (2 ms either way)
+has arrived, then move towards each new best sample by at most 1 ms a second, so that an even hi-hat stays even. An
+estimate more than 1 ms outside the best sample's uncertainty is wrong for sure, and moves that close at once. Once the
+last 20 seconds or more of samples show how fast the clocks drift apart, follow that drift, and choose the best sample
+among the last minute, each carried to the present by the drift. On the user's FM-1 the clocks drifted 44 ppm apart
+([test on the FM-1](https://github.com/spippoli/strudelino/issues/21)). Start again from scratch after a welcome that
+gives the page the session, and whenever a question's `time` is not where the time since the last one puts it, since
+the Device has restarted.
 
 The constant difference between the two directions and the sound card's delay cannot be seen this way. The fixed
 correction of 3 to 4 ms and `lino.latencyMs()` cover them in the Library

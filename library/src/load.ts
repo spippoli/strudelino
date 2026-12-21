@@ -6,13 +6,30 @@ import { sound } from './notes.ts';
 interface Page {
   Pattern: { prototype: Pattern };
   logger(message: string): void;
-  /** `pattern` is what plays now: a new object at every evaluation, set before its first note. */
-  strudelMirror: { repl: { scheduler: { pattern?: unknown } } };
+  strudelMirror: { repl: Repl };
   /** From the audio clock's seconds, which `onSchedule` gives, to the page's clock in ms. undefined: not ready yet. */
   getClockBridge(): { getPerformanceTime(seconds: number): number | undefined };
   /** The browser's, not Strudel's: missing ones are reported when the Library looks for the Device. */
   navigator?: { requestMIDIAccess?(options: { sysex: boolean }): Promise<MIDIAccess> };
   addEventListener?(type: 'pagehide', listener: () => void): void;
+  lino?: unknown;
+}
+
+interface Repl {
+  /** Each Ctrl+Enter. Evaluations share Strudel's list of Blocks: two at once both get every Block of both. */
+  evaluate(code: string, autostart?: boolean): Promise<unknown>;
+  /** `activeCode`: the code of the last evaluation that worked. */
+  state: { activeCode?: string };
+  scheduler: Scheduler;
+}
+
+interface Scheduler {
+  /** What plays now: a new object at every evaluation, set before its first note. */
+  pattern?: unknown;
+  /** Called by every evaluation that works, with what it plays. */
+  setPattern(pattern: unknown, autostart?: boolean): unknown;
+  /** Called by play, stop and pause. */
+  setStarted(started: boolean): void;
 }
 
 interface Pattern {
@@ -32,7 +49,13 @@ interface Hap {
 
 type Lino = ((this: Pattern) => Pattern) & { [VERSION]?: string };
 
-const NEEDS = ['Pattern.prototype.onSchedule', 'logger', 'strudelMirror.repl.scheduler', 'getClockBridge'];
+const NEEDS = [
+  'Pattern.prototype.onSchedule', 'logger', 'strudelMirror.repl.scheduler', 'getClockBridge', 'strudelMirror.repl.evaluate',
+  'strudelMirror.repl.state', 'strudelMirror.repl.scheduler.setPattern', 'strudelMirror.repl.scheduler.setStarted',
+];
+
+/** What lino.latencyMs() takes, in ms. Below -100 the notes would reach the Device too close to their time. */
+const LATENCY = { least: -100, most: 1000 };
 
 /** Marks our `.lino()`, so that another copy of the Library can tell it from somebody else's. */
 const VERSION = Symbol.for('strudelino.version');
@@ -80,6 +103,9 @@ export function load(
     }
     return;
   }
+  if (page.lino !== undefined) {
+    throw new Error(`[lino] Strudelino ${version} cannot start: something else on this page already uses the name lino`);
+  }
 
   // Messages appear once for each key at each evaluation. `pattern` cannot be in NEEDS: it is not there until something
   // plays. Starting from a value of our own, each message still appears once if Strudel renames it.
@@ -98,6 +124,15 @@ export function load(
 
   const found = device(page, warn);
 
+  // lino.latencyMs(): what the evaluation under way asks for, and what plays
+  let asked = 0;
+  let latency = 0;
+  follow(page.strudelMirror.repl, {
+    evaluating: () => (asked = 0),
+    playing: () => (latency = asked),
+    stopped: () => found.release(),
+  });
+
   const play = (hap: Hap, seconds: number, cps: number) => {
     const notice = found.notice(); // why the notes stay silent
     if (notice) return warn('notice', notice);
@@ -107,7 +142,7 @@ export function load(
     if ('invalid' in s) return warn(`invalid ${s.invalid}`, `"${s.invalid}" is not a note: it is left out.`);
     const at = page.getClockBridge().getPerformanceTime(seconds);
     if (at === undefined || !Number.isFinite(at)) return; // (the page's clocks are not yet compared)
-    found.play({ at, pitch: s.pitch, duration: Number(hap.duration) / cps, gain: s.gain });
+    found.play({ at: at + latency, pitch: s.pitch, duration: Number(hap.duration) / cps, gain: s.gain });
   };
 
   const lino: Lino = function () {
@@ -115,6 +150,72 @@ export function load(
   };
   lino[VERSION] = version;
   patterns.lino = lino;
+  page.lino = Object.assign((pattern: Pattern) => lino.call(pattern), {
+    /** Plays the Device's pattern notes `ms` later, or earlier, from this evaluation on. */
+    latencyMs(ms: unknown) {
+      if (typeof ms !== 'number' || !(ms >= LATENCY.least && ms <= LATENCY.most)) {
+        const given = typeof ms === 'object' && ms ? 'a pattern or an object' : typeof ms === 'string' ? `"${ms}"` : String(ms);
+        throw new Error(
+          `[lino] lino.latencyMs() takes a number of milliseconds from ${LATENCY.least} to ${LATENCY.most}, ` +
+            `such as lino.latencyMs(30): ${given} is not one.`,
+        );
+      }
+      asked = ms;
+    },
+  });
+}
+
+/**
+ * Follows Strudel's evaluations and its play and stop, which have no hooks of their own:
+ * - `evaluating`: an evaluation starts. `playing`: one worked, and what it plays takes over.
+ * - `stopped`: stop or pause.
+ *
+ * Evaluations that run at once share Strudel's list of Blocks, so that each gets the Blocks of all: this happens when
+ * Ctrl+Enter is pressed again while the Library downloads. Those evaluations started before the Library was there.
+ * If more than one of them works, none of their patterns plays: the code of the last is evaluated again, alone.
+ */
+function follow(repl: Repl, on: { evaluating(): void; playing(): void; stopped(): void }) {
+  const { scheduler } = repl;
+  const evaluate = repl.evaluate;
+  const setPattern = scheduler.setPattern;
+  const setStarted = scheduler.setStarted;
+  let before = true; // evaluations that started before the Library may still end
+  let ended = 0; // how many of them worked
+  let again: ReturnType<typeof setTimeout> | undefined;
+  let held: (() => void) | undefined; // ends the first of them without its pattern
+  let order: Promise<unknown> = Promise.resolve(); // they end in their order, so that activeCode is the last one's
+
+  repl.evaluate = function (this: Repl, ...args) {
+    before = false;
+    clearTimeout(again);
+    on.evaluating();
+    return evaluate.apply(this, args);
+  };
+  scheduler.setPattern = function (this: Scheduler, pattern, autostart) {
+    const set = () => {
+      on.playing();
+      return setPattern.call(this, pattern, autostart);
+    };
+    if (!before) return set();
+    if (++ended === 1) {
+      // Another may end in the same moment: the doubled Blocks are known only then.
+      return (order = new Promise<void>((resolve) => {
+        held = resolve;
+        setTimeout(resolve);
+      }).then(() => (before && ended === 1 ? set() : undefined)));
+    }
+    held?.();
+    clearTimeout(again);
+    again = setTimeout(() => {
+      const code = repl.state.activeCode;
+      if (before && code) void repl.evaluate(code, autostart);
+    });
+    return (order = order.then(() => undefined));
+  };
+  scheduler.setStarted = function (this: Scheduler, started) {
+    setStarted.call(this, started);
+    if (!started) on.stopped();
+  };
 }
 
 function find(from: unknown, path: string): unknown {

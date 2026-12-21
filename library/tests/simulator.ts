@@ -11,13 +11,19 @@ import type { Page } from 'playwright-core';
 import { PORT_NAME } from '../src/device.ts';
 
 export const SIMULATOR = fileURLToPath(new URL('../../firmware/build/host/strudelino_host', import.meta.url));
+/**
+ * What a page sends while it goes is kept here, in its sessionStorage, and reaches the Device when the page has loaded
+ * again: a binding called while a page goes never arrives, nor does a beacon that Playwright or DevTools could see.
+ */
+const LEAVING = 'strudelino-test-leaving';
 const STEP_MS = 2; // as the FM-1's USB, which takes MIDI every millisecond
 const MOST_MS = 50; // the longest step, after a pause
 
-/** A message on the wire, and who sent it. */
+/** A message on the wire, who sent it, and when: the simulator's ms when it took it or sent it. */
 export interface Traffic {
   from: 'device' | number; // the page's index
   data: number[];
+  at: number;
 }
 
 const hex = (data: number[]) => data.map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
@@ -25,6 +31,12 @@ const hex = (data: number[]) => data.map((b) => b.toString(16).padStart(2, '0'))
 export class Simulator {
   /** Every message both ways, in order. */
   readonly traffic: Traffic[] = [];
+  /** The simulator's time, in ms since it started. */
+  time = 0;
+  /** When the last recording started, on the simulator's time. */
+  recordedFrom = 0;
+  /** Pages whose messages no longer reach the Device, as if the cable were pulled on their side. */
+  private readonly cut = new Set<number>();
   private readonly process: ChildProcessWithoutNullStreams;
   private readonly lines: string[] = [];
   private waiting?: () => void;
@@ -47,19 +59,32 @@ export class Simulator {
     this.pumped = this.pump();
   }
 
-  /** Gives a page a Web MIDI with the Device on it. Call before the page loads. */
+  /** Gives a page a Web MIDI with the Device on it, and returns its index. Call before the page loads. */
   async attach(page: Page) {
     const index = this.pages.push(page) - 1;
-    await page.exposeBinding('strudelinoSend', (_source, data: number[]) => {
-      this.traffic.push({ from: index, data });
-      this.queue(async () => this.write(data[0] === 0xf0 ? `sx ${hex(data)}` : `midi ${hex([data[0]! >> 4, ...data, 0].slice(0, 4).reverse())}`));
-    });
-    await page.addInitScript(webMidi, PORT_NAME);
+    const sent = (data: number[]) => {
+      if (this.cut.has(index)) return;
+      this.traffic.push({ from: index, data, at: this.time }); // (it reaches the Device in the next step)
+      this.queue(async () => {
+        this.write(data[0] === 0xf0 ? `sx ${hex(data)}` : `midi ${hex([data[0]! >> 4, ...data, 0].slice(0, 4).reverse())}`);
+      });
+    };
+    await page.exposeBinding('strudelinoSend', (_source, data: number[]) => sent(data));
+    await page.addInitScript(webMidi, { name: PORT_NAME, leaving: LEAVING });
+    return index;
+  }
+
+  /** From now on, nothing that page sends reaches the Device. */
+  lose(index: number) {
+    this.cut.add(index);
   }
 
   /** Starts recording what the Device plays into a 16-bit stereo WAV at `file`, until stopRecording. */
   record(file: string) {
-    return this.queue(() => this.command(`expect record ${file}`, (line) => line === 'ok' || line.startsWith('FAIL')));
+    return this.queue(() => {
+      this.recordedFrom = this.time;
+      return this.command(`expect record ${file}`, (line) => line === 'ok' || line.startsWith('FAIL'));
+    });
   }
 
   stopRecording() {
@@ -86,6 +111,7 @@ export class Simulator {
       const step = Math.max(1, Math.min(MOST_MS, Math.round(performance.now() - start - simulated)));
       simulated += step;
       await this.queue(async () => {
+        this.time = simulated;
         const sent = (await this.command(`run ${step}`, (line) => line.startsWith('ok '))).filter((l) => l.startsWith('sx '));
         const plain = await this.command('expect plain_out', (line) => line === 'ok');
         const messages = [
@@ -93,7 +119,7 @@ export class Simulator {
           ...plain.map((l) => l.slice(3).split(' ').map((b) => parseInt(b, 16))),
         ];
         for (const data of messages) {
-          this.traffic.push({ from: 'device', data });
+          this.traffic.push({ from: 'device', data, at: this.time });
           for (const page of this.pages) this.deliver(page, data);
         }
       });
@@ -138,8 +164,14 @@ export class Simulator {
 }
 
 /** Runs in the page before anything else: a Web MIDI whose only ports are the Device's. */
-function webMidi(name: string) {
+function webMidi({ name, leaving }: { name: string; leaving: string }) {
   const g = globalThis as any;
+  let going = false; // (this listener comes before the page's own)
+  addEventListener('pagehide', () => (going = true));
+  addEventListener('pageshow', () => (going = false));
+  const kept = JSON.parse(sessionStorage.getItem(leaving) ?? '[]') as number[][];
+  sessionStorage.removeItem(leaving);
+  for (const data of kept) g.strudelinoSend(data);
   const listeners: ((e: unknown) => void)[] = [];
   const delivered: { data: number[]; listeners: number }[] = [];
   const input = {
@@ -150,7 +182,10 @@ function webMidi(name: string) {
   };
   const output = {
     id: 'device-out', name, type: 'output', state: 'connected', connection: 'open',
-    send: (data: ArrayLike<number>) => g.strudelinoSend(Array.from(data)),
+    send: (data: ArrayLike<number>) =>
+      going
+        ? sessionStorage.setItem(leaving, JSON.stringify([...JSON.parse(sessionStorage.getItem(leaving) ?? '[]'), Array.from(data)]))
+        : g.strudelinoSend(Array.from(data)),
     async open() { return output; },
   };
   Object.defineProperty(navigator, 'requestMIDIAccess', {

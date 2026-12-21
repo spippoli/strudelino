@@ -30,7 +30,8 @@ when it loads, and says so in one line of Strudel's log, with the new `import` l
 - If jsDelivr is down the Library cannot load, and cannot explain why. The documentation gives the same package on
   unpkg.com as a replacement.
 - The version check never delays sound, never changes version by itself and stays silent if it fails. It does not tell a
-  faulty version from an old one.
+  faulty version from an old one: a deprecated version is suggested if it is the newest, since a fix always comes as a
+  newer version. It reads the list of versions from jsDelivr, not npm's labels.
 - Firmware and Library have separate version numbers and tags (`firmware-v…`, `library-v…`). The protocol version
   decides whether they work together.
 - When the firmware is too old, the Library points to `https://spippoli.github.io/strudelino/update`, a page we can send
@@ -38,5 +39,5 @@ when it loads, and says so in one line of Strudel's log, with the new `import` l
 - Betas are published as `1.0.0-beta.1` under npm's `next` label and are never suggested to users of a stable version.
   The protocol may still change during the beta, so a pattern made with one may stop playing.
 - Before the betas, trial versions such as `0.0.1-trial.1` test the publication itself, under npm's `trial` label. They
-  are never suggested to anyone. npm makes the first version published `latest` whatever its label, so until 1.0.0 an
-  address without a version gives a trial or a beta.
+  are never suggested to anyone. Users of a trial are suggested the newest stable version or beta. npm makes the first
+  version published `latest` whatever its label, so until 1.0.0 an address without a version gives a trial or a beta.

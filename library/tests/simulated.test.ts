@@ -50,7 +50,7 @@ const STANDIN = `<!doctype html><script type="module">
     },
   };
   globalThis.logger = (message) => test.log.push(message);
-  globalThis.strudelMirror = { repl: { scheduler: {} } };
+  globalThis.strudelMirror = { repl: { scheduler: { setPattern() {}, setStarted() {} }, state: {}, async evaluate() {} } };
   globalThis.getClockBridge = () => ({ getPerformanceTime: (seconds) => seconds * 1000 });
   await import('${PAGE}strudelino.js');
   new Pattern().lino();
@@ -175,10 +175,12 @@ test('a page that goes says goodbye, and the Device ends its session', async () 
     const page = await open(device);
     await connected(page);
     const session = head(frames(device, 0x01, 0)[0]!)[1];
-    // (as the page goes: a binding called while it closes may not reach the test)
-    await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide')));
-    assert.deepEqual(head(frames(device, 0x02, 0)[0]!), [0x02, session]);
     const after = device.traffic.length;
+    // (reloaded without the Library: what the page sent as it went reaches the Device then, see simulator.ts)
+    await page.route(PAGE, (route) => route.fulfill({ body: '<!doctype html>', contentType: 'text/html' }));
+    await page.reload();
+    await until('the goodbye', async () => frames(device, 0x02, 0).length > 0);
+    assert.deepEqual(head(frames(device, 0x02, 0)[0]!), [0x02, session]);
     await until('a question with no page in control', async () =>
       device.traffic.slice(after).some((t) => t.from === 'device' && t.data[3] === 0x42 && head(t)[1] === 0), 2500);
   } finally {

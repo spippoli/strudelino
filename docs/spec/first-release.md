@@ -122,7 +122,7 @@ Details: [ADR 0003](../adr/0003-patterns-reach-the-device-through-an-output.md),
 - Otherwise the Library chooses the Part, from the label or else from the sound. Synth lines beyond the fourth share a
   Part, with a message.
 - `.keys()` makes a line a sound for the Device's keys only.
-- `lino.latencyMs(30)` plays the Device's pattern notes later, or earlier with a negative number, down to -100. A fixed
+- `lino.latencyMs(30)` plays the Device's pattern notes later, or earlier with a negative number, from -100 to 1000. A fixed
   correction of 3 to 4 ms is built in ([delay measurements](https://github.com/spippoli/strudelino/issues/34)).
 - Knobs move the standard `slider()` through a Binding. Steps, acceleration, curve and undo are in the
   [knob prototype](https://github.com/spippoli/strudelino/issues/5).

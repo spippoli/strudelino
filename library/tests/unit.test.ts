@@ -5,9 +5,9 @@ import { test } from 'node:test';
 import type { Device, State, Timed } from '../src/device.ts';
 import { load as loadOn } from '../src/load.ts';
 
-/** A Device in a fixed state, with the notice that state has. `played` keeps the notes it gets. */
-const device = (state: State, notice?: string, played: Timed[] = []): Device => ({
-  state, notice: () => notice, goodbye() {}, play: (note) => played.push(note),
+/** A Device in a fixed state, with the notice that state has. `played` keeps the notes it gets, and 'release' on stop. */
+const device = (state: State, notice?: string, played: (Timed | 'release')[] = []): Device => ({
+  state, notice: () => notice, goodbye() {}, play: (note) => played.push(note), release: () => played.push('release'),
 });
 const absent = device('absent', 'No Device is connected: lines with .lino() are silent.');
 const load = (page: object, version: string) => loadOn(page, version, () => absent);
@@ -21,7 +21,8 @@ const A2: Hap = { value: { note: 'a2', s: 'sawtooth' }, duration: 0.5 };
 
 /**
  * A page with only what the Library uses. `evaluate` starts a pattern, `note` schedules one of its notes. Its audio
- * clock's second s is the page's ms 1000 s + 7.
+ * clock's second s is the page's ms 1000 s + 7. `repl.evaluate(code)` evaluates as Strudel does: it runs
+ * `programs[code]`, which may wait, then sets the pattern; an error leaves the pattern that plays.
  */
 function fakePage() {
   const log: string[] = [];
@@ -36,15 +37,54 @@ function fakePage() {
     }
     declare lino: (() => Pattern) | undefined;
   }
-  const scheduler: { pattern?: unknown } = {};
+  const scheduler = {
+    pattern: undefined as unknown,
+    started: false,
+    /** every pattern set, in order */
+    set: [] as unknown[],
+    async setPattern(pattern: unknown, autostart = false) {
+      this.set.push(pattern);
+      this.pattern = pattern;
+      if (autostart && !this.started) this.setStarted(true);
+    },
+    setStarted(started: boolean) {
+      this.started = started;
+    },
+    stop() {
+      this.setStarted(false);
+    },
+  };
+  const programs: Record<string, () => unknown> = {};
+  const repl = {
+    scheduler,
+    state: { activeCode: undefined as string | undefined },
+    /** the code of every evaluation, in order */
+    evaluated: [] as string[],
+    async evaluate(code: string, autostart = true) {
+      const evaluation = repl.evaluated.push(code);
+      try {
+        await programs[code]?.();
+      } catch (e) {
+        log.push(`[eval] error: ${(e as Error).message}`);
+        return undefined;
+      }
+      const pattern = { code, evaluation };
+      await scheduler.setPattern(pattern, autostart);
+      repl.state.activeCode = code;
+      return pattern;
+    },
+  };
   const page = {
-    Pattern, logger: (message: string) => log.push(message), strudelMirror: { repl: { scheduler } },
+    Pattern, logger: (message: string) => log.push(message), strudelMirror: { repl },
     getClockBridge: () => ({ getPerformanceTime: (seconds: number) => seconds * 1000 + 7 }),
   };
   return {
     page: page as Record<string, any>,
     Pattern,
     log,
+    repl,
+    scheduler,
+    programs,
     /** the pattern that plays is a new object at every evaluation, as in Strudel */
     evaluate: () => { scheduler.pattern = {}; },
     note: (pattern: Pattern, hap = A2, seconds = 2, cps = 0.5) => pattern.schedules.forEach((play) => play(hap, seconds, cps)),
@@ -89,6 +129,10 @@ for (const [gone, path, remove] of [
   ['logger', 'logger', (page) => { delete page.logger; }],
   ['strudelMirror', 'strudelMirror.repl.scheduler', (page) => { delete page.strudelMirror; }],
   ['getClockBridge', 'getClockBridge', (page) => { delete page.getClockBridge; }],
+  ['evaluate', 'strudelMirror.repl.evaluate', (page) => { delete page.strudelMirror.repl.evaluate; }],
+  ['state', 'strudelMirror.repl.state', (page) => { delete page.strudelMirror.repl.state; }],
+  ['setPattern', 'strudelMirror.repl.scheduler.setPattern', (page) => { delete page.strudelMirror.repl.scheduler.setPattern; }],
+  ['setStarted', 'strudelMirror.repl.scheduler.setStarted', (page) => { delete page.strudelMirror.repl.scheduler.setStarted; }],
 ] as [string, string, (page: Record<string, any>) => void][]) {
   test(`a missing page internal is named: ${gone}`, () => {
     const { page, Pattern } = fakePage();
@@ -99,7 +143,7 @@ for (const [gone, path, remove] of [
 }
 
 test('several missing internals give one message', () => {
-  assert.throws(() => load({}, '1.0.0'), /Pattern\.prototype\.onSchedule, logger, strudelMirror\.repl\.scheduler, getClockBridge/);
+  assert.throws(() => load({}, '1.0.0'), /Pattern\.prototype\.onSchedule, logger, getClockBridge, strudelMirror\.repl\.evaluate, /);
 });
 
 test('a name already taken is named and left alone', () => {
@@ -108,6 +152,14 @@ test('a name already taken is named and left alone', () => {
   Pattern.prototype.lino = theirs;
   assert.throws(() => load(page, '1.0.0'), /\.lino\(\)/);
   assert.equal(Pattern.prototype.lino, theirs);
+});
+
+test('a global lino already taken is named and left alone', () => {
+  const { page, Pattern } = fakePage();
+  page.lino = 'theirs';
+  assert.throws(() => load(page, '1.0.0'), /name lino/);
+  assert.equal(page.lino, 'theirs');
+  assert.equal(Pattern.prototype.lino, undefined);
 });
 
 test('a second copy of the same version changes nothing and says nothing', () => {
@@ -140,7 +192,7 @@ test('a connected Device leaves the log alone', () => {
 test('the notice follows the Device: nothing while the Library looks, then why the lines are silent', () => {
   const { page, Pattern, log, evaluate, note } = fakePage();
   let now = device('looking');
-  loadOn(page, '1.0.0', () => ({ get state() { return now.state; }, notice: () => now.notice(), goodbye() {}, play() {} }));
+  loadOn(page, '1.0.0', () => ({ get state() { return now.state; }, notice: () => now.notice(), goodbye() {}, play() {}, release() {} }));
   const lino = line(Pattern);
   evaluate();
   note(lino);
@@ -203,4 +255,132 @@ test('a note whose time the page cannot yet tell is left out', () => {
   evaluate();
   note(line(Pattern));
   assert.deepEqual(played, []);
+});
+
+// --- stop, evaluating again, latency ---------------------------------------------------------------------------
+
+/** lets the page's timers and promises run */
+const later = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+test('stop releases the Device, and so does pause; play does not', async () => {
+  const { page, scheduler, repl } = fakePage();
+  const played: (Timed | 'release')[] = [];
+  loadOn(page, '1.0.0', () => device('connected', undefined, played));
+  await repl.evaluate('song');
+  await later();
+  assert.deepEqual(played, []);
+  scheduler.stop();
+  assert.deepEqual(played, ['release']);
+  scheduler.setStarted(false); // (Strudel's pause)
+  assert.deepEqual(played, ['release', 'release']);
+  assert.equal(scheduler.started, false, "Strudel's own stop still happens");
+});
+
+/** Evaluations started before the Library has loaded, as during its download: each waits for it, then goes on. */
+function downloading(page: ReturnType<typeof fakePage>, codes: string[]) {
+  let arrived!: () => void;
+  const download = new Promise<void>((resolve) => (arrived = resolve));
+  for (const code of codes) page.programs[code] ??= () => download;
+  const evaluations = codes.map((code) => page.repl.evaluate(code));
+  return { arrived, done: () => Promise.all(evaluations).then(later) };
+}
+
+test('evaluating several times during the download plays the last code once: evaluated again alone', async () => {
+  const p = fakePage();
+  const d = downloading(p, ['one', 'two', 'three']);
+  loadOn(p.page, '1.0.0', () => device('connected'));
+  d.arrived();
+  await d.done();
+  await later();
+  assert.deepEqual(p.repl.evaluated, ['one', 'two', 'three', 'three']);
+  assert.deepEqual(p.scheduler.set, [{ code: 'three', evaluation: 4 }], 'none of the doubled patterns plays');
+  assert.equal(p.scheduler.started, true);
+  await p.repl.evaluate('four');
+  await later();
+  assert.deepEqual(p.repl.evaluated.slice(4), ['four'], 'later evaluations are left alone');
+});
+
+test('one evaluation during the download plays as it is', async () => {
+  const p = fakePage();
+  const d = downloading(p, ['one']);
+  loadOn(p.page, '1.0.0', () => device('connected'));
+  d.arrived();
+  await d.done();
+  assert.deepEqual(p.repl.evaluated, ['one']);
+  assert.deepEqual(p.scheduler.set, [{ code: 'one', evaluation: 1 }]);
+});
+
+test('evaluations during the download that end at different moments are evaluated again too', async () => {
+  const p = fakePage();
+  let samples!: () => void;
+  const more = new Promise<void>((resolve) => (samples = resolve)); // (as more to download after the Library)
+  p.programs.two = () => more;
+  const d = downloading(p, ['one', 'two']);
+  loadOn(p.page, '1.0.0', () => device('connected'));
+  d.arrived();
+  await later();
+  assert.deepEqual(p.scheduler.set, [{ code: 'one', evaluation: 1 }]);
+  samples();
+  await d.done();
+  await later();
+  assert.deepEqual(p.repl.evaluated, ['one', 'two', 'two']);
+  assert.deepEqual(p.scheduler.set.at(-1), { code: 'two', evaluation: 3 });
+});
+
+/** A connected page whose code `latency` calls lino.latencyMs as it is evaluated. */
+function shifting() {
+  const p = fakePage();
+  const played: (Timed | 'release')[] = [];
+  loadOn(p.page, '1.0.0', () => device('connected', undefined, played));
+  const lino = line(p.Pattern);
+  const ats = () => played.map((n) => (n === 'release' ? n : n.at));
+  const latency = (ms: unknown) => () => p.page.lino.latencyMs(ms);
+  return { ...p, played, lino, ats, latency };
+}
+
+test('lino.latencyMs() shifts the notes of the whole song from its evaluation on, and goes back to 0 without it', async () => {
+  const s = shifting();
+  s.programs.later = s.latency(30);
+  s.programs.earlier = s.latency(-100);
+  for (const code of ['later', 'earlier', 'plain']) {
+    await s.repl.evaluate(code);
+    await later();
+    s.note(s.lino);
+  }
+  assert.deepEqual(s.ats(), [2037, 1907, 2007]);
+});
+
+test('an evaluation that fails keeps the latency that plays', async () => {
+  const s = shifting();
+  s.programs.later = s.latency(30);
+  s.programs.broken = () => { s.page.lino.latencyMs(500); throw new Error('a mistake'); };
+  await s.repl.evaluate('later');
+  await later();
+  await s.repl.evaluate('broken');
+  s.note(s.lino);
+  assert.deepEqual(s.ats(), [2037]);
+});
+
+test('lino.latencyMs() takes -100 to 1000', async () => {
+  const s = shifting();
+  s.programs.most = s.latency(1000);
+  await s.repl.evaluate('most');
+  await later();
+  s.note(s.lino);
+  assert.deepEqual(s.ats(), [3007]);
+});
+
+for (const wrong of [-100.5, 1001, NaN, Infinity, '30', undefined, { pattern: true }]) {
+  test(`lino.latencyMs(${typeof wrong === 'object' ? 'a pattern' : String(wrong)}) gives a clear message`, () => {
+    const { page } = fakePage();
+    loadOn(page, '1.0.0', () => device('connected'));
+    assert.throws(() => page.lino.latencyMs(wrong), (e: Error) =>
+      /^\[lino\] lino\.latencyMs\(\) takes a number of milliseconds from -100 to 1000/.test(e.message));
+  });
+}
+
+test('lino applies .lino() to a pattern, as all(lino) needs', () => {
+  const { page, Pattern } = fakePage();
+  load(page, '1.0.0');
+  assert.equal(page.lino(new Pattern()).dominant, true);
 });

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The frames of protocol/protocol.md that the Library uses so far: hello, goodbye, answer and bundles of notes to the
-// Device; welcome, question and status from it. The tests check them against protocol/examples.json.
+// The frames of protocol/protocol.md that the Library uses so far: hello, goodbye, answer and bundles of notes and
+// releases to the Device; welcome, question and status from it. The tests check them against protocol/examples.json.
 
 export const MAJOR = 0;
 export const MINOR = 1;
@@ -28,6 +28,7 @@ const GOODBYE = 0x02;
 const ANSWER = 0x03;
 const BUNDLE = 0x10;
 const NOTE = 0x01;
+const RELEASE = 0x05;
 const FOLLOW = 0x7f;
 /** The most bytes of a frame, F0 to F7. */
 export const MAX_FRAME = 240;
@@ -146,6 +147,9 @@ export function note(n: Note): number[] {
   ];
   return [NOTE, ...u14(payload.length), ...payload];
 }
+
+/** A release record: the Device forgets its waiting notes and releases the others. */
+export const release = (): number[] => [RELEASE, 0, 0];
 
 /** A bundle of records. Its size is BUNDLE_EDGES plus the records': at most MAX_FRAME. */
 export const bundle = (session: number, seq: number, records: number[][]) =>

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// From the live https://strudel.cc to a recording of the Device: the built Library on the real page, in a muted Chrome,
-// and the real firmware in the simulator as the Device on its Web MIDI (simulator.ts). Needs the network, a build, and
-// `make setup simulator` in firmware/.
+// From the live https://strudel.cc to the Device: the built Library on the real page, in a muted Chrome, and the real
+// firmware in the simulator as the Device on its Web MIDI (simulator.ts). What the Device plays is recorded, and what
+// the page sends it is read from the traffic. Needs the network, a build, and `make setup simulator` in firmware/.
 import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,13 +9,24 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { type Browser, chromium } from 'playwright-core';
+import { readBundle } from './fake-device.ts';
 import * as recording from './recording.ts';
 import { Simulator } from './simulator.ts';
 
 const FILE = fileURLToPath(new URL('../dist/strudelino.js', import.meta.url));
 // The address looks like the users' one, but the browser gets FILE: nothing is asked to jsDelivr.
 const ADDRESS = 'https://cdn.jsdelivr.net/npm/strudelino@0.0.0';
+const LOAD = `await import('${ADDRESS}')\n`;
+/** notes a second apart at Strudel's 0.5 cycles a second, each 0.5 s long */
 const PATTERN = 'note("a1 a2").s("sawtooth").clip(.5).velocity("1 .5").lino()';
+/** a note every 125 ms, each up to the next: the Device always sounds, and always has a note waiting */
+const STREAM = 'note("a1*16").s("sawtooth").lino()';
+const TICKS_PER_MS = 4;
+/**
+ * How far a note's time may jump in the simulator. Its time follows the wall in steps of up to 50 ms when the tests
+ * are busy, so that the Device's clock really moves by a few ms against the page's, more rarely by 20.
+ */
+const JUMP_MS = 30;
 
 let browser: Browser;
 before(async () => {
@@ -23,47 +34,290 @@ before(async () => {
 });
 after(() => browser?.close());
 
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 async function until<T>(what: string, check: () => Promise<T | undefined | false>, ms = 15_000): Promise<T> {
   const deadline = Date.now() + ms;
   for (;;) {
     const result = await check();
     if (result) return result;
     assert.ok(Date.now() < deadline, `waited ${ms} ms for ${what}`);
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await wait(100);
   }
+}
+
+/** strudel.cc with the Device on its Web MIDI. `downloadMs`: how long the Library takes to arrive. */
+async function strudel(device: Simulator, downloadMs = 0) {
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.route(`${ADDRESS}**`, async (route) => {
+    await wait(downloadMs);
+    await route.fulfill({ path: FILE, contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' } });
+  });
+  await page.addInitScript(() => {
+    const log: string[] = ((globalThis as any).lino_log = []);
+    document.addEventListener('strudel.log', (e) => log.push((e as CustomEvent).detail.message));
+  });
+  const index = await device.attach(page);
+  await page.goto('https://strudel.cc/');
+  await page.waitForFunction(() => (globalThis as any).strudelMirror && (globalThis as any).Pattern);
+  await page.click('.cm-content'); // Chrome allows sound only after a click
+  const log = () => page.evaluate(() => (globalThis as any).lino_log as string[]);
+  return {
+    page,
+    index,
+    errors,
+    log,
+    /** puts the code in the editor and presses Ctrl+Enter, `times` times, without waiting for the evaluations */
+    async press(code: string, times = 1) {
+      await page.evaluate((c) => (globalThis as any).strudelMirror.setCode(c), code);
+      for (let i = 0; i < times; i++) {
+        if (i) await wait(300);
+        await page.keyboard.press('Control+Enter');
+      }
+    },
+    /** evaluates as the user does, and waits for Strudel to end the evaluation */
+    async evaluate(code: string) {
+      await this.press(code);
+      await until('the evaluation', () => page.evaluate(() => !(globalThis as any).strudelMirror.repl.state.pending));
+    },
+    stop: () => page.keyboard.press('Control+.'),
+    evalError: () => page.evaluate(() => (globalThis as any).strudelMirror.repl.state.evalError?.message as string | undefined),
+    connected: () => until('the connection', async () => (await log()).some((line) => line.startsWith('[lino] Connected'))),
+    /** our messages that say something went wrong */
+    problems: async () => (await log()).filter((line) => /^\[lino\].*(no sound|not a note|Too many|missing|Missing|never|late|damaged)/.test(line)),
+  };
+}
+
+/** A note the page sent, with its whole Device time in ticks: the traffic's time of sending tells the wraps. */
+interface Sent {
+  sentAt: number;
+  time: number;
+  pitch: number;
+}
+
+function sent(device: Simulator, from: number, since = 0): Sent[] {
+  return device.traffic
+    .filter((t) => t.from === from && t.at >= since && t.data[0] === 0xf0 && t.data[3] === 0x10)
+    .flatMap((t) => readBundle(t.data).notes.map((n) => {
+      const now = t.at * TICKS_PER_MS;
+      return { sentAt: t.at, time: now + ((((n.time - now) % 16384) + 16384) % 16384), pitch: n.pitch / 128 };
+    }));
+}
+
+/** The simulator's time of the first message of `type` from page `from`. */
+const when = (device: Simulator, from: number, check: (data: number[]) => boolean) =>
+  device.traffic.find((t) => t.from === from && check(t.data))?.at;
+const release = (data: number[]) => data[0] === 0xf0 && data[3] === 0x10 && readBundle(data).releases > 0;
+
+/** The Device's sound in the recording: the sounding stretches, in ms of the simulator's time. */
+function sounding(file: string, from: number) {
+  const r = recording.read(file);
+  return recording.notes(r).map((n) => ({ start: from + (n.start * 1000) / r.rate, end: from + (n.end * 1000) / r.rate }));
+}
+
+function scratch() {
+  return join(mkdtempSync(join(tmpdir(), 'strudelino-')), 'played.wav');
 }
 
 test(`${PATTERN} on strudel.cc plays on the Device at its time, with its pitch, length and level`, async () => {
   const device = new Simulator();
-  const file = join(mkdtempSync(join(tmpdir(), 'strudelino-')), 'played.wav');
+  const file = scratch();
   try {
-    const context = await browser.newContext({ serviceWorkers: 'block' });
-    const page = await context.newPage();
-    const errors: string[] = [];
-    page.on('pageerror', (e) => errors.push(e.message));
-    await page.route(`${ADDRESS}**`, (route) =>
-      route.fulfill({ path: FILE, contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' } }),
-    );
-    await page.addInitScript(() => {
-      const log: string[] = ((globalThis as any).lino = []);
-      document.addEventListener('strudel.log', (e) => log.push((e as CustomEvent).detail.message));
-    });
-    await device.attach(page);
-    await page.goto('https://strudel.cc/');
-    await page.waitForFunction(() => (globalThis as any).strudelMirror && (globalThis as any).Pattern);
-    await page.click('.cm-content'); // Chrome allows sound only after a click
-    await page.evaluate((code) => (globalThis as any).strudelMirror.setCode(code), `await import('${ADDRESS}')\n${PATTERN}`);
-    await page.keyboard.press('Control+Enter');
-    const log = () => page.evaluate(() => (globalThis as any).lino as string[]);
-    await until('the connection', async () => (await log()).some((line) => line.startsWith('[lino] Connected')));
-    await new Promise((resolve) => setTimeout(resolve, 2000)); // (Strudel's own clock settles)
+    const s = await strudel(device);
+    await s.evaluate(LOAD + PATTERN);
+    await s.connected();
+    await wait(2000); // (Strudel's own clock settles)
     await device.record(file);
-    await new Promise((resolve) => setTimeout(resolve, 8000));
+    await wait(8000);
     await device.stopRecording();
-    await page.keyboard.press('Control+.');
-    assert.deepEqual((await log()).filter((line) => /\[lino\].*(no sound|not a note|Too many|missing|Missing)/.test(line)), []);
-    assert.deepEqual(errors, []);
+    await s.stop();
+    assert.deepEqual(await s.problems(), []);
+    assert.deepEqual(s.errors, []);
     recording.played(recording.read(file), 6);
+  } finally {
+    await device.stop();
+  }
+});
+
+test('stop silences the Device at once, and play after it starts with no note from before', async () => {
+  const device = new Simulator();
+  const file = scratch();
+  try {
+    const s = await strudel(device);
+    await s.evaluate(LOAD + STREAM);
+    await s.connected();
+    await wait(1500);
+    await device.record(file);
+    await wait(1000);
+    await s.stop();
+    await wait(1500);
+    const stopped = when(device, s.index, release);
+    assert.ok(stopped !== undefined, 'the page sent a release on stop');
+    await s.evaluate(LOAD + STREAM);
+    await wait(2500);
+    await device.stopRecording();
+    const [before, again, ...more] = sounding(file, device.recordedFrom);
+    assert.ok(before && again, 'the Device sounded before the stop and after play');
+    assert.deepEqual(more, [], 'one stretch of sound before the stop, one after play');
+    const silenced = before.end - stopped;
+    assert.ok(silenced >= 0 && silenced <= 25, `the sound ended ${silenced.toFixed(1)} ms after the release reached the Device`);
+    assert.ok(again.start - before.end > 1000, 'nothing played between the stop and play');
+    assert.ok(again.end - again.start > 1500, 'it plays again');
+    assert.deepEqual(await s.problems(), []);
+    assert.deepEqual(s.errors, []);
+  } finally {
+    await device.stop();
+  }
+});
+
+test('evaluating several times while the Library downloads plays each $: Block once', async () => {
+  const device = new Simulator();
+  try {
+    const s = await strudel(device, 2000);
+    const code = `${LOAD}$: note("a1 a2").s("sawtooth").clip(.5).lino()\n$: note("<e3 g3>").s("sawtooth").clip(.25).lino()`;
+    await s.press(code, 3);
+    await s.connected();
+    await wait(1000);
+    const from = device.time;
+    await wait(4000);
+    const notes = sent(device, s.index, from);
+    const seen = new Set<string>();
+    for (const n of notes) {
+      const key = `${Math.round(n.time / 40)} ${n.pitch}`; // (within 10 ms, the same pitch)
+      assert.ok(!seen.has(key), `the note ${n.pitch} at ${n.time} ticks went twice`);
+      seen.add(key);
+    }
+    assert.deepEqual([...new Set(notes.map((n) => n.pitch))].sort(), [33, 45, 52, 55], 'both Blocks play');
+    assert.equal(await s.evalError(), undefined);
+    assert.deepEqual(await s.problems(), []);
+    assert.deepEqual(s.errors, []);
+  } finally {
+    await device.stop();
+  }
+});
+
+test('evaluating again while playing neither repeats nor loses notes already sent', async () => {
+  const device = new Simulator();
+  try {
+    const s = await strudel(device);
+    await s.evaluate(LOAD + STREAM);
+    await s.connected();
+    await wait(1500);
+    const from = device.time;
+    for (const gain of [0.7, 0.8, 0.7, 0.8, 0.7]) {
+      await s.evaluate(`${LOAD}${STREAM.replace('.lino()', `.gain(${gain}).lino()`)}`);
+      await wait(600);
+    }
+    await wait(1000);
+    const times = sent(device, s.index, from).map((n) => n.time);
+    assert.ok(times.length > 30, `${times.length} notes`);
+    // (a note repeated would come 0 ms after the one before, a note lost 250 ms)
+    times.slice(1).forEach((t, i) => {
+      const gap = (t - times[i]!) / TICKS_PER_MS;
+      assert.ok(Math.abs(gap - 125) <= JUMP_MS, `note ${i + 1}: ${gap} ms after the one before`);
+    });
+    assert.deepEqual(await s.problems(), []);
+  } finally {
+    await device.stop();
+  }
+});
+
+test('lino.latencyMs() shifts the whole song while playing, refuses a value out of range, and goes away with its line', async () => {
+  const device = new Simulator();
+  try {
+    const s = await strudel(device);
+    const stages: [string, number | undefined][] = [
+      ['', 0], ['lino.latencyMs(30)\n', 30], ['lino.latencyMs(-100)\n', -100], ['lino.latencyMs(-200)\n', undefined], ['', 0],
+    ];
+    const from: number[] = []; // when each stage's notes start to come
+    const pressed: number[] = []; // when each evaluation starts
+    for (const [k, [line, ms]] of stages.entries()) {
+      pressed.push(device.time);
+      await s.evaluate(LOAD + line + PATTERN);
+      if (!k) await s.connected();
+      if (!k) await wait(2000); // (the clock settles)
+      if (ms === undefined) {
+        assert.match((await s.evalError()) ?? '', /lino\.latencyMs\(\) takes a number of milliseconds from -100 to 1000/);
+      } else {
+        assert.equal(await s.evalError(), undefined);
+      }
+      await wait(600); // (notes already sent before the evaluation)
+      from.push(device.time);
+      await wait(3500);
+    }
+    // each note's place on the grid of the first note, a second apart, then each stage's against the first stage
+    const all = sent(device, s.index, from[0]);
+    const place = (n: Sent) => ((((n.time - all[0]!.time) % 4000) + 6000) % 4000 - 2000) / TICKS_PER_MS;
+    const median = (v: number[]) => [...v].sort((a, b) => a - b)[v.length >> 1]!;
+    const placed = from.map((at, k) => all.filter((n) => n.sentAt >= at && n.sentAt < (pressed[k + 1] ?? Infinity)).map(place));
+    const base = median(placed[0]!);
+    const expected = [0, 30, -100, -100, 0]; // (the refused value keeps the one before)
+    for (const [k, places] of placed.entries()) {
+      assert.ok(places.length >= 3, `stage ${k}: ${places.length} notes`);
+      const shift = median(places) - base;
+      // (the shifts differ by 30 ms at least; the simulator's clock may wander by a few ms over the stages)
+      assert.ok(Math.abs(shift - expected[k]!) <= 10, `stage ${k}: the notes ${shift} ms later, not ${expected[k]}`);
+      for (const p of places) assert.ok(Math.abs(p - base - expected[k]!) <= JUMP_MS, `stage ${k}: a note ${p - base} ms later`);
+    }
+    assert.deepEqual(await s.problems(), []);
+  } finally {
+    await device.stop();
+  }
+});
+
+test('a page that reloads says goodbye, and the notes already sent play to their end', async () => {
+  const device = new Simulator();
+  const file = scratch();
+  try {
+    const s = await strudel(device);
+    await s.evaluate(LOAD + STREAM);
+    await s.connected();
+    await wait(1500);
+    await device.record(file);
+    await wait(1000);
+    const session = device.traffic.find((t) => t.from === s.index && t.data[3] === 0x01)!.data.slice(6, 8);
+    const reloaded = device.time;
+    await s.page.reload();
+    // (the page goes, then loads again: only then does what it sent while going reach the Device, see simulator.ts)
+    await until('a question with no page in control', async () =>
+      device.traffic.some((t) => t.from === 'device' && t.at > reloaded && t.data[3] === 0x42 && t.data[4] === 0 && t.data[5] === 0), 4000);
+    const goodbye = device.traffic.find((t) => t.from === s.index && t.at > reloaded && t.data[3] === 0x02);
+    assert.deepEqual(goodbye?.data.slice(4, 6), session, 'the page said goodbye with its session');
+    await wait(1500);
+    await device.stopRecording();
+    const [played, ...more] = sounding(file, device.recordedFrom);
+    assert.deepEqual(more, [], 'nothing after');
+    const ended = played!.end - reloaded;
+    assert.ok(ended > 0 && ended < 500, `the sound ended ${ended.toFixed(0)} ms after the reload: its notes played to their end`);
+  } finally {
+    await device.stop();
+  }
+});
+
+test('a page that goes without its goodbye reaching the Device leaves no note hanging', async () => {
+  const device = new Simulator();
+  const file = scratch();
+  try {
+    const s = await strudel(device);
+    await s.evaluate(LOAD + PATTERN);
+    await s.connected();
+    await wait(1500);
+    await device.record(file);
+    await wait(2500);
+    const gone = device.time;
+    device.lose(s.index);
+    await s.page.close();
+    await until('the Device ending the session by itself', async () =>
+      device.traffic.some((t) => t.from === 'device' && t.at > gone && t.data[3] === 0x42 && t.data[4] === 0 && t.data[5] === 0), 7000);
+    assert.ok(device.time - gone >= 4500, 'after 5 seconds without an answer');
+    await device.stopRecording();
+    const notes = sounding(file, device.recordedFrom).filter((n) => n.start > device.recordedFrom);
+    assert.ok(notes.length >= 2, `${notes.length} notes`);
+    for (const n of notes) assert.ok(Math.abs(n.end - n.start - 510) <= 1, `a note ${(n.end - n.start).toFixed(1)} ms long`);
+    assert.ok(notes.at(-1)!.end - gone < 1500, 'the last note was one already sent');
   } finally {
     await device.stop();
   }

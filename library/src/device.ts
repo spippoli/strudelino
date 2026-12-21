@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The Library's side of the session with the Device (protocol/protocol.md, sections 5 to 7): it finds the Device's MIDI
 // ports, says hello, answers the Device's question every second and keeps the clock it shares with it, sends the notes
-// of each scheduler pass in timed bundles, and says goodbye when the page goes.
+// of each scheduler pass in timed bundles, releases them all on stop, and says goodbye when the page goes.
 import { Clock } from './clock.ts';
 import * as protocol from './protocol.ts';
 
@@ -74,6 +74,8 @@ export interface Device {
   goodbye(): void;
   /** A note to play. The notes of one scheduler pass, given one after the other, travel together. */
   play(note: Timed): void;
+  /** On stop: the Device forgets its waiting notes and releases the others, at once. Notes not yet sent are dropped. */
+  release(): void;
 }
 
 const NOTICES: Partial<Record<State, string>> = {
@@ -208,11 +210,11 @@ export function connect(options: Options): Device {
     sayHello(0);
   }
 
-  /** Whether a frame may go now: at most FRAMES_A_SECOND in any second. */
-  function room() {
+  /** Whether a frame may go now: at most FRAMES_A_SECOND in any second. `anyway`: it goes, and is counted. */
+  function room(anyway = false) {
     const t = now();
     while (sentAt.length && t - sentAt[0]! >= 1000) sentAt.shift();
-    if (sentAt.length >= FRAMES_A_SECOND) return false;
+    if (sentAt.length >= FRAMES_A_SECOND && !anyway) return false;
     sentAt.push(t);
     return true;
   }
@@ -265,6 +267,12 @@ export function connect(options: Options): Device {
       if (state !== 'connected') return;
       if (!pending.length) queueMicrotask(flush);
       pending.push(note);
+    },
+    release() {
+      pending = [];
+      if (state !== 'connected') return;
+      room(true); // (a stop must reach the Device, even past the limit)
+      send(protocol.bundle(session, seq++ & 127, [protocol.release()]));
     },
   };
 }

@@ -28,6 +28,35 @@ export const write = {
   },
 };
 
+/** A bundle's notes, with the low 14 bits of their time and their controls. */
+export interface BundleNote {
+  part: number;
+  time: number;
+  sound: number;
+  pitch: number;
+  duration: number;
+  controls: number[];
+}
+
+/** A bundle the page sent: its seq, its notes, and how many release records it holds. */
+export function readBundle(d: ArrayLike<number>) {
+  let releases = 0;
+  const notes: BundleNote[] = [];
+  for (let i = 7; i < d.length - 2;) {
+    const length = (d[i + 1]! << 7) | d[i + 2]!;
+    const p = Array.from({ length }, (_, k) => d[i + 3 + k]!);
+    if (d[i] === 0x01) {
+      notes.push({
+        part: p[0]!, time: (p[1]! << 7) | p[2]!, sound: p[3]!, pitch: (p[4]! << 7) | p[5]!, duration: (p[6]! << 7) | p[7]!,
+        controls: p.slice(8),
+      });
+    }
+    if (d[i] === 0x05) releases++;
+    i += 3 + length;
+  }
+  return { seq: d[6]!, size: d.length, notes, releases };
+}
+
 export interface FakeOptions {
   /** the Device's protocol version */
   major?: number;
@@ -83,23 +112,9 @@ export class FakeDevice {
     this.deliver(write.question({ session, question: this.question, time, roundtrip, encoders: [0, 0, 0, 0, 0, 0, 0] }), timeStamp);
   }
 
-  /** The bundles the page sent: their seq, and their notes with the low 14 bits of their time and their controls. */
+  /** The bundles the page sent: see readBundle. */
   bundles() {
-    return this.frames(0x10).map((d) => {
-      const notes: { part: number; time: number; sound: number; pitch: number; duration: number; controls: number[] }[] = [];
-      for (let i = 7; i < d.length - 2;) {
-        const length = (d[i + 1]! << 7) | d[i + 2]!;
-        const p = d.subarray(i + 3, i + 3 + length);
-        if (d[i] === 0x01) {
-          notes.push({
-            part: p[0]!, time: (p[1]! << 7) | p[2]!, sound: p[3]!, pitch: (p[4]! << 7) | p[5]!, duration: (p[6]! << 7) | p[7]!,
-            controls: Array.from(p.subarray(8)),
-          });
-        }
-        i += 3 + length;
-      }
-      return { seq: d[6]!, size: d.length, notes };
-    });
+    return this.frames(0x10).map(readBundle);
   }
 
   private receive(data: Uint8Array) {

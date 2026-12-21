@@ -38,7 +38,7 @@ Issue [#48](https://github.com/spippoli/strudelino/issues/48). Close every other
 | Gap between time-stamped notes, against the prototype's 0.05 ms | `node bench/strudel.ts clicks OUT`, then `analyse.py clicks`: `gap sd` |
 | Shared clock, worst error over ten minutes, idle and with a heavy page | `node bench/strudel.ts clicks OUT --secs 600` and again with `--heavy`, then `analyse.py clicks`: `worst` against the line |
 | The fixed correction against Strudel's own sound | The FM-1 beside the computer's speakers, MASTER at half: `node bench/strudel.ts delay OUT --secs 60`, three fresh runs, then `analyse.py delay`. The median should be within about 1 ms of 0. `FIXED_LATENCY_MS` in `library/src/device.ts` is the one place to change |
-| No note hangs after stop, closing the page, pulling the cable | `node bench/strudel.ts hang OUT` each time: press stop, close the tab, pull the cable while a note sounds |
+| No note hangs after stop, closing the page, pulling the cable | `node bench/strudel.ts hang OUT` each time: press stop, close the tab, pull the cable while a note sounds. The notes last 8 s, so a note that stops at once was released |
 
 The recordings of `delay` are of a room: they are not published.
 
@@ -46,3 +46,15 @@ The recordings of `delay` are of a room: they are not published.
 `clicks` figures as follows. `worst` against the line is the worst error of a note's time over the whole recording,
 Strudel's scheduler included. `gap sd` compares neighbours only. `ppm` is the drift between the two clocks that the
 Device's questions correct.
+
+The recording runs on the Device's clock, so a line that fits well says nothing alone about the shared clock: a page
+that never corrected its drift would also play an even line, at exactly 125 ms. **The clock is kept aligned when `ppm`
+is the drift between the computer and the FM-1**: 44 ppm in the prototype of issue 21. Near 0 means it is not
+corrected. Then `worst` is the error of the shared clock.
+
+`frames.py` runs with the Device idle, since a page would take the session back. The prototype also checked at 20 and
+90 % load, with a wait loop. *queued* counts the frames that reach the app through the platform's queue. A future
+platform that dropped them before the app would show them as *lost* or *late* instead, which `frames.py` also checks.
+
+The scripts take the licence of the side they drive: `strudel.ts` the Library's, AGPL-3.0-or-later; the Python ones the
+firmware's, GPL-3.0-or-later.

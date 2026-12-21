@@ -152,9 +152,11 @@ void app_sysex_byte(uint8_t b)
 
 /* A frame of ours that the platform queued instead of leaving it to the interrupt, between F0 and F7: dropped, and
  * counted as *queued*. Never on the FM-1, unless an update of fm1-base breaks keep_from_platform. */
+static int ours(const uint8_t *p, uint32_t n) { return n >= 2u && p[0] == 0x7Du && p[1] == 0x55u; }
+
 static int from_queue(const uint8_t *p, uint32_t n)
 {
-    if (n < 2u || p[0] != 0x7Du || p[1] != 0x55u)
+    if (!ours(p, n))
         return 0;
     queued++;
     return 1;
@@ -168,7 +170,7 @@ int app_sysex(const uint8_t *p, uint32_t n)
      * goes through app_sysex_byte now. A script's "sysex" does both, and once is enough. */
     uint32_t i, seen = rx_whole;
     rx_whole = 0;
-    if (n < 2u || p[0] != 0x7Du || p[1] != 0x55u)
+    if (!ours(p, n))
         return 0;
     if (!seen) {
         app_sysex_byte(0xF0u);
@@ -543,7 +545,7 @@ int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, c
         unsigned x;
         while (n < FRAME_MAX && sscanf(value + 2u * n, "%2x", &x) == 1)
             f[n++] = (uint8_t)x;
-        if (n < 2u || !from_queue(f + 1, n - 2u)) {
+        if (n < 2u || f[0] != 0xF0u || f[n - 1u] != 0xF7u || !from_queue(f + 1, n - 2u)) {
             printf("FAIL queue: not a frame of ours: %s\n", value);
             return 1;
         }

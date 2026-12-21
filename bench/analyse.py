@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 from scipy.signal import butter, sosfiltfilt
 
-DEVICE_RATE = 44117.647                  # the FM-1's audio clock: its USB recording holds one frame for each of its own
+DEVICE_RATE = 44117.647                  # the FM-1's audio clock: its USB recording has one frame for each of its frames
 GRID_MS = 125.0
 
 
@@ -52,7 +52,7 @@ def clicks(path):
     r = t - np.polyval(p, k)
     r -= np.median(r)
     gaps = np.diff(t)[np.diff(k) == 1] - p[0]
-    missing = int(k[-1] + 1 - len(t))
+    missing = int(k[-1] + 1 - len(t))     # below 0: more starts than notes, the recording is not clean
     print(f"{Path(path).name}: {len(t)} notes over {t[-1] / 60000:.1f} min, {missing} missing | against the line: "
           f"sd {r.std():.3f}  p95 {np.percentile(np.abs(r), 95):.3f}  worst {np.abs(r).max():.3f} ms | "
           f"gap sd {gaps.std():.3f} ms | every {p[0]:.4f} ms ({(p[0] / GRID_MS - 1) * 1e6:+.0f} ppm)")
@@ -94,6 +94,9 @@ def delay(path):
         if abs(b - c) < 8 and abs(v - c - 1000 / 3) < 70:
             late.append(v - b - 1000 / 3)
     late = np.array(late)
+    if len(late) < 10:
+        print(f"{Path(path).name}: only {len(late)} pairs of a click and a note")
+        return
     tens = " ".join(f"{late[j:j + 10].mean():+.1f}" for j in range(0, len(late) - 9, 10))
     print(f"{Path(path).name}: {len(late)} pairs, Device later by median {np.median(late):+.2f} ms, 5-95 % "
           f"{np.percentile(late, 5):+.2f} {np.percentile(late, 95):+.2f} | every 10 s: {tens}")

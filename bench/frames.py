@@ -19,8 +19,9 @@ import mido  # noqa: E402
 from protocol import answer, bundle, goodbye, hello, note, read  # noqa: E402
 
 PORT = "Strudelino FM-1"
-SESSION = 5466
-TICKS_PER_S = 4000
+SESSION = 5466                           # any number but 0; this one is easy to tell from a page's in a trace
+TICKS_PER_S = 4000                       # Device time: ticks of 0.25 ms (protocol.md, section 3)
+# what a frame lost, damaged or late on its way shows in; skipped, dropped voices and late blocks are not about frames
 MUST_STAY = ["damaged", "lost", "late", "too late", "full", "refused", "queued"]
 
 
@@ -36,6 +37,7 @@ class Device:
             pass                                   # questions left from before
         self.time = None                           # (Device ticks, our monotonic seconds) at the last question
         self.status = []
+        self.welcome = None
 
     def send(self, frame):
         self.out.send(mido.Message("sysex", data=list(frame[1:-1])))
@@ -76,7 +78,6 @@ def main():
     o = a.parse_args()
 
     d = Device()
-    d.welcome = None
     d.send(hello(0, 1, SESSION))
     d.wait(1.5)
     if not d.welcome or d.welcome["session"] != SESSION or not d.status:
@@ -99,11 +100,14 @@ def main():
         f = bundle(SESSION, seq, *[note(at + k * 8, 93 + k, 0.01, 0.1) for k in range(o.notes)])
         size = len(f)
         d.send(f)
-        if seq % round(o.rate * 10) == 0 and seq:
+        if seq and seq % max(1, round(o.rate * 10)) == 0:
             print(f"  {seq} sent")
     took = time.monotonic() - began
-    d.wait(2.0)                                    # the last statuses come at most twice a second
+    d.wait(2.0)                                    # a status comes when a counter changes, at most twice a second
     d.send(goodbye(SESSION))
+    if time.monotonic() - d.time[1] > 1.5:        # no status is no change, if the Device still asks every second
+        print("the Device stopped asking: its counters are not known")
+        return 1
     end = d.status[-1]["counters"]
     grown = {k: (end[k] - start[k]) % 16384 for k in end}
     print(f"{o.frames} frames of {size} bytes in {took:.1f} s ({o.frames / took:.0f} a second)")

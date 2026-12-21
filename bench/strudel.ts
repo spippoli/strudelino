@@ -9,7 +9,7 @@
 //   clicks   a short sawtooth every 125 ms, recorded from the FM-1's USB audio into OUT/clicks-*.wav
 //   delay    a click in the browser on each beat and a short sawtooth on the Device a third of a second later,
 //            recorded by the computer's default microphone into OUT/delay-*.wav
-//   hang     notes 2 s long, until the window is closed: stop, close the tab or pull the cable, and listen
+//   hang     notes 8 s long, until the window is closed: stop, close the tab or pull the cable, and listen
 // --secs S   how long clicks and delay record (default 60). --heavy adds a heavy pattern, quiet, with visuals.
 // --latency  adds lino.latencyMs(MS) to the code.
 import { spawn } from 'node:child_process';
@@ -32,6 +32,11 @@ if (!mode || !MODES.includes(mode) || !out) {
   console.error(`usage: node bench/strudel.ts ${MODES.join('|')} OUT [--secs S] [--heavy] [--latency MS]`);
   process.exit(2);
 }
+const secs = Number(values.secs);
+if (!(secs > 0)) {
+  console.error(`--secs takes a number of seconds above 0: ${values.secs} is not one`);
+  process.exit(2);
+}
 mkdirSync(out, { recursive: true });
 
 const FILE = fileURLToPath(new URL('dist/strudelino.js', library));
@@ -46,7 +51,7 @@ const PATTERNS: Record<string, string> = {
   clicks: `setcps(1)\n$: note("a5*8").s("sawtooth").clip(.5).lino()`,
   // one cycle a second: the browser's click on the beat, the Device's c7 a third later, both short and bright
   delay: `setcps(1)\n$: s("white ~ ~").attack(0).decay(.006).sustain(0).hpf(3000)\n$: note("~ c7 ~").s("sawtooth").clip(.05).lino()`,
-  hang: `$: note("<a2 e2>").s("sawtooth").lino()`,
+  hang: `$: note("<a2 e2>").slow(4).s("sawtooth").lino()`, // 8 s each: a release on stop is plain
 };
 const code =
   `await import('${ADDRESS}')\n` +
@@ -90,10 +95,16 @@ const recorder =
     : spawn('parecord', ['--device=@DEFAULT_SOURCE@', '--rate=48000', '--channels=2', '--format=s16le', '--file-format=wav', file], {
         stdio: 'inherit',
       });
-const secs = Number(values.secs);
+const ended = new Promise((resolve) => recorder.on('close', resolve));
+recorder.on('error', async (e) => {
+  console.error(`cannot record: ${e.message}`);
+  await browser.close();
+  process.exit(1);
+});
 console.log(`recording ${secs} s into ${file}`);
 await wait(secs * 1000);
 recorder.kill('SIGINT');
+await ended; // the WAV is whole only when the recorder has ended
 await page.keyboard.press('Control+.');
 await wait(500);
 await browser.close();

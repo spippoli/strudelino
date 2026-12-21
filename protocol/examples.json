@@ -1042,7 +1042,7 @@
     {
       "name": "status after a welcome: two cores, nothing counted",
       "direction": "to page",
-      "bytes": "F0 7D 55 43 24 34 02 09 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 5A F7",
+      "bytes": "F0 7D 55 43 24 34 02 0A 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 59 F7",
       "meaning": {
         "type": "status",
         "session": 4660,
@@ -1056,14 +1056,15 @@
           "refused": 0,
           "skipped": 0,
           "dropped voices": 0,
-          "late blocks": 0
+          "late blocks": 0,
+          "queued": 0
         }
       }
     },
     {
       "name": "status on one core, with counts",
       "direction": "to page",
-      "bytes": "F0 7D 55 43 24 34 01 09 00 01 00 02 00 03 00 04 00 05 00 06 00 07 00 08 7F 7F 39 F7",
+      "bytes": "F0 7D 55 43 24 34 01 0A 00 01 00 02 00 03 00 04 00 05 00 06 00 07 00 08 7F 7F 00 09 2F F7",
       "meaning": {
         "type": "status",
         "session": 4660,
@@ -1077,14 +1078,15 @@
           "refused": 6,
           "skipped": 7,
           "dropped voices": 8,
-          "late blocks": 16383
+          "late blocks": 16383,
+          "queued": 9
         }
       }
     },
     {
-      "name": "status from a newer Device with a tenth counter",
+      "name": "status from a newer Device with an eleventh counter",
       "direction": "to page",
-      "bytes": "F0 7D 55 43 24 34 02 0A 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 05 54 F7",
+      "bytes": "F0 7D 55 43 24 34 02 0B 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 05 53 F7",
       "meaning": {
         "type": "status",
         "session": 4660,
@@ -1098,7 +1100,8 @@
           "refused": 0,
           "skipped": 0,
           "dropped voices": 0,
-          "late blocks": 0
+          "late blocks": 0,
+          "queued": 0
         },
         "extra": [
           5

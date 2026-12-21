@@ -62,7 +62,7 @@ export const SOUNDS = {
 const SOUND_BY_NUMBER = Object.fromEntries(Object.entries(SOUNDS).map(([n, v]) => [v, n]));
 
 // --- section 9: to the page -------------------------------------------------------------------------------------
-export const COUNTERS = ['damaged', 'lost', 'late', 'too late', 'full', 'refused', 'skipped', 'dropped voices', 'late blocks'];
+export const COUNTERS = ['damaged', 'lost', 'late', 'too late', 'full', 'refused', 'skipped', 'dropped voices', 'late blocks', 'queued'];
 export const ENCODERS = ['KNOB 1', 'KNOB 2', 'KNOB 3', 'KNOB 4', 'SELECT', 'ALGORITHM', 'PRESETS'];
 export const BUTTONS = ['PLAY', 'SAVE', 'HOME', 'FX', 'SEL', 'ENV', 'LFO', 'EDIT', 'GLO', 'OCT-', 'OCT+', 'ARP', 'SEQ', 'REC'];
 const BLOCKS = ['none', 'sounds', 'muted'];

@@ -271,9 +271,16 @@ video, publish the posts and submit to the Hub.
 Each item belongs to the stage that can settle it.
 
 **Stage 1**
-- The fixed delay correction with real time-stamped notes, and the clock kept aligned by the Device's questions.
-- Whether the simulator's `--serve` mode passes our plain MIDI messages out. It may need a small change.
+
+Checked on the user's FM-1 on 2026-12-21 ([results](https://github.com/spippoli/strudelino/issues/48)): the fixed
+correction, the clock kept aligned, the frames read in the interrupt, and no note left hanging. The simulator's
+`--serve` mode passes our plain MIDI out (`library/tests/simulated.test.ts`). Still open:
+
 - The Library loaded from jsDelivr, since nothing is published.
+- In the first 40 seconds after play, notes are up to 11 ms off, and up to 19 ms with a heavy page. After that they
+  stay within 0.5 ms (2 ms with the heavy page). Whether this comes from Strudel's own estimate or from our clock.
+- Once, after a stop of about 7 seconds, nothing reached the page from the Device for 10 seconds, so the Device ended
+  the session and the notes after play were silent. Not seen again, on the FM-1 or in a test.
 
 **Stage 2**
 - Cost, load and sound on the FM-1 of the new clip, and of `vib`, `penv` and extra envelopes.

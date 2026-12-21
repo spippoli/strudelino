@@ -3,7 +3,7 @@
 How the Library and the Device talk over USB MIDI. Firmware and Library both follow this file. Change both sides, their
 tests and [`examples.json`](examples.json) in the same PR.
 
-**Protocol version 0.1.** Not yet run on an FM-1. SPDX-License-Identifier: GPL-3.0-or-later.
+**Protocol version 0.1.** Run on the user's FM-1 on 2026-12-21. SPDX-License-Identifier: GPL-3.0-or-later.
 
 Words such as Device, Library, Part, Kit, Binding and Block are defined in the [glossary](../GLOSSARY.md). What the
 protocol must carry comes from section 4 of the [first release spec](../docs/spec/first-release.md). The reasons are in
@@ -538,6 +538,10 @@ belong to its Part, or that the Device does not know, is silent and counted as *
 | 6 *skipped* | unknown frame types, records, controls and sounds |
 | 7 *dropped voices* | voices dropped to keep the audio on time |
 | 8 *late blocks* | audio blocks finished late |
+| 9 *queued* | frames of ours that reached the platform's own SysEx queue instead of being read in the USB interrupt |
+
+*queued* stays 0 on a sound firmware. It grows only if an update of the platform breaks the way our frames are kept
+out of its queue, where they would take the place of a firmware update's. Those frames are dropped.
 
 The Device sends a status after each welcome, and when a counter or `cores` changes, at most twice a second. The
 Library writes a line in Strudel's log when a counter grows, at most once for each kind at each evaluation.
@@ -576,6 +580,7 @@ acts on it. Nothing is sent again: a note sent again would be late.
 | The waiting list is full: room for at least 64 timed records | the new record is dropped | *full* |
 | A frame from a session not in control, or a bundle before any hello | dropped | *refused* |
 | An unknown frame type, record, control or sound | skipped, the rest is used | *skipped* |
+| A frame of ours in the platform's SysEx queue, not read in the interrupt | dropped | *queued* |
 | A lost encoder message | the next count, or the next question, repairs it | - |
 | A lost button or key message towards the page | not repaired. Keys do not affect the page | - |
 | A lost answer | the session goes on. Five seconds without any answer end it | - |

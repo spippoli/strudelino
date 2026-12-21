@@ -248,6 +248,14 @@ test("the Device's counts that grow are told in the log, from the status after t
   assert.match(warned[5]!, /2 notes reached the Device late/, 'counts wrap at 16384');
 });
 
+test('a frame of ours in the platform\'s queue is told as a firmware fault to report', async (t) => {
+  const { fake, warned } = await playing(t);
+  const zero = Object.fromEntries(COUNTERS.map((name) => [name, 0]));
+  fake.deliver(write.status({ session: SESSION, cores: 2, counters: { ...zero, queued: 3 } }));
+  assert.deepEqual(warned.map((w) => w.split(':')[0]), ['queued']);
+  assert.match(warned[0]!, /3 frames .* firmware.* report/);
+});
+
 test('a release goes at once in a bundle of its own, after the notes already sent, and drops those not yet sent', async (t) => {
   const { fake, device } = await playing(t);
   device.play({ at: 500, pitch: 45, duration: 0.25, gain: 0.8 });

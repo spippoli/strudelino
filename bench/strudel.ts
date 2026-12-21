@@ -39,7 +39,7 @@ if (!(secs > 0)) {
 }
 mkdirSync(out, { recursive: true });
 
-const FILE = fileURLToPath(new URL('dist/strudelino.js', library));
+const FILE = fileURLToPath(new URL('dist/strudelino.min.js', library));
 const ADDRESS = 'https://cdn.jsdelivr.net/npm/strudelino@0.0.0'; // answered with FILE: nothing is asked to jsDelivr
 /** what the browser plays, very quietly, with visuals: the "heavy page" of the prototype of issue 21 */
 const HEAVY = `

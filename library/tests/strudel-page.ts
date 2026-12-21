@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// The live https://strudel.cc in Chrome, as the tests that need the network use it.
+import assert from 'node:assert/strict';
+import type { Browser } from 'playwright-core';
+
+/**
+ * Opens https://strudel.cc in a new context of `browser`, keeping Strudel's log and listening to the speakers.
+ * With `serve`, the browser gets `serve.file` for any address that starts with `serve.address`, and asks nothing of it.
+ */
+export async function openStrudel(browser: Browser, serve?: { address: string; file: string }) {
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  if (serve) {
+    const { address, file } = serve;
+    await page.route(`${address}**`, (route) =>
+      route.fulfill({ path: file, contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' } }),
+    );
+  }
+  await page.addInitScript(listen);
+  await page.goto('https://strudel.cc/');
+  await page.waitForFunction(() => {
+    const g = globalThis as any;
+    return g.strudelMirror && g.Pattern && g.registerSound;
+  });
+  await page.click('.cm-content'); // Chrome allows sound only after a click
+
+  const log = () => page.evaluate(() => (globalThis as any).test.log as string[]);
+  return {
+    page,
+    errors,
+    log,
+    lino: async () => (await log()).filter((message) => message.startsWith('[lino]')),
+    /** evaluates as the user does, then lets it play for a while */
+    async evaluate(code: string) {
+      const evaluations = async () => (await log()).filter((message) => message.startsWith('[eval]')).length;
+      const earlier = await evaluations();
+      await page.evaluate((c) => (globalThis as any).strudelMirror.setCode(c), code);
+      await page.keyboard.press('Control+Enter');
+      const deadline = Date.now() + 15_000;
+      while ((await evaluations()) === earlier) {
+        assert.ok(Date.now() < deadline, 'Strudel did not evaluate the code');
+        await page.waitForTimeout(50);
+      }
+      await page.waitForTimeout(4000);
+    },
+    evalError: () => page.evaluate(() => (globalThis as any).strudelMirror.repl.state.evalError?.message as string | undefined),
+    /** the loudest level at each frequency over the next two seconds, in dB */
+    levels: (frequencies: number[]) =>
+      page.evaluate((hz) => (globalThis as any).test.levels(hz) as Promise<number[]>, frequencies),
+  };
+}
+
+/** Runs in the page before Strudel: keeps its log, and listens to what reaches the speakers. */
+function listen() {
+  const log: string[] = [];
+  const analysers: AnalyserNode[] = [];
+  document.addEventListener('strudel.log', (e) => log.push((e as CustomEvent).detail.message));
+
+  const connect = AudioNode.prototype.connect as (...args: unknown[]) => unknown;
+  const heard = new WeakMap<BaseAudioContext, AnalyserNode>();
+  AudioNode.prototype.connect = function (this: AudioNode, ...args: unknown[]) {
+    if (args[0] instanceof AudioDestinationNode && this.context instanceof AudioContext) {
+      let analyser = heard.get(this.context);
+      if (!analyser) {
+        analyser = new AnalyserNode(this.context, { fftSize: 8192, smoothingTimeConstant: 0 });
+        heard.set(this.context, analyser);
+        analysers.push(analyser);
+      }
+      connect.call(this, analyser);
+    }
+    return connect.apply(this, args);
+  } as typeof AudioNode.prototype.connect;
+
+  (globalThis as any).test = {
+    log,
+    async levels(frequencies: number[]) {
+      const loudest = frequencies.map(() => -200);
+      for (let i = 0; i < 40; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        for (const analyser of analysers) {
+          const bins = new Float32Array(analyser.frequencyBinCount);
+          analyser.getFloatFrequencyData(bins);
+          frequencies.forEach((hz, k) => {
+            const bin = Math.round((hz * analyser.fftSize) / analyser.context.sampleRate);
+            loudest[k] = Math.max(loudest[k]!, bins[bin]!);
+          });
+        }
+      }
+      return loudest;
+    },
+  };
+}

@@ -13,7 +13,7 @@ import { readBundle } from './fake-device.ts';
 import * as recording from './recording.ts';
 import { Simulator } from './simulator.ts';
 
-const FILE = fileURLToPath(new URL('../dist/strudelino.js', import.meta.url));
+const FILE = fileURLToPath(new URL('../dist/strudelino.min.js', import.meta.url));
 // The address looks like the users' one, but the browser gets FILE: nothing is asked to jsDelivr.
 const ADDRESS = 'https://cdn.jsdelivr.net/npm/strudelino@0.0.0';
 const LOAD = `await import('${ADDRESS}')\n`;

@@ -12,7 +12,7 @@ import { type Browser, type Page, chromium } from 'playwright-core';
 import * as recording from './recording.ts';
 import { Simulator, type Traffic } from './simulator.ts';
 
-const FILE = fileURLToPath(new URL('../dist/strudelino.js', import.meta.url));
+const FILE = fileURLToPath(new URL('../dist/strudelino.min.js', import.meta.url));
 const PAGE = 'https://strudel.test/';
 const CONNECTED = /^\[lino\] Connected to the Device: Strudelino FM-1 firmware a development build, protocol 0\.1, Library \d+\.\d+\.\d+/;
 const TICKS_PER_MS = 4;
@@ -52,7 +52,7 @@ const STANDIN = `<!doctype html><script type="module">
   globalThis.logger = (message) => test.log.push(message);
   globalThis.strudelMirror = { repl: { scheduler: { setPattern() {}, setStarted() {} }, state: {}, async evaluate() {} } };
   globalThis.getClockBridge = () => ({ getPerformanceTime: (seconds) => seconds * 1000 });
-  await import('${PAGE}strudelino.js');
+  await import('${PAGE}strudelino.min.js');
   new Pattern().lino();
 </script>`;
 

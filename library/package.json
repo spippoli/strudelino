@@ -1,20 +1,48 @@
 {
   "name": "strudelino",
-  "version": "0.0.0",
-  "private": true,
-  "description": "Plays an M-VAVE FM-1 running the Strudelino firmware from strudel.cc",
+  "version": "0.0.1-trial.1",
+  "description": "Trial version, not for use yet: plays an M-VAVE FM-1 running the Strudelino firmware from strudel.cc",
   "license": "AGPL-3.0-or-later",
+  "homepage": "https://github.com/spippoli/strudelino#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/spippoli/strudelino.git",
+    "directory": "library"
+  },
+  "bugs": "https://github.com/spippoli/strudelino/issues",
+  "keywords": [
+    "strudel",
+    "fm-1",
+    "m-vave",
+    "midi",
+    "live-coding"
+  ],
   "type": "module",
+  "main": "./dist/strudelino.min.js",
+  "exports": "./dist/strudelino.min.js",
+  "browser": "./dist/strudelino.min.js",
+  "jsdelivr": "./dist/strudelino.min.js",
+  "unpkg": "./dist/strudelino.min.js",
+  "files": [
+    "dist/strudelino.min.js",
+    "dist/strudelino.min.js.map"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "tag": "trial"
+  },
   "engines": {
     "node": ">=24"
   },
   "scripts": {
     "build": "node build.mjs",
+    "prepack": "npm run build",
     "check": "tsc",
-    "test": "node --test tests/unit.test.ts tests/protocol.test.ts tests/device.test.ts tests/clock.test.ts tests/notes.test.ts",
+    "test": "node --test tests/unit.test.ts tests/protocol.test.ts tests/device.test.ts tests/clock.test.ts tests/notes.test.ts tests/package.test.ts",
     "test:live": "node --test tests/live.test.ts",
     "test:device": "node --test tests/simulated.test.ts",
-    "test:live-device": "node --test tests/live-device.test.ts"
+    "test:live-device": "node --test tests/live-device.test.ts",
+    "test:published": "node --test tests/published.test.ts"
   },
   "devDependencies": {
     "@types/node": "24.19.5",

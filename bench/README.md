@@ -1,0 +1,48 @@
+# Checks on a real FM-1
+
+The scripts that end each stage of the [build order](../docs/spec/first-release.md#build-order) with a check on the
+FM-1. An agent can run them and lead the session; a person connects the FM-1, gives the go-ahead and listens. Results go
+in the stage's issue, and the spec's "Not verified yet" list is updated.
+
+**Writing to the FM-1's flash needs the owner's explicit go-ahead each time, after a full backup.** Every package must
+contain the update loader.
+
+Needs Node 24 with `npm ci` and `npm run build` in `library/`, `make setup package` in `firmware/`, Chrome, `uv`,
+`m-flasher`, and `arecord` and `parecord` (Linux). All commands run from the repo root.
+
+| Script | What it checks |
+|---|---|
+| `strudel.ts` | the built Library on the live strudel.cc, in a Chrome window, playing the FM-1: `play`, `clicks`, `delay`, `hang` |
+| `frames.py` | that every frame of ours is read in the USB interrupt and none reaches the platform's SysEx queue |
+| `analyse.py` | the recordings of `strudel.ts`: `clicks` (evenness and shared clock) and `delay` (against the browser's sound) |
+
+## Before installing
+
+1. **Full backup**, then check it: `m-flasher backup ~/fm1-backups`. It reads the whole flash (1 MiB) and checks it
+   against the chip's CRC. Its `.json` names the flash chip and the firmware that was on the unit.
+2. **The way back**, confirmed before anything is written:
+   - the backup restores the unit as it was: `m-flasher restore BACKUP.bin`
+   - the official firmware's package is at hand (V15 or V16 from M-VAVE): `m-flasher firmware FM-1.fwsc`
+   - both go through the chip's download mode, which is in its ROM: a firmware that does not start does not stop them
+3. **The package**: `make -C firmware package` fails without the update loader. Its identity starts with `FM-1_5466`.
+4. **The go-ahead**, at that moment, then `m-flasher firmware firmware/build/strudelino.fwsc`.
+
+## Stage 1: the first note
+
+Issue [#48](https://github.com/spippoli/strudelino/issues/48). Close every other tab that uses MIDI.
+
+| Acceptance criterion | How |
+|---|---|
+| The pattern is heard from the Device, a key plays a sawtooth | `node bench/strudel.ts play OUT`, then a key, by ear |
+| Frames all read in the interrupt, none in the platform's queue | `uv run --with mido --with python-rtmidi python bench/frames.py`, at the default 100 frames a second and again with `--rate 250`. Repeat after any update of `fm1-base` |
+| Gap between time-stamped notes, against the prototype's 0.05 ms | `node bench/strudel.ts clicks OUT`, then `analyse.py clicks`: `gap sd` |
+| Shared clock, worst error over ten minutes, idle and with a heavy page | `node bench/strudel.ts clicks OUT --secs 600` and again with `--heavy`, then `analyse.py clicks`: `worst` against the line |
+| The fixed correction against Strudel's own sound | The FM-1 beside the computer's speakers, MASTER at half: `node bench/strudel.ts delay OUT --secs 60`, three fresh runs, then `analyse.py delay`. The median should be within about 1 ms of 0. `FIXED_LATENCY_MS` in `library/src/device.ts` is the one place to change |
+| No note hangs after stop, closing the page, pulling the cable | `node bench/strudel.ts hang OUT` each time: press stop, close the tab, pull the cable while a note sounds |
+
+The recordings of `delay` are of a room: they are not published.
+
+`analyse.py` takes the FM-1's audio clock as 44,117.647 Hz, the rate its USB recording really runs at. Read the
+`clicks` figures as follows. `worst` against the line is the worst error of a note's time over the whole recording,
+Strudel's scheduler included. `gap sd` compares neighbours only. `ppm` is the drift between the two clocks that the
+Device's questions correct.

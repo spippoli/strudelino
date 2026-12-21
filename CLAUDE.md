@@ -6,7 +6,7 @@ A new firmware for the M-VAVE FM-1 synth plus a library for strudel.cc, designed
 
 ## Commands
 
-None of them talks to an FM-1.
+None of them talks to an FM-1, except those in `bench/`.
 
 ### Firmware, in `firmware/`
 
@@ -29,6 +29,12 @@ A new simulator script goes in `firmware/tests/*.txt`, with its check in `test_s
 The real firmware in the simulator is the reference Device. `tests/fake-device.ts` stands in only for what it cannot easily do: another protocol version, no answer, MIDI refused.
 
 A page internal that the Library starts to use goes in `NEEDS`, in `src/load.ts`.
+
+### Checks on the FM-1, in `bench/`
+
+The scripts that end a stage with a check on the user's FM-1, and the session's procedure: `bench/README.md`. They talk
+to a real FM-1. `frames.py` checks that our frames are read in the USB interrupt: run it again after any `fm1-base`
+update.
 
 ### Protocol, in `protocol/`
 

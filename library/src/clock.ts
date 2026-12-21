@@ -21,7 +21,7 @@ const AGEING = 200e-6;
 const AGEING_KNOWN = 20e-6;
 /** An estimate this far outside a sample's bounds is wrong for sure, and moves at once. */
 const PROVEN_WRONG = 1;
-/** Until a sample this sure arrives, the estimate takes the best sample as it is: it has not started following. */
+/** Until a sample this sure arrives, or eight samples, the estimate takes the best sample as it is. */
 const SETTLED_DOUBT = 2;
 /** A question this far from where the last one and the time since put it: the Device restarted. */
 const RESTART_TICKS = 500 * TICKS_PER_MS;
@@ -109,7 +109,7 @@ export class Clock {
     const best = carried.reduce((a, b) => (b.doubt < a.doubt ? b : a));
     const bound = best.doubt + PROVEN_WRONG;
     this.from = !this.settled || before === undefined ? best.offset : Math.min(best.offset + bound, Math.max(best.offset - bound, before));
-    this.settled ||= best.doubt <= SETTLED_DOUBT;
+    this.settled ||= best.doubt <= SETTLED_DOUBT || this.history.length >= BEST_OF;
     this.since = now;
     this.target = best.offset;
   }

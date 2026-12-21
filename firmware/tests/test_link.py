@@ -203,6 +203,13 @@ class FramesInTheInterrupt(unittest.TestCase):
         counters = self.counted("unknown", example("a frame of an unknown type is ignored")[0])
         self.assertEqual((counters["skipped"], sum(counters.values())), (1, 1))
 
+    def test_a_frame_of_ours_in_the_platforms_queue_is_dropped_and_counted(self):
+        """On the FM-1 none gets there: the counter shows when an update of fm1-base breaks keeping them out."""
+        queued = f"queue {bytes(answer(SESSION, 99, 0)).hex().upper()}"   # as the platform would hand it over, whole
+        frames, _ = script("queued", ["wait 100", sysex(HELLO), "wait 10", queued, "wait 600"])
+        counters = of(frames, "status")[-1]["counters"]
+        self.assertEqual((counters["queued"], sum(counters.values())), (1, 1))
+
     def test_the_platforms_own_frames_still_reach_it(self):
         frames, sent = script("platform", [
             "wait 100", sysex(HELLO), "wait 10",

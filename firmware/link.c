@@ -22,7 +22,7 @@
 
 enum { T_HELLO = 0x01, T_GOODBYE = 0x02, T_ANSWER = 0x03, T_BUNDLE = 0x10, T_SLIDER_ROW = 0x20, T_PAGE_STATE = 0x21,
        T_KEYS_SOUND = 0x22, T_WELCOME = 0x41, T_QUESTION = 0x42, T_STATUS = 0x43 };
-enum { C_DAMAGED, C_LOST, C_LATE, C_TOO_LATE, C_FULL, C_REFUSED, C_SKIPPED, C_DROPPED_VOICES, C_LATE_BLOCKS, COUNTERS };
+enum { C_DAMAGED, C_LOST, C_LATE, C_TOO_LATE, C_FULL, C_REFUSED, C_SKIPPED, C_DROPPED_VOICES, C_LATE_BLOCKS, C_QUEUED, COUNTERS };
 enum { MISMATCH_NONE, MISMATCH_UPDATE_FIRMWARE, MISMATCH_UPDATE_LIBRARY };
 enum { R_NOTE = 0x01, R_DUCK = 0x02, R_SETTINGS = 0x03, R_KNOB = 0x04, R_RELEASE = 0x05 };
 enum { CTL_GAIN = 1, CTL_LAST = 47, CTL_FOLLOW = 0x7F };   /* control ids (section 8): the ones stage 1 acts on */
@@ -67,6 +67,7 @@ struct frame {
 static struct frame waiting[FRAMES_WAITING];
 static volatile uint32_t frames_in, frames_out;   /* counted by the interrupt, by the main loop */
 static volatile uint32_t rx_damaged, rx_full;     /* the interrupt's counts, which the main loop adds to the others */
+static uint32_t queued;                  /* frames of ours that reached the platform's queue (from_queue) */
 static uint8_t rx[FRAME_MAX];
 static uint32_t rx_n;
 static enum { RX_IDLE, RX_HEAD, RX_OURS } rx_state;
@@ -149,6 +150,16 @@ void app_sysex_byte(uint8_t b)
     frames_in++;
 }
 
+/* A frame of ours that the platform queued instead of leaving it to the interrupt, between F0 and F7: dropped, and
+ * counted as *queued*. Never on the FM-1, unless an update of fm1-base breaks keep_from_platform. */
+static int from_queue(const uint8_t *p, uint32_t n)
+{
+    if (n < 2u || p[0] != 0x7Du || p[1] != 0x55u)
+        return 0;
+    queued++;
+    return 1;
+}
+
 /* Frames the platform does not take, whole, in the main loop. Ours never come here on the FM-1 (keep_from_platform). */
 int app_sysex(const uint8_t *p, uint32_t n)
 {
@@ -168,8 +179,7 @@ int app_sysex(const uint8_t *p, uint32_t n)
     }
     return 1;
 #else
-    (void)p, (void)n;
-    return 0;
+    return from_queue(p, n);
 #endif
 }
 
@@ -468,6 +478,7 @@ static void link_poll(void)
     }
     counters[C_DAMAGED] += d - damaged_seen, damaged_seen = d;
     counters[C_FULL] += full - full_seen, full_seen = full;
+    counters[C_QUEUED] = queued;
     while (frames_out != frames_in) {
         PUBLISH();
         act(&waiting[frames_out % FRAMES_WAITING]);
@@ -504,7 +515,9 @@ static void note_read(uint32_t part, uint32_t time, uint32_t sound, uint32_t pit
  *   notes_read         the note records read since the last time, as their numbers: a line "note part time sound
  *                      pitch duration gain" each, then "ok"
  *   device_time TICKS  Device time from now on, as if the Device had been on that long, then "ok"
- *   record FILE        what the app plays into FILE (notes.c), "record stop" to end it, then "ok" */
+ *   record FILE        what the app plays into FILE (notes.c), "record stop" to end it, then "ok"
+ *   queue HEX          a frame, F0 to F7 in hex without spaces, as the platform's own SysEx queue would hand it to the
+ *                      app on the FM-1 (from_queue), then "ok" */
 int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, const char *d)
 {
     uint32_t i;
@@ -524,6 +537,16 @@ int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, c
     } else if (!strcmp(what, "device_time")) {
         time_update();
         time_now = (uint32_t)strtoul(value, 0, 10) & TICKS_28;
+    } else if (!strcmp(what, "queue")) {
+        uint8_t f[FRAME_MAX];
+        uint32_t n = 0;
+        unsigned x;
+        while (n < FRAME_MAX && sscanf(value + 2u * n, "%2x", &x) == 1)
+            f[n++] = (uint8_t)x;
+        if (n < 2u || !from_queue(f + 1, n - 2u)) {
+            printf("FAIL queue: not a frame of ours: %s\n", value);
+            return 1;
+        }
     } else if (!strcmp(what, "record")) {
         if (!strcmp(value, "stop"))
             record_stop();

@@ -20,7 +20,7 @@ export const compatible = (a: Version, b: Version = { major: MAJOR, minor: MINOR
 export const older = (a: Version, b: Version = { major: MAJOR, minor: MINOR }) =>
   a.major < b.major || (a.major === b.major && a.minor < b.minor);
 
-export const COUNTERS = ['damaged', 'lost', 'late', 'too late', 'full', 'refused', 'skipped', 'dropped voices', 'late blocks'];
+export const COUNTERS = ['damaged', 'lost', 'late', 'too late', 'full', 'refused', 'skipped', 'dropped voices', 'late blocks', 'queued'];
 
 const ID = [0xf0, 0x7d, 0x55];
 const HELLO = 0x01;

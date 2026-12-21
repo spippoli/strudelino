@@ -57,3 +57,13 @@ test('a frame cut short is damaged, and a type of a newer Device is skipped', ()
   assert.deepEqual(protocol.read(Uint8Array.from([...short, (128 - (sum % 128)) % 128, 0xf7])), { damaged: 'short' });
   assert.equal(protocol.read(Uint8Array.from([0xf0, 0x7d, 0x55, 0x50, 0x30, 0xf7])), undefined);
 });
+
+test('before 1.0 every minor version is its own protocol, from 1.0 the minor ones add only', () => {
+  assert.ok(protocol.compatible({ major: 0, minor: 1 }, { major: 0, minor: 1 }));
+  assert.ok(!protocol.compatible({ major: 0, minor: 2 }, { major: 0, minor: 1 }));
+  assert.ok(protocol.compatible({ major: 1, minor: 3 }, { major: 1, minor: 0 }));
+  assert.ok(!protocol.compatible({ major: 2, minor: 0 }, { major: 1, minor: 0 }));
+  assert.ok(protocol.older({ major: 0, minor: 1 }, { major: 0, minor: 2 }));
+  assert.ok(protocol.older({ major: 0, minor: 9 }, { major: 1, minor: 0 }));
+  assert.ok(!protocol.older({ major: 1, minor: 0 }, { major: 0, minor: 9 }));
+});

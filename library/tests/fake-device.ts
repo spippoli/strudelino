@@ -2,6 +2,7 @@
 // A minimal fake Device behind a fake Web MIDI, for what the firmware in the simulator cannot easily do: another
 // protocol version, no answer, MIDI refused. The real firmware is the reference: tests/simulated.test.ts.
 import { PORT_NAME } from '../src/device.ts';
+import { compatible, COUNTERS } from '../src/protocol.ts';
 
 type Listener = (e: { data: Uint8Array; timeStamp: number }) => void;
 
@@ -86,11 +87,10 @@ export class FakeDevice {
     if (data[0] !== 0xf0 || data[3] !== 0x01 || !this.options.answers) return;
     const { major, minor, firmware, cores } = this.options;
     const session = (data[6]! << 7) | data[7]!;
-    const compatible = data[4] === major && (major > 0 || data[5] === minor);
-    if (compatible) this.session = session;
+    if (compatible({ major: data[4]!, minor: data[5]! }, { major, minor })) this.session = session;
     this.question = (this.question + 1) & 127;
     this.deliver(write.welcome({ major, minor, session: this.session, firmware, question: this.question, time: this.clock, encoders: [0, 0, 0, 0, 0, 0, 0] }));
-    const counters = Object.fromEntries(['damaged', 'lost', 'late', 'too late', 'full', 'refused', 'skipped', 'dropped voices', 'late blocks'].map((n) => [n, 0]));
+    const counters = Object.fromEntries(COUNTERS.map((n) => [n, 0]));
     this.deliver(write.status({ session: this.session, cores, counters }));
   }
 }

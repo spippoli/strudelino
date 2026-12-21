@@ -3,8 +3,8 @@
 Loads into the unmodified [strudel.cc](https://strudel.cc) and adds `.lino()` to patterns. When it loads, it asks for
 MIDI with SysEx, finds the Device and says hello: Strudel's log then says that the Device is connected, with the versions
 of the firmware and the Library. It answers the Device's question every second, says which side to update when their
-protocols differ, and tells a page when another one has taken the Device. **No notes are sent yet**: a line that ends
-with `.lino()` is silent, and without a Device Strudel's log says why once per evaluation. The other lines play in the
+protocols differ, and tells a page when another one has taken the Device. **No notes are sent yet**: a Block that ends
+with `.lino()` is silent, and without a Device Strudel's log says why once per evaluation. The other Blocks play in the
 browser as usual. It has been tested with the firmware in the simulator only, never with an FM-1, and is not published
 yet.
 

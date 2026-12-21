@@ -75,6 +75,18 @@ test('a MIDI failure other than a refusal has its own message', async (t) => {
   assert.match(device.notice()!, /^No Device is connected: MIDI could not be opened/);
 });
 
+test('a port that cannot be opened gives the same message as other MIDI failures', async (t) => {
+  const access = new FakeDevice().access();
+  const input = access.inputs.get('b')!;
+  (input as { open: () => Promise<MIDIPort> }).open = async () => {
+    throw new DOMException('The port is busy', 'InvalidAccessError');
+  };
+  const { device, log } = await start(t, async () => access);
+  assert.equal(device.state, 'failed');
+  assert.deepEqual(log, []);
+  assert.match(device.notice()!, /^No Device is connected: MIDI could not be opened/);
+});
+
 test('a question without a session after a connection means that the Device ended it', async (t) => {
   const fake = new FakeDevice();
   const { device } = await start(t, async () => fake.access());

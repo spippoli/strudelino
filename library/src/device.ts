@@ -37,7 +37,7 @@ export interface Options {
 
 export interface Device {
   readonly state: State;
-  /** What the log says at each evaluation that has .lino() lines while no notes can go to the Device. */
+  /** What the log says at each evaluation that has Blocks with .lino() while no notes can go to the Device. */
   notice(): string | undefined;
   /** Tells the Device that this page is going. */
   goodbye(): void;
@@ -86,9 +86,8 @@ export function connect(options: Options): Device {
     clearTimeout(retry);
     const firmware = w.firmware.every((n) => n === 0) ? 'a development build' : version(w.firmware);
     const theirs = version([w.major, w.minor]);
-    const compatible = w.major === protocol.MAJOR && (protocol.MAJOR > 0 || w.minor === protocol.MINOR);
-    if (!compatible) {
-      const older = w.major * 128 + w.minor < protocol.MAJOR * 128 + protocol.MINOR ? 'the firmware' : 'Strudelino';
+    if (!protocol.compatible(w)) {
+      const older = protocol.older(w) ? 'the firmware' : 'Strudelino';
       state = 'mismatch';
       mismatch =
         `The Device speaks protocol ${theirs} (firmware ${firmware}) and Strudelino ${options.version} speaks ` +
@@ -159,9 +158,8 @@ export function connect(options: Options): Device {
     sayHello(0);
   }
 
-  start().catch((e: unknown) => {
-    state = 'absent';
-    log(`Cannot reach the Device: ${(e as Error)?.message ?? e}`);
+  start().catch(() => {
+    state = 'failed'; // the Device's port could not be opened
   });
 
   return {

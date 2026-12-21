@@ -6,6 +6,20 @@ export const MAJOR = 0;
 export const MINOR = 1;
 /** A 14-bit field without a value. */
 export const NONE = 16383;
+/** A protocol version, as hello and welcome carry it. */
+export interface Version {
+  major: number;
+  minor: number;
+}
+
+/** Whether two sides speak to each other: the same major, and before 1.0 the same minor too. */
+export const compatible = (a: Version, b: Version = { major: MAJOR, minor: MINOR }) =>
+  a.major === b.major && (a.major > 0 || a.minor === b.minor);
+
+/** Whether version a comes before version b. */
+export const older = (a: Version, b: Version = { major: MAJOR, minor: MINOR }) =>
+  a.major < b.major || (a.major === b.major && a.minor < b.minor);
+
 export const COUNTERS = ['damaged', 'lost', 'late', 'too late', 'full', 'refused', 'skipped', 'dropped voices', 'late blocks'];
 
 const ID = [0xf0, 0x7d, 0x55];

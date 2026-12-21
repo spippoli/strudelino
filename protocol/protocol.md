@@ -3,7 +3,7 @@
 How the Library and the Device talk over USB MIDI. Firmware and Library both follow this file. Change both sides, their
 tests and [`examples.json`](examples.json) in the same PR.
 
-**Protocol version 0.1.** Not yet run on an FM-1. SPDX-License-Identifier: GPL-3.0-or-later.
+**Protocol version 0.1.** Run on the user's FM-1 on 2026-12-21. SPDX-License-Identifier: GPL-3.0-or-later.
 
 Words such as Device, Library, Part, Kit, Binding and Block are defined in the [glossary](../GLOSSARY.md). What the
 protocol must carry comes from section 4 of the [first release spec](../docs/spec/first-release.md). The reasons are in

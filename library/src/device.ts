@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The Library's side of the session with the Device (protocol/protocol.md, section 5): it finds the Device's MIDI
-// ports, says hello, answers the Device's question every second, and says goodbye when the page goes.
+// The Library's side of the session with the Device (protocol/protocol.md, sections 5 to 7): it finds the Device's MIDI
+// ports, says hello, answers the Device's question every second and keeps the clock it shares with it, sends the notes
+// of each scheduler pass in timed bundles, and says goodbye when the page goes.
+import { Clock } from './clock.ts';
 import * as protocol from './protocol.ts';
 
 /** The Device's MIDI ports are named so (fm1.toml's usb_product), with what the system adds after it. */
@@ -8,6 +10,14 @@ export const PORT_NAME = 'Strudelino FM-1';
 const WELCOME_WAIT_MS = 500;
 const HELLO_RETRIES = 3;
 const TICKS_PER_MS = 4;
+/**
+ * Device time runs this much later than the page's sound would: without it the Device is heard about 3 ms early
+ * (spippoli/strudelino#34).
+ */
+export const FIXED_LATENCY_MS = 3.5;
+/** Frames to the Device in any second, at most: on Linux, more than the Device reads are lost (section 10). */
+export const FRAMES_A_SECOND = 100;
+const DEFAULT_GAIN = protocol.KINDS.gain(0.8);
 
 export type State =
   | 'looking' // asking for MIDI, or waiting for a welcome
@@ -33,6 +43,18 @@ export interface Options {
   session?: number;
   /** Plain MIDI from the Device: encoders, buttons and keys. */
   plain?: (data: Uint8Array) => void;
+  /** A message for the log once per evaluation, under its key. The log when not given. */
+  warn?: (key: string, message: string) => void;
+}
+
+/** A note for the Device: when it starts on the page's clock, in ms, as the page's own sound would. */
+export interface Timed {
+  at: number;
+  /** MIDI note, with fractions */
+  pitch: number;
+  /** seconds from the start to the release */
+  duration: number;
+  gain: number;
 }
 
 export interface Device {
@@ -41,6 +63,8 @@ export interface Device {
   notice(): string | undefined;
   /** Tells the Device that this page is going. */
   goodbye(): void;
+  /** A note to play. The notes of one scheduler pass, given one after the other, travel together. */
+  play(note: Timed): void;
 }
 
 const NOTICES: Partial<Record<State, string>> = {
@@ -68,6 +92,11 @@ export function connect(options: Options): Device {
   let output: MIDIOutput | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let saidCores = false;
+  const clock = new Clock();
+  let seq = 0;
+  let pending: Timed[] = [];
+  const sentAt: number[] = []; // when the frames of the last second went
+  const warn = options.warn ?? ((_key: string, message: string) => log(message));
 
   const send = (data: Uint8Array) => output?.send(data);
   /** at once, with the ticks the page held the question since it arrived */
@@ -99,13 +128,18 @@ export function connect(options: Options): Device {
     if (state !== 'connected') {
       state = 'connected';
       log(`Connected to the Device: Strudelino FM-1 firmware ${firmware}, protocol ${theirs}, Library ${options.version}.`);
+      clock.reset(); // the clock starts again, and so does the count of bundles
+      seq = 0;
     }
+    clock.question({ ...w, roundtrip: null }, arrived);
     reply(w.question, arrived); // (also the welcome to another page's hello of another protocol: this page keeps the session)
   }
 
   function question(q: protocol.Question, arrived: number) {
     if (q.session === session) {
-      if (state === 'connected') reply(q.question, arrived);
+      if (state !== 'connected') return;
+      reply(q.question, arrived);
+      clock.question(q, arrived);
       return;
     }
     if (state !== 'connected') return;
@@ -158,6 +192,47 @@ export function connect(options: Options): Device {
     sayHello(0);
   }
 
+  /** Whether a frame may go now: at most FRAMES_A_SECOND in any second. */
+  function room() {
+    const t = now();
+    while (sentAt.length && t - sentAt[0]! >= 1000) sentAt.shift();
+    if (sentAt.length >= FRAMES_A_SECOND) return false;
+    sentAt.push(t);
+    return true;
+  }
+
+  /** The notes of one scheduler pass, in as few bundles as fit. */
+  function flush() {
+    const notes = pending;
+    pending = [];
+    if (state !== 'connected') return;
+    const records: number[][] = [];
+    for (const n of notes) {
+      const time = clock.ticks(n.at + FIXED_LATENCY_MS);
+      if (time === undefined) continue; // (only just after a welcome, before the first round trip)
+      const gain = protocol.KINDS.gain(n.gain);
+      records.push(protocol.note({
+        part: 1, time, sound: 'sawtooth', pitch: n.pitch, duration: n.duration,
+        controls: gain === DEFAULT_GAIN ? undefined : { gain: n.gain },
+      }));
+    }
+    let size = protocol.BUNDLE_EDGES;
+    let group: number[][] = [];
+    const go = () => {
+      if (!group.length) return;
+      if (room()) send(protocol.bundle(session, seq++ & 127, group));
+      else warn('frames', 'Too many notes at once for the Device: some are left out.');
+      group = [];
+      size = protocol.BUNDLE_EDGES;
+    };
+    for (const r of records) {
+      if (size + r.length > protocol.MAX_FRAME) go();
+      group.push(r);
+      size += r.length;
+    }
+    go();
+  }
+
   start().catch(() => {
     state = 'failed'; // the Device's port could not be opened
   });
@@ -169,6 +244,11 @@ export function connect(options: Options): Device {
     notice: () => (state === 'mismatch' ? mismatch : NOTICES[state]),
     goodbye() {
       if (state === 'connected') send(protocol.goodbye(session));
+    },
+    play(note) {
+      if (state !== 'connected') return;
+      if (!pending.length) queueMicrotask(flush);
+      pending.push(note);
     },
   };
 }

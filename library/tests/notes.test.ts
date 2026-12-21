@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// A note's value, as Strudel's patterns give it, into what the Device plays: Strudel's rules for pitch and level.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { sound } from '../src/notes.ts';
+
+test('a sawtooth note: its pitch from a note name or number, its level from gain and velocity', () => {
+  assert.deepEqual(sound({ note: 'a2', s: 'sawtooth' }), { sound: 'sawtooth', pitch: 45, gain: 0.8 });
+  assert.deepEqual(sound({ note: 45.5, s: 'saw', gain: 0.5 }), { sound: 'sawtooth', pitch: 45.5, gain: 0.5 });
+  assert.deepEqual(sound({ note: 'c4', s: 'sawtooth', gain: 0.5, velocity: 0.5 }), { sound: 'sawtooth', pitch: 60, gain: 0.25 });
+  assert.deepEqual(sound({ note: 60, s: 'sawtooth', velocity: 0.5 }), { sound: 'sawtooth', pitch: 60, gain: 0.4 });
+});
+
+test('note names follow Strudel: sharps and flats in any number, octave 3 when none is given', () => {
+  const pitch = (note: string) => (sound({ note, s: 'sawtooth' }) as { pitch: number }).pitch;
+  assert.equal(pitch('c'), 48);
+  assert.equal(pitch('C#4'), 61);
+  assert.equal(pitch('eb3'), 51);
+  assert.equal(pitch('fs2'), 42);
+  assert.equal(pitch('bf1'), 34);
+  assert.equal(pitch('c##-1'), 2);
+});
+
+test('without note: freq, else note 36, as Strudel synths; octave adds octaves', () => {
+  const pitch = (value: Record<string, unknown>) => (sound({ s: 'sawtooth', ...value }) as { pitch: number }).pitch;
+  assert.equal(pitch({ freq: 440 }), 69);
+  assert.ok(Math.abs(pitch({ freq: 110 * 2 ** (1 / 24) }) - 45.5) < 1e-9);
+  assert.equal(pitch({}), 36);
+  assert.equal(pitch({ note: 'a2', octave: 1 }), 57);
+  assert.equal(pitch({ note: 45, octave: -2 }), 21);
+});
+
+test('a pitch the Device cannot play is clamped, a level below 0 is 0', () => {
+  assert.equal((sound({ s: 'sawtooth', note: 140 }) as { pitch: number }).pitch, 127.99);
+  assert.equal((sound({ s: 'sawtooth', note: -3 }) as { pitch: number }).pitch, 0);
+  assert.equal((sound({ s: 'sawtooth', gain: -1 }) as { gain: number }).gain, 0);
+});
+
+test('any other sound is left out and named: for now the Device plays only sawtooth', () => {
+  assert.deepEqual(sound({ note: 'a2', s: 'triangle' }), { missing: 'triangle' });
+  assert.deepEqual(sound({ note: 'a2', s: 'gm_piano' }), { missing: 'gm_piano' });
+  assert.deepEqual(sound({ note: 'a2' }), { missing: 'triangle' }, "Strudel's default sound");
+});
+
+test('a note that is not one is left out and named', () => {
+  assert.deepEqual(sound({ note: 'h2', s: 'sawtooth' }), { invalid: 'h2' });
+  assert.deepEqual(sound({ note: 'a2', s: 'sawtooth', gain: 'loud' }), { invalid: 'loud' });
+});

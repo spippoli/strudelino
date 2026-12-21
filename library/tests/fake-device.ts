@@ -76,10 +76,30 @@ export class FakeDevice {
     for (const listener of this.listeners) listener({ data, timeStamp });
   }
 
-  /** A question every second, as the Device asks it. */
-  ask(session = this.session, timeStamp = 0) {
+  /** A question every second, as the Device asks it, arriving at `timeStamp`. Device time is `clock` at time stamp 0. */
+  ask(session = this.session, timeStamp = 0, roundtrip: number | null = null) {
     this.question = (this.question + 1) & 127;
-    this.deliver(write.question({ session, question: this.question, time: this.clock, roundtrip: null, encoders: [0, 0, 0, 0, 0, 0, 0] }), timeStamp);
+    const time = this.clock + Math.round(timeStamp * 4);
+    this.deliver(write.question({ session, question: this.question, time, roundtrip, encoders: [0, 0, 0, 0, 0, 0, 0] }), timeStamp);
+  }
+
+  /** The bundles the page sent: their seq, and their notes with the low 14 bits of their time and their controls. */
+  bundles() {
+    return this.frames(0x10).map((d) => {
+      const notes: { part: number; time: number; sound: number; pitch: number; duration: number; controls: number[] }[] = [];
+      for (let i = 7; i < d.length - 2;) {
+        const length = (d[i + 1]! << 7) | d[i + 2]!;
+        const p = d.subarray(i + 3, i + 3 + length);
+        if (d[i] === 0x01) {
+          notes.push({
+            part: p[0]!, time: (p[1]! << 7) | p[2]!, sound: p[3]!, pitch: (p[4]! << 7) | p[5]!, duration: (p[6]! << 7) | p[7]!,
+            controls: Array.from(p.subarray(8)),
+          });
+        }
+        i += 3 + length;
+      }
+      return { seq: d[6]!, size: d.length, notes };
+    });
   }
 
   private receive(data: Uint8Array) {

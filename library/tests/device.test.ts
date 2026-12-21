@@ -3,7 +3,7 @@
 // cannot easily give. Each case that leaves the notes silent has its own message.
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import { connect, type Options } from '../src/device.ts';
+import { connect, FIXED_LATENCY_MS, type Options } from '../src/device.ts';
 import { FakeDevice, write } from './fake-device.ts';
 
 const SESSION = 4660;
@@ -163,4 +163,73 @@ test('plain MIDI from the Device reaches the Library', async (t) => {
   await start(t, async () => fake.access(), { plain: (data) => plain.push([...data]) });
   fake.deliver(Uint8Array.from([0x9f, 57, 64]));
   assert.deepEqual(plain, [[0x9f, 57, 64]]);
+});
+
+// --- notes ----------------------------------------------------------------------------------------------------
+// The fake Device's time is 1000 ticks (250 ms) at the page's 0. Its question after the welcome comes back in 2 ms,
+// half of which the Library takes as the way there: for it, Device time in ms is the page's plus 251.
+
+/** A connected Library whose clock knows the Device's time: its page clock is `page.now`. */
+async function playing(t: TestContext, more: Partial<Options> = {}) {
+  const fake = new FakeDevice();
+  const page = { now: 0 };
+  const warned: string[] = [];
+  const { device, log } = await start(t, async () => fake.access(), {
+    now: () => page.now, warn: (key, message) => warned.push(`${key}: ${message}`), ...more,
+  });
+  fake.ask(SESSION, 1, 8); // the question after the answer to the welcome, with its round trip of 2 ms
+  return { fake, device, page, log, warned };
+}
+
+const pass = () => new Promise<void>((resolve) => queueMicrotask(resolve));
+const ticks = (pageMs: number) => Math.round((pageMs + 251 + FIXED_LATENCY_MS) * 4) & 16383;
+
+test('the notes of one scheduler pass go in one bundle, at Device time, counted from 0', async (t) => {
+  const { fake, device } = await playing(t);
+  device.play({ at: 500, pitch: 45, duration: 0.25, gain: 0.8 });
+  device.play({ at: 600.25, pitch: 57.5, duration: 1, gain: 0.5 });
+  await pass();
+  device.play({ at: 700, pitch: 45, duration: 0.25, gain: 0.8 });
+  await pass();
+  const [first, second] = fake.bundles();
+  assert.deepEqual(fake.bundles().map((b) => b.seq), [0, 1]);
+  assert.deepEqual(first!.notes.map((n) => [n.part, n.sound, n.time, n.pitch]), [[1, 1, ticks(500), 45 * 128], [1, 1, ticks(600.25), 57.5 * 128]]);
+  assert.deepEqual(first!.notes.map((n) => n.controls), [[], [1, 16, 0]], 'gain only when not 0.8');
+  assert.equal(second!.notes[0]!.time, ticks(700));
+});
+
+test('notes that do not fit in one frame go in several, each at most 240 bytes', async (t) => {
+  const { fake, device } = await playing(t);
+  for (let i = 0; i < 40; i++) device.play({ at: 500 + i, pitch: 45, duration: 0.25, gain: 0.5 });
+  await pass();
+  const bundles = fake.bundles();
+  assert.equal(bundles.reduce((n, b) => n + b.notes.length, 0), 40);
+  assert.equal(bundles.length, 3, '17 notes of 14 bytes in each');
+  assert.ok(bundles.every((b) => b.size <= 240));
+});
+
+test('at most 100 frames go in any second, and the log says that notes were left out', async (t) => {
+  const { fake, device, page, warned } = await playing(t);
+  // a dense pattern: 200 notes in each pass, 12 frames, ten passes a second, for two seconds
+  for (let k = 0; k < 20; k++) {
+    page.now = 10 + k * 100;
+    for (let i = 0; i < 200; i++) device.play({ at: page.now + 200, pitch: 45, duration: 0.05, gain: 0.5 });
+    await pass();
+  }
+  const times = fake.bundles().length;
+  assert.ok(times <= 200 && times >= 150, `${times} frames in two seconds`);
+  assert.ok(warned.length >= 1 && warned.every((w) => w.startsWith('frames: ')), warned.join('\n'));
+});
+
+test('no notes go before the first round trip, nor when this page has lost the Device', async (t) => {
+  const fake = new FakeDevice();
+  const { device } = await start(t, async () => fake.access(), { now: () => 0 });
+  device.play({ at: 500, pitch: 45, duration: 0.25, gain: 0.8 });
+  await pass();
+  assert.equal(fake.frames(0x10).length, 0, 'only the welcome so far: no round trip');
+  fake.ask(SESSION, 1, 8);
+  fake.ask(1111, 2);
+  device.play({ at: 500, pitch: 45, duration: 0.25, gain: 0.8 });
+  await pass();
+  assert.equal(fake.frames(0x10).length, 0);
 });

@@ -76,13 +76,13 @@ function webMidi(page: Page, version: string, warn: Warn): Device {
 
 /**
  * Looks for the Device and adds `.lino()` to the page's patterns. Throws, leaving the page as it was, if that is not
- * possible. `device` stands in for the Device in tests.
+ * possible. false: a copy of the Library was already running, and stays. `device` stands in for the Device in tests.
  */
 export function load(
   global: object,
   version: string,
   device: (page: Page, warn: Warn) => Device = (page, warn) => webMidi(page, version, warn),
-): void {
+): boolean {
   const missing = NEEDS.filter((path) => find(global, path) == null);
   if (missing.length) {
     throw new Error(
@@ -101,7 +101,7 @@ export function load(
     if (running !== version) {
       page.logger(`[lino] Strudelino ${running} is already running. To use ${version}, reload the page.`);
     }
-    return;
+    return false;
   }
   if (page.lino !== undefined) {
     throw new Error(`[lino] Strudelino ${version} cannot start: something else on this page already uses the name lino`);
@@ -168,6 +168,7 @@ export function load(
       asked = ms;
     },
   });
+  return true;
 }
 
 /**

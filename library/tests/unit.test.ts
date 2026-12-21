@@ -168,9 +168,9 @@ test('a global lino already taken is named and left alone', () => {
 
 test('a second copy of the same version changes nothing and says nothing', () => {
   const { page, Pattern, log } = fakePage();
-  load(page, '1.0.0');
+  assert.equal(load(page, '1.0.0'), true);
   const first = Pattern.prototype.lino;
-  load(page, '1.0.0');
+  assert.equal(load(page, '1.0.0'), false, 'the copy that runs already looked for a newer version');
   assert.equal(Pattern.prototype.lino, first);
   assert.deepEqual(log, []);
 });
@@ -179,7 +179,7 @@ test('a copy of another version leaves the first one running and says so', () =>
   const { page, Pattern, log } = fakePage();
   load(page, '1.0.0');
   const first = Pattern.prototype.lino;
-  load(page, '1.1.0');
+  assert.equal(load(page, '1.1.0'), false);
   assert.equal(Pattern.prototype.lino, first);
   assert.equal(log.length, 1);
   assert.match(log[0]!, /1\.0\.0.*1\.1\.0.*reload/i);

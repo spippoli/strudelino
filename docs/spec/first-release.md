@@ -274,10 +274,10 @@ Each item belongs to the stage that can settle it.
 
 Checked on the user's FM-1 on 2026-12-21 ([results](https://github.com/spippoli/strudelino/issues/48)): the fixed
 correction, the clock kept aligned, the frames read in the interrupt, and no note left hanging. The simulator's
-`--serve` mode passes our plain MIDI out (`library/tests/simulated.test.ts`). Still open:
+`--serve` mode passes our plain MIDI out (`library/tests/simulated.test.ts`). On 2026-12-22 the live strudel.cc loaded
+the trial version `0.0.1-trial.1` from jsDelivr and from unpkg.com, both identical to the build
+([publication](https://github.com/spippoli/strudelino/issues/49)). Still open:
 
-- The Library loaded from jsDelivr. The trial version `0.0.1-trial.1` and the check that follows a publication
-  (`npm run test:published` in `library/`) are ready; nothing is published yet.
 - In the first 40 seconds after play, notes are up to 11 ms off, and up to 19 ms with a heavy page. After that they
   stay within 0.5 ms (2 ms with the heavy page). Whether this comes from Strudel's own estimate or from our clock.
 - Once, after a stop of about 7 seconds, nothing reached the page from the Device for 10 seconds, so the Device ended

@@ -134,6 +134,12 @@ class Timing(unittest.TestCase):
         self.assert_on_time(onsets(x), [2000, 2000 + 1200])
         self.assertEqual(counted(counters), {"damaged": 1, "lost": 2})
 
+    def test_a_bundle_that_comes_again_is_not_counted_as_lost(self):
+        first = bundle(SESSION, 0, note(2000, 69, 0.05, 1))
+        _, counters = play("again", [(START_MS, first), (START_MS + 1, bundle(SESSION, 1, note(2400, 69, 0.05, 1))),
+                                     (START_MS + 2, first)], ms=1000)
+        self.assertNotIn("lost", counted(counters))
+
     def test_the_14_bit_wrap_around_does_not_disturb_the_notes(self):
         # Device time passes 16384 ticks at 4.096 s: notes every 200 ms across it, each sent 300 ms before
         ticks = [15000 + 800 * k for k in range(5)]

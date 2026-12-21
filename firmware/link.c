@@ -385,8 +385,8 @@ static void bundle(const uint8_t *p, uint32_t n)
         counters[C_DAMAGED]++;
         return;
     }
-    if (seq_next != NONE)
-        counters[C_LOST] += (seq - seq_next) & 127u;
+    if (seq_next != NONE && ((seq - seq_next) & 127u) < 64u)
+        counters[C_LOST] += (seq - seq_next) & 127u;   /* (further: one that came again, or out of order) */
     seq_next = (seq + 1u) & 127u;
     time_update();
     for (i = 4; i < n;) {

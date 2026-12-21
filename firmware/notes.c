@@ -194,10 +194,8 @@ static float envelope(struct voice *v)
     default:
         break;
     }
-    if (v->stage != V_RELEASE && v->stage != V_FREE && ++v->held >= v->hold) {
-        v->stage = V_RELEASE;            /* (a note shorter than its attack is released from where it got to) */
-        v->release_step = v->env / (RELEASE * AUDIO_RATE);
-    }
+    if (v->stage != V_RELEASE && v->stage != V_FREE && ++v->held >= v->hold)
+        release_voice(v);                /* (a note shorter than its attack is released from where it got to) */
     return v->env;
 }
 

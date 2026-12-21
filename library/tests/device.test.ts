@@ -247,3 +247,32 @@ test("the Device's counts that grow are told in the log, from the status after t
   assert.match(warned[1]!, /2 bundles of notes never reached the Device/);
   assert.match(warned[5]!, /2 notes reached the Device late/, 'counts wrap at 16384');
 });
+
+test('a release goes at once in a bundle of its own, after the notes already sent, and drops those not yet sent', async (t) => {
+  const { fake, device } = await playing(t);
+  device.play({ at: 500, pitch: 45, duration: 0.25, gain: 0.8 });
+  await pass();
+  device.play({ at: 600, pitch: 45, duration: 0.25, gain: 0.8 });
+  device.release();
+  await pass();
+  assert.deepEqual(fake.bundles().map((b) => [b.seq, b.notes.length, b.releases]), [[0, 1, 0], [1, 0, 1]]);
+  device.play({ at: 700, pitch: 45, duration: 0.25, gain: 0.8 });
+  await pass();
+  assert.deepEqual(fake.bundles().at(-1)!.notes.map((n) => n.time), [ticks(700)], 'notes after it go as usual');
+});
+
+test('a release goes even when the frames of the last second are used up', async (t) => {
+  const { fake, device, page } = await playing(t);
+  page.now = 10;
+  for (let i = 0; i < 2000; i++) device.play({ at: 300, pitch: 45, duration: 0.05, gain: 0.5 });
+  await pass();
+  device.release();
+  assert.equal(fake.bundles().at(-1)!.releases, 1);
+});
+
+test('no release goes while this page does not have the Device', async (t) => {
+  const fake = new FakeDevice({ answers: false });
+  const { device } = await start(t, async () => fake.access());
+  device.release();
+  assert.equal(fake.frames(0x10).length, 0);
+});

@@ -51,6 +51,12 @@ for (const e of noteBundles()) {
   });
 }
 
+test('the Library writes: the release on stop', () => {
+  const e = examples.find((x) => kind(x) === 'bundle' && x.meaning.records.length === 1 && x.meaning.records[0].record === 'release');
+  assert.ok(e, 'the examples hold a bundle with only a release');
+  assert.deepEqual(protocol.bundle(e.meaning.session, e.meaning.seq, [protocol.release()]), bytes(e.bytes));
+});
+
 for (const e of of('to page', 'welcome', 'question', 'status', 'damaged')) {
   test(`the Library reads: ${e.name}`, () => {
     const data = bytes(e.bytes);

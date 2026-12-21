@@ -21,10 +21,11 @@ A new simulator script goes in `firmware/tests/*.txt`, with its check in `test_s
 - `npm ci`: once per clone or worktree. Needs Node 24 or later.
 - `npm run check`: types.
 - `npm test`: unit tests, on a stand-in for Strudel's page.
-- `npm run build`: builds `dist/strudelino.js`, and fails if it contains or loads code that is not ours.
+- `npm run build`: builds `dist/strudelino.min.js` with its source map, and fails if it contains or loads code that is not ours.
 - `npm run test:live`: the built file on the live strudel.cc, in a muted Chrome. Needs the network and a build first.
 - `npm run test:device`: the built file in Chrome, on a stand-in for Strudel's page, talking to the firmware in the simulator. Needs a build first, and `make setup simulator` in `firmware/`.
 - `npm run test:live-device`: the built file on the live strudel.cc, playing a pattern on the firmware in the simulator, which records it. Needs the network, a build and the simulator.
+- `npm run test:published`: after a publication, the live strudel.cc loads this version from jsDelivr and unpkg.com, and both give the local build. Needs the network. How to publish: `library/PUBLISHING.md`.
 
 The real firmware in the simulator is the reference Device. `tests/fake-device.ts` stands in only for what it cannot easily do: another protocol version, no answer, MIDI refused.
 

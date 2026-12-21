@@ -24,7 +24,9 @@ when it loads, and says so in one line of Strudel's log, with the new `import` l
 - A tag `library-v1.0.0` makes CI test, build and stage the version. It goes out only when a person approves it on npm.
 - Right after that, CI loads the jsDelivr address and compares it with the build, which also makes jsDelivr store it.
   The same file is attached to the GitHub release.
-- The Library is a single file that loads no other code.
+- The Library is a single file that loads no other code. We minify it ourselves, as `strudelino.min.js` with a source
+  map: jsDelivr minifies the file behind an address without a file path unless it already ends in `.min.js`, and users
+  would run a copy that no test has seen.
 - If jsDelivr is down the Library cannot load, and cannot explain why. The documentation gives the same package on
   unpkg.com as a replacement.
 - The version check never delays sound, never changes version by itself and stays silent if it fails. It does not tell a
@@ -35,3 +37,6 @@ when it loads, and says so in one line of Strudel's log, with the new `import` l
   elsewhere later. If it breaks, a link is lost and not the music.
 - Betas are published as `1.0.0-beta.1` under npm's `next` label and are never suggested to users of a stable version.
   The protocol may still change during the beta, so a pattern made with one may stop playing.
+- Before the betas, trial versions such as `0.0.1-trial.1` test the publication itself, under npm's `trial` label. They
+  are never suggested to anyone. npm makes the first version published `latest` whatever its label, so until 1.0.0 an
+  address without a version gives a trial or a beta.

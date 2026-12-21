@@ -173,6 +173,26 @@ test('stop silences the Device at once, and play after it starts with no note fr
   }
 });
 
+test('the page keeps the Device through a stop longer than five seconds, and play after it sounds', async () => {
+  const device = new Simulator();
+  try {
+    const s = await strudel(device);
+    await s.evaluate(LOAD + STREAM);
+    await s.connected();
+    await wait(1500);
+    await s.stop();
+    await wait(8000); // longer than the 5 s without an answer that end the session
+    const from = device.time;
+    await s.evaluate(LOAD + STREAM);
+    await wait(2000);
+    assert.ok(sent(device, s.index, from).length > 0, 'notes go after play');
+    assert.ok(!(await s.log()).some((line) => /ended the connection/.test(line)), 'the session went on');
+    assert.deepEqual(s.errors, []);
+  } finally {
+    await device.stop();
+  }
+});
+
 test('evaluating several times while the Library downloads plays each $: Block once', async () => {
   const device = new Simulator();
   try {

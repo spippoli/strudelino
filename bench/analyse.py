@@ -34,7 +34,8 @@ def starts(x, quiet=1000):
     loud = np.flatnonzero(a > th)
     if not len(loud):
         return loud
-    return loud[np.insert(np.diff(loud) > quiet, 0, True)]
+    found = loud[np.insert(np.diff(loud) > quiet, 0, True)]
+    return found[found >= quiet]          # a note under way when the recording began has no start in it
 
 
 def clicks(path):

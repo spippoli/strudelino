@@ -77,6 +77,8 @@ def main():
     a.add_argument("--notes", type=int, default=3, help="notes in each bundle")
     o = a.parse_args()
 
+    if o.rate * o.notes * 0.2 > 64:
+        print(f"note: about {o.rate * o.notes * 0.2:.0f} notes will wait, past the 64 places: some count as full")
     d = Device()
     d.send(hello(0, 1, SESSION))
     d.wait(1.5)

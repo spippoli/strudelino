@@ -81,8 +81,10 @@ await page.keyboard.press('Control+Enter');
 console.log(`${mode}: playing\n${code}`);
 
 if (mode === 'play' || mode === 'hang') {
-  console.log('Close the window to end.');
-  await new Promise((resolve) => browser.on('disconnected', resolve));
+  console.log('Close the tab or the window to end.');
+  await new Promise((resolve) => (page.on('close', resolve), browser.on('disconnected', resolve)));
+  await wait(1000); // what the page said on its way out reaches the log
+  await browser.close();
   process.exit(0);
 }
 

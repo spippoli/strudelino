@@ -35,7 +35,7 @@ Issue [#48](https://github.com/spippoli/strudelino/issues/48). Close every other
 |---|---|
 | The pattern is heard from the Device, a key plays a sawtooth | `node bench/strudel.ts play OUT`, then a key, by ear |
 | Frames all read in the interrupt, none in the platform's queue | `uv run --with mido --with python-rtmidi python bench/frames.py`, at the default 100 frames a second and again with `--rate 250`. Repeat after any update of `fm1-base` |
-| Gap between time-stamped notes, against the prototype's 0.05 ms | `node bench/strudel.ts clicks OUT`, then `analyse.py clicks`: `gap sd` |
+| Gap between time-stamped notes, against the prototype's 0.05 ms | MASTER at its top: the USB recording is taken after it. `node bench/strudel.ts clicks OUT`, then `analyse.py clicks`: `gap sd` |
 | Shared clock, worst error over ten minutes, idle and with a heavy page | `node bench/strudel.ts clicks OUT --secs 600` and again with `--heavy`, then `analyse.py clicks`: `worst` against the line |
 | The fixed correction against Strudel's own sound | The FM-1 beside the computer's speakers, MASTER at half: `node bench/strudel.ts delay OUT --secs 60`, three fresh runs, then `analyse.py delay`. The median should be within about 1 ms of 0. `FIXED_LATENCY_MS` in `library/src/device.ts` is the one place to change |
 | No note hangs after stop, closing the page, pulling the cable | `node bench/strudel.ts hang OUT` each time: press stop, close the tab, pull the cable while a note sounds. The notes last 8 s, so a note that stops at once was released |
@@ -51,6 +51,12 @@ The recording runs on the Device's clock, so a line that fits well says nothing 
 that never corrected its drift would also play an even line, at exactly 125 ms. **The clock is kept aligned when `ppm`
 is the drift between the computer and the FM-1**: 44 ppm in the prototype of issue 21. Near 0 means it is not
 corrected. Then `worst` is the error of the shared clock.
+
+Notes are timed in ticks of 0.25 ms, so a time from Strudel is rounded by up to 0.125 ms: about 0.1 ms of `gap sd`. The
+prototype played whole ticks.
+
+`frames.py` keeps about RATE × NOTES / 5 notes waiting on the Device, 200 ms ahead. Past the 64 places of the waiting
+list they are counted as *full*: that measures the list, not the reading of frames.
 
 `frames.py` runs with the Device idle, since a page would take the session back. The prototype also checked at 20 and
 90 % load, with a wait loop. *queued* counts the frames that reach the app through the platform's queue. A future

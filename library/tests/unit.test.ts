@@ -143,7 +143,7 @@ for (const [gone, path, remove] of [
 }
 
 test('several missing internals give one message', () => {
-  assert.throws(() => load({}, '1.0.0'), /Pattern\.prototype\.onSchedule, logger, strudelMirror\.repl\.scheduler, getClockBridge, /);
+  assert.throws(() => load({}, '1.0.0'), /Pattern\.prototype\.onSchedule, logger, getClockBridge, strudelMirror\.repl\.evaluate, /);
 });
 
 test('a name already taken is named and left alone', () => {

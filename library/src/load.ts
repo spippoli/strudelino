@@ -50,8 +50,8 @@ interface Hap {
 type Lino = ((this: Pattern) => Pattern) & { [VERSION]?: string };
 
 const NEEDS = [
-  'Pattern.prototype.onSchedule', 'logger', 'strudelMirror.repl.scheduler', 'getClockBridge', 'strudelMirror.repl.evaluate',
-  'strudelMirror.repl.state', 'strudelMirror.repl.scheduler.setPattern', 'strudelMirror.repl.scheduler.setStarted',
+  'Pattern.prototype.onSchedule', 'logger', 'getClockBridge', 'strudelMirror.repl.evaluate', 'strudelMirror.repl.state',
+  'strudelMirror.repl.scheduler', 'strudelMirror.repl.scheduler.setPattern', 'strudelMirror.repl.scheduler.setStarted',
 ];
 
 /** What lino.latencyMs() takes, in ms. Below -100 the notes would reach the Device too close to their time. */
@@ -179,15 +179,15 @@ function follow(repl: Repl, on: { evaluating(): void; playing(): void; stopped()
   const evaluate = repl.evaluate;
   const setPattern = scheduler.setPattern;
   const setStarted = scheduler.setStarted;
-  let before = true; // evaluations that started before the Library may still end
-  let ended = 0; // how many of them worked
-  let again: ReturnType<typeof setTimeout> | undefined;
-  let held: (() => void) | undefined; // ends the first of them without its pattern
-  let order: Promise<unknown> = Promise.resolve(); // they end in their order, so that activeCode is the last one's
+  let startedBefore = true; // evaluations that started before the Library may still end
+  let endedBefore = 0; // how many of them worked
+  let reevaluation: ReturnType<typeof setTimeout> | undefined;
+  let endFirst: (() => void) | undefined; // ends the first of them without its pattern
+  let inOrder: Promise<unknown> = Promise.resolve(); // they end in their order, so that activeCode is the last one's
 
   repl.evaluate = function (this: Repl, ...args) {
-    before = false;
-    clearTimeout(again);
+    startedBefore = false;
+    clearTimeout(reevaluation);
     on.evaluating();
     return evaluate.apply(this, args);
   };
@@ -196,21 +196,21 @@ function follow(repl: Repl, on: { evaluating(): void; playing(): void; stopped()
       on.playing();
       return setPattern.call(this, pattern, autostart);
     };
-    if (!before) return set();
-    if (++ended === 1) {
+    if (!startedBefore) return set();
+    if (++endedBefore === 1) {
       // Another may end in the same moment: the doubled Blocks are known only then.
-      return (order = new Promise<void>((resolve) => {
-        held = resolve;
+      return (inOrder = new Promise<void>((resolve) => {
+        endFirst = resolve;
         setTimeout(resolve);
-      }).then(() => (before && ended === 1 ? set() : undefined)));
+      }).then(() => (startedBefore && endedBefore === 1 ? set() : undefined)));
     }
-    held?.();
-    clearTimeout(again);
-    again = setTimeout(() => {
+    endFirst?.();
+    clearTimeout(reevaluation);
+    reevaluation = setTimeout(() => {
       const code = repl.state.activeCode;
-      if (before && code) void repl.evaluate(code, autostart);
+      if (startedBefore && code) void repl.evaluate(code, autostart);
     });
-    return (order = order.then(() => undefined));
+    return (inOrder = inOrder.then(() => undefined));
   };
   scheduler.setStarted = function (this: Scheduler, started) {
     setStarted.call(this, started);

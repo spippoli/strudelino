@@ -16,8 +16,8 @@ again while playing changes the pattern without repeating or losing notes, and p
 Library downloads still plays each `$:` Block once. When the page closes or reloads it says goodbye, and the notes
 already sent play to their end. `lino.latencyMs(30)` plays the Device's notes 30 ms later, for an output that is late
 without Chrome knowing, or earlier with a negative number: from -100 to 1000, for the whole song, from that evaluation
-on. Without the line it goes back to 0. A correction of 3.5 ms is always built in. It has been tested with the firmware in the
-simulator only, never with an FM-1, and is not published yet.
+on. Without the line it goes back to 0. A correction of 3.5 ms is always built in. It has been tested with the firmware
+in the simulator only, never with an FM-1, and is not published yet.
 
 Needs Node 24 or later, and Google Chrome for the browser tests.
 

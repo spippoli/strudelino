@@ -3,9 +3,13 @@
 // stand-in for strudel.cc, so that this test needs no network: live.test.ts checks the real page.
 // Needs `npm run build` here and `make setup simulator` in firmware/.
 import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { type Browser, type Page, chromium } from 'playwright-core';
+import * as recording from './recording.ts';
 import { Simulator, type Traffic } from './simulator.ts';
 
 const FILE = fileURLToPath(new URL('../dist/strudelino.js', import.meta.url));
@@ -13,13 +17,43 @@ const PAGE = 'https://strudel.test/';
 const CONNECTED = /^\[lino\] Connected to the Device: Strudelino FM-1 firmware a development build, protocol 0\.1, Library \d+\.\d+\.\d+/;
 const TICKS_PER_MS = 4;
 
-/** The parts of Strudel's page that the Library uses, and its log. */
+/**
+ * The parts of Strudel's page that the Library uses, and its log. Its audio clock is the page's in seconds.
+ * `test.play(haps, cps)` plays a line with .lino() as Strudel's scheduler does: every 100 ms, the notes due in the
+ * next 200 to 300 ms. Each hap is [begin in cycles, duration in cycles, value]; the first cycle starts in 500 ms.
+ */
 const STANDIN = `<!doctype html><script type="module">
-  globalThis.Pattern = class Pattern { onSchedule() { return this; } };
-  globalThis.test = { log: [] };
+  const lines = [];
+  globalThis.Pattern = class Pattern {
+    onSchedule(play) { lines.push(play); return this; }
+  };
+  globalThis.test = {
+    log: [],
+    play(haps, cps, cycles) {
+      const pattern = (globalThis.strudelMirror.repl.scheduler.pattern = {});
+      const start = performance.now() / 1000 + 0.5;
+      let done = 0;
+      const tick = () => {
+        const until = performance.now() / 1000 + 0.3;
+        for (let cycle = Math.floor(done * cps); cycle < cycles; cycle++) {
+          for (const [begin, duration, value] of haps) {
+            const t = start + (cycle + begin) / cps;
+            if (t < done || t >= until) continue;
+            for (const play of lines) play({ value, duration: { valueOf: () => duration } }, t, cps);
+          }
+        }
+        done = until;
+        if (done < start + cycles / cps) setTimeout(tick, 100);
+      };
+      tick();
+      return start * 1000;
+    },
+  };
   globalThis.logger = (message) => test.log.push(message);
   globalThis.strudelMirror = { repl: { scheduler: {} } };
+  globalThis.getClockBridge = () => ({ getPerformanceTime: (seconds) => seconds * 1000 });
   await import('${PAGE}strudelino.js');
+  new Pattern().lino();
 </script>`;
 
 let browser: Browser;
@@ -147,6 +181,26 @@ test('a page that goes says goodbye, and the Device ends its session', async () 
     const after = device.traffic.length;
     await until('a question with no page in control', async () =>
       device.traffic.slice(after).some((t) => t.from === 'device' && t.data[3] === 0x42 && head(t)[1] === 0), 2500);
+  } finally {
+    await device.stop();
+  }
+});
+
+test('a pattern plays on the Device: each note at its time, with its pitch, length and level', async () => {
+  const device = new Simulator();
+  const file = join(mkdtempSync(join(tmpdir(), 'strudelino-')), 'played.wav');
+  try {
+    const page = await open(device);
+    await connected(page);
+    await new Promise((resolve) => setTimeout(resolve, 300)); // (the question after the welcome, and its round trip)
+    await device.record(file);
+    // note("a1 a2").s("sawtooth").clip(.5).velocity("1 .5"), at 0.5 cycles a second, for three cycles
+    const haps = [[0, 0.25, { note: 'a1', s: 'sawtooth', velocity: 1 }], [0.5, 0.25, { note: 'a2', s: 'sawtooth', velocity: 0.5 }]];
+    await page.evaluate((h) => (globalThis as any).test.play(h, 0.5, 3), haps);
+    await new Promise((resolve) => setTimeout(resolve, 7000));
+    await device.stopRecording();
+    assert.deepEqual((await log(page)).filter((line) => /no sound|not a note|Too many/.test(line)), [], 'no note left out');
+    recording.played(recording.read(file), 6);
   } finally {
     await device.stop();
   }

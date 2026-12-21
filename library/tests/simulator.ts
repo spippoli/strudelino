@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The real firmware in fm1-base's host simulator (--serve), standing in for a Device on USB, and Chrome pages whose
-// Web MIDI reaches it. Time in the simulator follows the clock on the wall, in steps of STEP_MS.
+// Web MIDI reaches it. Time in the simulator follows the clock on the wall, in steps of about STEP_MS: a step that
+// took longer is made up in the next, so that the Device's clock does not fall behind the page's.
 import { type ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,7 +11,8 @@ import type { Page } from 'playwright-core';
 import { PORT_NAME } from '../src/device.ts';
 
 export const SIMULATOR = fileURLToPath(new URL('../../firmware/build/host/strudelino_host', import.meta.url));
-const STEP_MS = 10;
+const STEP_MS = 2; // as the FM-1's USB, which takes MIDI every millisecond
+const MOST_MS = 50; // the longest step, after a pause
 
 /** A message on the wire, and who sent it. */
 export interface Traffic {
@@ -28,6 +30,7 @@ export class Simulator {
   private waiting?: () => void;
   private chain = Promise.resolve();
   private readonly pages: Page[] = [];
+  private readonly delivering = new Map<Page, Promise<unknown>>();
   private running = true;
   private readonly pumped: Promise<void>;
 
@@ -54,6 +57,15 @@ export class Simulator {
     await page.addInitScript(webMidi, PORT_NAME);
   }
 
+  /** Starts recording what the Device plays into a 16-bit stereo WAV at `file`, until stopRecording. */
+  record(file: string) {
+    return this.queue(() => this.command(`expect record ${file}`, (line) => line === 'ok' || line.startsWith('FAIL')));
+  }
+
+  stopRecording() {
+    return this.queue(() => this.command('expect record stop', (line) => line === 'ok'));
+  }
+
   /** A key of the Device pressed (velocity > 0) or released. */
   key(k: number, velocity: number) {
     return this.queue(() => this.command(`key ${k} ${velocity}`, (line) => line === 'ok'));
@@ -67,10 +79,14 @@ export class Simulator {
 
   /** The simulator runs a step, then its SysEx and plain MIDI go to every page, as USB MIDI goes to every program. */
   private async pump() {
+    const start = performance.now();
+    let simulated = 0;
     while (this.running) {
       const started = Date.now();
+      const step = Math.max(1, Math.min(MOST_MS, Math.round(performance.now() - start - simulated)));
+      simulated += step;
       await this.queue(async () => {
-        const sent = (await this.command(`run ${STEP_MS}`, (line) => line.startsWith('ok '))).filter((l) => l.startsWith('sx '));
+        const sent = (await this.command(`run ${step}`, (line) => line.startsWith('ok '))).filter((l) => l.startsWith('sx '));
         const plain = await this.command('expect plain_out', (line) => line === 'ok');
         const messages = [
           ...sent.map((l) => Array.from(Buffer.from(l.slice(3), 'hex'))),
@@ -78,12 +94,21 @@ export class Simulator {
         ];
         for (const data of messages) {
           this.traffic.push({ from: 'device', data });
-          await Promise.all(this.pages.filter((p) => !p.isClosed()).map((p) =>
-            p.evaluate((d) => (globalThis as any).strudelinoDeliver?.(d), data).catch(() => {})));
+          for (const page of this.pages) this.deliver(page, data);
         }
       });
       await new Promise((resolve) => setTimeout(resolve, Math.max(0, STEP_MS - (Date.now() - started))));
     }
+  }
+
+  /**
+   * A message to a page, in order, without waiting for it: a busy page must not hold up the Device's time, which would
+   * then jump ahead as it catches up with the wall.
+   */
+  private deliver(page: Page, data: number[]) {
+    const before = this.delivering.get(page) ?? Promise.resolve();
+    this.delivering.set(page, before.then(() =>
+      page.isClosed() ? undefined : page.evaluate((d) => (globalThis as any).strudelinoDeliver?.(d), data).catch(() => {})));
   }
 
   private queue<T>(job: () => Promise<T>): Promise<T> {

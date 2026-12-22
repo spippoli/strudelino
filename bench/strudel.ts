@@ -2,7 +2,7 @@
 // The built Library on the live strudel.cc, in a Chrome window, playing the real FM-1 over Web MIDI: the checks of
 // bench/README.md. Needs the network, `npm ci` and `npm run build` in library/, and the FM-1 on USB.
 //
-//   node bench/strudel.ts MODE OUT [--secs S] [--heavy] [--latency MS]
+//   node bench/strudel.ts MODE OUT [--secs S] [--heavy] [--latency MS] [--tabs 2]
 //
 // MODE
 //   play     a bass line, to listen to. Stays open until the window is closed
@@ -12,6 +12,8 @@
 //   hang     notes 8 s long, until the window is closed: stop, close the tab or pull the cable, and listen
 // --secs S   how long clicks and delay record (default 60). --heavy adds a heavy pattern, quiet, with visuals.
 // --latency  adds lino.latencyMs(MS) to the code.
+// --tabs 2   with play or hang: a second tab plays the same code 15 s after the first, and takes the Device from it.
+//            Each line of the log says which tab it comes from.
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -24,17 +26,24 @@ const { chromium } = createRequire(new URL('package.json', library))('playwright
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
-  options: { secs: { type: 'string', default: '60' }, heavy: { type: 'boolean' }, latency: { type: 'string' } },
+  options: {
+    secs: { type: 'string', default: '60' }, heavy: { type: 'boolean' }, latency: { type: 'string' }, tabs: { type: 'string', default: '1' },
+  },
 });
 const [mode, out] = positionals;
 const MODES = ['play', 'clicks', 'delay', 'hang'];
 if (!mode || !MODES.includes(mode) || !out) {
-  console.error(`usage: node bench/strudel.ts ${MODES.join('|')} OUT [--secs S] [--heavy] [--latency MS]`);
+  console.error(`usage: node bench/strudel.ts ${MODES.join('|')} OUT [--secs S] [--heavy] [--latency MS] [--tabs 2]`);
   process.exit(2);
 }
 const secs = Number(values.secs);
 if (!(secs > 0)) {
   console.error(`--secs takes a number of seconds above 0: ${values.secs} is not one`);
+  process.exit(2);
+}
+const tabs = Number(values.tabs);
+if (tabs !== 1 && !(tabs === 2 && (mode === 'play' || mode === 'hang'))) {
+  console.error(`--tabs takes 1, or 2 with play or hang: ${values.tabs} is not one`);
   process.exit(2);
 }
 mkdirSync(out, { recursive: true });
@@ -64,24 +73,36 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const browser = await chromium.launch({ channel: 'chrome', headless: false, args: ['--autoplay-policy=no-user-gesture-required'] });
 const context = await browser.newContext({ serviceWorkers: 'block', viewport: null });
 await context.grantPermissions(['midi', 'midi-sysex'], { origin: 'https://strudel.cc' });
-const page = await context.newPage();
-await page.route(`${ADDRESS}**`, (route) =>
+await context.route(`${ADDRESS}**`, (route) =>
   route.fulfill({ path: FILE, contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' } }),
 );
-await page.exposeFunction('benchLog', (line: string) => console.log(`${new Date().toISOString().slice(11, 23)} ${line}`));
-await page.addInitScript(() =>
-  document.addEventListener('strudel.log', (e) => (globalThis as any).benchLog((e as CustomEvent).detail.message)),
-);
-page.on('pageerror', (e) => console.log('page error:', e.message));
-await page.goto('https://strudel.cc/');
-await page.waitForFunction(() => (globalThis as any).strudelMirror && (globalThis as any).Pattern);
-await page.click('.cm-content'); // Chrome allows sound only after a click
-await page.evaluate((c) => (globalThis as any).strudelMirror.setCode(c), code);
-await page.keyboard.press('Control+Enter');
+await context.exposeFunction('benchLog', (tab: number, line: string) =>
+  console.log(`${new Date().toISOString().slice(11, 23)}${tabs > 1 ? ` [tab ${tab}]` : ''} ${line}`));
+
+/** A tab of strudel.cc that plays the code, numbered from 1. */
+async function open(tab: number) {
+  const page = await context.newPage();
+  await page.addInitScript((n) =>
+    document.addEventListener('strudel.log', (e) => (globalThis as any).benchLog(n, (e as CustomEvent).detail.message)), tab);
+  page.on('pageerror', (e) => console.log(`page error${tabs > 1 ? ` [tab ${tab}]` : ''}:`, e.message));
+  await page.goto('https://strudel.cc/');
+  await page.waitForFunction(() => (globalThis as any).strudelMirror && (globalThis as any).Pattern);
+  await page.click('.cm-content'); // Chrome allows sound only after a click
+  await page.evaluate((c) => (globalThis as any).strudelMirror.setCode(c), code);
+  await page.keyboard.press('Control+Enter');
+  return page;
+}
+
+const page = await open(1);
 console.log(`${mode}: playing\n${code}`);
 
 if (mode === 'play' || mode === 'hang') {
-  console.log('Close the tab or the window to end.');
+  if (tabs === 2) {
+    await wait(15_000);
+    await open(2);
+    console.log('tab 2: playing, and has taken the Device');
+  }
+  console.log('Close the first tab or the window to end.');
   await new Promise((resolve) => (page.on('close', resolve), browser.on('disconnected', resolve)));
   await wait(1000); // what the page said on its way out reaches the log
   await browser.close();

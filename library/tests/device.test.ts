@@ -88,14 +88,6 @@ test('a port that cannot be opened gives the same message as other MIDI failures
   assert.match(device.notice()!, /^No Device is connected: MIDI could not be opened/);
 });
 
-test('a question without a session after a connection means that the Device ended it', async (t) => {
-  const fake = new FakeDevice();
-  const { device } = await start(t, async () => fake.access());
-  fake.ask(0);
-  assert.equal(device.state, 'ended');
-  assert.match(device.notice()!, /ended the connection/);
-});
-
 for (const [what, fake, side] of [
   ['too old', new FakeDevice({ minor: 0, firmware: [0, 0, 9] }), /update the firmware/],
   ['too new', new FakeDevice({ minor: 2, firmware: [0, 3, 0] }), /update Strudelino/],
@@ -283,4 +275,138 @@ test('no release goes while this page does not have the Device', async (t) => {
   const { device } = await start(t, async () => fake.access());
   device.release();
   assert.equal(fake.frames(0x10).length, 0);
+});
+
+// --- finding the Device again -----------------------------------------------------------------------------------
+
+const NO_DEVICE = /^No Device is connected: patterns with \.lino\(\) are silent/;
+const CONNECTED = /^\[lino\] Connected to the Device/;
+
+test('with the cable pulled, the log says once that no Device is connected, and notes are dropped without a throw', async (t) => {
+  const { fake, device, warned } = await playing(t);
+  fake.unplug();
+  assert.equal(device.state, 'absent');
+  assert.deepEqual(warned, [`notice: ${device.notice()}`], 'under the key of the notice at each evaluation');
+  assert.match(device.notice()!, NO_DEVICE);
+  const before = fake.sent.length;
+  device.play({ at: 500, pitch: 45, duration: 0.25, gain: 0.8 });
+  device.release();
+  device.goodbye();
+  await pass();
+  assert.equal(fake.sent.length, before, 'nothing goes to a port that is gone');
+});
+
+test('a port that throws on send before Chrome says it is gone does not reach the pattern', async (t) => {
+  const { fake, device } = await playing(t);
+  fake.output()!.send = () => {
+    throw new DOMException('Port is not connected.', 'InvalidStateError');
+  };
+  device.play({ at: 500, pitch: 45, duration: 0.25, gain: 0.8 });
+  await pass();
+  device.release();
+  fake.ask(SESSION, 2);
+  device.goodbye();
+});
+
+for (const fresh of [false, true]) {
+  test(`with the cable back${fresh ? ', as new port objects,' : ''} the Library says hello by itself and plays again`, async (t) => {
+    const { fake, device, log } = await playing(t);
+    device.play({ at: 500, pitch: 45, duration: 0.25, gain: 0.8 });
+    await pass();
+    fake.unplug();
+    fake.plug(fresh);
+    await settle();
+    assert.equal(device.state, 'connected');
+    assert.equal(fake.frames(0x01).length, 2, 'a second hello');
+    assert.equal(log.filter((line) => CONNECTED.test(line)).length, 2, log.join('\n'));
+    fake.ask(SESSION, 1, 8);
+    device.play({ at: 700, pitch: 45, duration: 0.25, gain: 0.8 });
+    await pass();
+    assert.deepEqual(fake.bundles().map((b) => b.seq), [0, 0], 'the count of bundles starts again');
+    assert.equal(fake.input()!.listeners.length, 1, 'one listener: no message is read twice');
+  });
+}
+
+test('ports that go and come back while the first opening is under way get one hello', async (t) => {
+  const fake = new FakeDevice({ answers: false });
+  const access = fake.access();
+  const opened: (() => void)[] = [];
+  fake.input()!.open = () => new Promise((resolve) => opened.push(() => resolve(fake.input())));
+  const { device } = await start(t, async () => access);
+  fake.unplug();
+  fake.plug();
+  for (const open of opened) open();
+  await settle();
+  assert.equal(opened.length, 2);
+  assert.equal(device.state, 'looking');
+  assert.equal(fake.frames(0x01).length, 1);
+});
+
+test('a port that changes without going away sends no new hello', async (t) => {
+  const { fake, device, log } = await playing(t);
+  fake.plug(); // (the events Chrome fires when a port is opened)
+  await settle();
+  assert.equal(device.state, 'connected');
+  assert.equal(fake.frames(0x01).length, 1);
+  assert.equal(log.length, 1, log.join('\n'));
+});
+
+test('a question without a session leads the page in control to a new hello and a new connection', async (t) => {
+  const { fake, device, log } = await playing(t);
+  fake.session = 0; // the Device restarted, or gave up after 5 seconds without an answer
+  fake.ask(0);
+  assert.equal(device.state, 'connected');
+  assert.equal(fake.frames(0x01).length, 2);
+  assert.equal(log.filter((line) => CONNECTED.test(line)).length, 2, log.join('\n'));
+  assert.equal(device.notice(), undefined);
+});
+
+test('a page without a Device at load connects when the Device is plugged in', async (t) => {
+  const fake = new FakeDevice();
+  const { device, log } = await start(t, async () => fake.access(false));
+  assert.equal(device.state, 'absent');
+  assert.deepEqual(log, [], 'the notice is for the evaluation to give');
+  fake.plug();
+  await settle();
+  assert.equal(device.state, 'connected');
+  assert.match(log[0]!, CONNECTED);
+});
+
+test('a page whose Device did not answer connects when its questions begin', async (t) => {
+  const fake = new FakeDevice({ answers: false });
+  const { device } = await start(t, async () => fake.access());
+  for (let i = 0; i < 4; i++) t.mock.timers.tick(500);
+  assert.equal(device.state, 'silent');
+  fake.answers = true; // (it was starting)
+  fake.ask(0);
+  assert.equal(device.state, 'connected');
+  assert.equal(fake.frames(0x01).length, 5);
+});
+
+test('a Device that does not answer after the cable is back gets the hello four times, then a message', async (t) => {
+  const { fake, device } = await playing(t);
+  fake.unplug();
+  fake.answers = false;
+  fake.plug();
+  await settle();
+  for (let i = 0; i < 4; i++) t.mock.timers.tick(500);
+  assert.equal(fake.frames(0x01).length, 5);
+  assert.equal(device.state, 'silent');
+});
+
+test('a page that lost the Device to another page does not take it back by itself', async (t) => {
+  const { fake, device, log, warned } = await playing(t);
+  fake.session = 1111;
+  fake.ask(1111);
+  assert.equal(device.state, 'replaced');
+  fake.unplug();
+  fake.plug();
+  await settle();
+  fake.ask(0);
+  fake.ask(0);
+  assert.equal(device.state, 'replaced');
+  assert.equal(fake.frames(0x01).length, 1, 'no new hello');
+  assert.equal(log.length, 1, log.join('\n'));
+  assert.match(device.notice()!, /Another page has the Device/);
+  assert.deepEqual(warned, [`notice: ${device.notice()}`], 'said once');
 });

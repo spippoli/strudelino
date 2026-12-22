@@ -188,7 +188,8 @@ test('the page keeps the Device through a stop longer than five seconds, and pla
     await s.evaluate(LOAD + STREAM);
     await wait(2000);
     assert.ok(sent(device, s.index, from).length > 0, 'notes go after play');
-    assert.ok(!(await s.log()).some((line) => /ended the connection/.test(line)), 'the session went on');
+    const connections = (await s.log()).filter((line) => line.startsWith('[lino] Connected'));
+    assert.equal(connections.length, 1, 'the session went on, with no new hello');
     assert.deepEqual(s.errors, []);
   } finally {
     await device.stop();

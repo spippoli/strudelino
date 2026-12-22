@@ -36,7 +36,7 @@ const STANDIN = `<!doctype html><script type="module">
       let done = 0;
       const tick = () => {
         const until = performance.now() / 1000 + 0.3;
-        for (let cycle = Math.floor(done * cps); cycle < cycles; cycle++) {
+        for (let cycle = Math.max(0, Math.floor((done - start) * cps)); cycle < cycles; cycle++) {
           for (const [begin, duration, value] of haps) {
             const t = start + (cycle + begin) / cps;
             if (t < done || t >= until) continue;
@@ -205,6 +205,65 @@ test('a pattern plays on the Device: each note at its time, with its pitch, leng
     await device.stopRecording();
     assert.deepEqual((await log(page)).filter((line) => /no sound|not a note|Too many/.test(line)), [], 'no note left out');
     recording.played(recording.read(file), 6);
+  } finally {
+    await device.stop();
+  }
+});
+
+for (const fresh of [false, true]) {
+  test(`with the cable pulled and plugged back${fresh ? ' as new ports' : ''}, the page finds the Device and plays on it again`, async () => {
+    const device = new Simulator();
+    const file = join(mkdtempSync(join(tmpdir(), 'strudelino-')), 'played.wav');
+    try {
+      const page = await open(device);
+      const errors: string[] = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      await connected(page);
+      const haps = [[0, 0.25, { note: 'a1', s: 'sawtooth', velocity: 1 }], [0.5, 0.25, { note: 'a2', s: 'sawtooth', velocity: 0.5 }]];
+      await page.evaluate((h) => (globalThis as any).test.play(h, 1, 3), haps);
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await device.unplug(); // while notes go
+      await until('the notice', async () =>
+        (await log(page)).filter((line) => line.startsWith('[lino] No Device is connected')).length === 1);
+      // (the rest of the pattern, to a port that is gone, and the Device ends the session)
+      await new Promise((resolve) => setTimeout(resolve, 5500));
+      const hellos = frames(device, 0x01, 0).length;
+      await device.plug(fresh);
+      await until('the second connection', async () => (await log(page)).filter((line) => CONNECTED.test(line)).length === 2);
+      assert.equal(frames(device, 0x01, 0).length, hellos + 1, 'one hello, by itself');
+      await new Promise((resolve) => setTimeout(resolve, 300)); // (the question after the welcome, and its round trip)
+      await device.record(file);
+      await page.evaluate((h) => (globalThis as any).test.play(h, 0.5, 3), haps);
+      await new Promise((resolve) => setTimeout(resolve, 7000));
+      await device.stopRecording();
+      recording.played(recording.read(file), 6);
+      assert.equal((await log(page)).filter((line) => line.startsWith('[lino] No Device is connected')).length, 1);
+      assert.deepEqual(errors, []);
+    } finally {
+      await device.stop();
+    }
+  });
+}
+
+test('after the cable is pulled and plugged back, the page in control reconnects and the page it replaced does not', async () => {
+  const device = new Simulator();
+  try {
+    const first = await open(device);
+    await connected(first);
+    const second = await open(device);
+    await connected(second);
+    await until('the first page told', async () =>
+      (await log(first)).some((line) => line.startsWith('[lino] Another page has the Device')));
+    await device.unplug();
+    await new Promise((resolve) => setTimeout(resolve, 5500)); // (the Device ends the session: its questions carry 0)
+    await device.plug();
+    await until('the second page connected again', async () =>
+      (await log(second)).filter((line) => CONNECTED.test(line)).length === 2);
+    await new Promise((resolve) => setTimeout(resolve, 2500)); // (questions for the second page)
+    assert.equal(frames(device, 0x01, 0).length, 1, 'the first page sent no new hello');
+    assert.equal(frames(device, 0x01, 1).length, 2);
+    assert.equal((await log(first)).filter((line) => CONNECTED.test(line)).length, 1);
+    assert.ok(!(await log(second)).some((line) => line.includes('Another page')));
   } finally {
     await device.stop();
   }

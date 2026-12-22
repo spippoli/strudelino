@@ -143,9 +143,17 @@ version.
 01 major minor session·2                                         10 bytes
 ```
 
-The Library sends a hello when it finds the Device: at the first evaluation, after a cable is plugged back in, after
-the Device restarts, and when it takes control back after another tab. It looks for the output and input whose names
-start with `Strudelino FM-1`.
+The Library sends a hello when it finds the Device. It looks for the output and input whose names start with
+`Strudelino FM-1`, and follows them for as long as the page is open, without a reload:
+
+- at the first evaluation
+- when the Device's ports appear: a cable plugged back in, or a Device plugged in after the page found none at load
+- when a question with session 0 arrives at a page that had control, or never had it: the Device restarted, or ended
+  the session after 5 seconds without an answer, or has just started
+
+A page that lost control to another page's hello does not take it back by itself: not when the cable is pulled and
+plugged back in, nor when the Device's questions later carry session 0. Only a reload takes it back, so that two tabs
+never fight over the Device.
 
 ### Welcome, to the page
 
@@ -189,7 +197,8 @@ to the Device 03 session·2 question held·2                           11 bytes
   tabs. `held` is the ticks between the question's arrival time stamp (`MIDIMessageEvent.timeStamp`) and the answer,
   16383 at most.
 - Only the page in control answers: the one whose session the question carries. A page that sees another session has
-  lost control: it stops sending and shows a notice. A question with session 0 is answered by nobody.
+  lost control: it stops sending and shows a notice. A question with session 0 is answered by nobody, and may lead to
+  a hello ([hello](#hello-to-the-device)).
 
 ### Goodbye, to the Device
 

@@ -41,7 +41,10 @@ all(lino)
 Stop and pause silence the Device at once: its waiting notes are dropped and the sounding ones released. Evaluating
 again while playing changes the pattern without repeating or losing notes, and pressing Ctrl+Enter again while the
 Library downloads still plays each `$:` Block once. When the page closes or reloads it says goodbye, and the notes
-already sent play to their end. `lino.latencyMs(30)` plays the Device's notes 30 ms later, for an output that is late
+already sent play to their end. When the cable is pulled, Strudel's log says once that no Device is connected, and the
+Blocks with `.lino()` are silent without waiting. When it is plugged back in, when the Device restarts, or when it is
+plugged in after the page loaded, the Library finds it again by itself. A page whose Device was taken by another page's
+Library gets it back only with a reload. `lino.latencyMs(30)` plays the Device's notes 30 ms later, for an output that is late
 without Chrome knowing, or earlier with a negative number: from -100 to 1000, for the whole song, from that evaluation
 on. Without the line it goes back to 0. A correction of 3.5 ms is always built in. The timing of notes and their release
 were checked once on an FM-1; the rest was tested with the firmware in the simulator only.

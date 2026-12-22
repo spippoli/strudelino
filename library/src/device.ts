@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The Library's side of the session with the Device (protocol/protocol.md, sections 5 to 7): it finds the Device's MIDI
-// ports, says hello, answers the Device's question every second and keeps the clock it shares with it, sends the notes
-// of each scheduler pass in timed bundles, releases them all on stop, and says goodbye when the page goes.
+// ports and follows them as they come and go, says hello, answers the Device's question every second and keeps the
+// clock it shares with it, sends the notes of each scheduler pass in timed bundles, releases them all on stop, and says
+// goodbye when the page goes.
 import { Clock } from './clock.ts';
 import * as protocol from './protocol.ts';
 
@@ -36,12 +37,11 @@ export type State =
   | 'unsupported' // the browser has no Web MIDI
   | 'refused' // MIDI access was refused
   | 'failed' // MIDI access failed otherwise
-  | 'absent' // no port of the Device
+  | 'absent' // no port of the Device: none yet, or the cable was pulled
   | 'silent' // the Device's ports, but no welcome
   | 'mismatch' // another protocol version: no notes
   | 'connected' // this page has the session
-  | 'replaced' // another page took the session
-  | 'ended'; // the Device ended the session
+  | 'replaced'; // another page took the session: only a reload takes it back
 
 export interface Options {
   /** Asks for MIDI with SysEx, as navigator.requestMIDIAccess. */
@@ -55,7 +55,10 @@ export interface Options {
   session?: number;
   /** Plain MIDI from the Device: encoders, buttons and keys. */
   plain?: (data: Uint8Array) => void;
-  /** A message for the log once per evaluation, under its key. The log when not given. */
+  /**
+   * A message for the log once per evaluation, under its key. The log when not given. Why no notes can go to the
+   * Device has the key 'notice', as the evaluation gives it.
+   */
   warn?: (key: string, message: string) => void;
 }
 
@@ -92,7 +95,6 @@ const NOTICES: Partial<Record<State, string>> = {
     'No Device is connected: an FM-1 was found but did not answer, so patterns with .lino() are silent. ' +
     'Is it running Strudelino?',
   replaced: 'Another page has the Device: patterns with .lino() are silent here. Reload this page to take the Device back.',
-  ended: 'The Device ended the connection: patterns with .lino() are silent. Reload the page to connect again.',
 };
 
 const version = (numbers: number[]) => numbers.join('.');
@@ -103,6 +105,7 @@ export function connect(options: Options): Device {
   const log = (message: string) => options.log(`[lino] ${message}`);
   let state: State = 'looking';
   let mismatch = '';
+  let input: MIDIInput | undefined;
   let output: MIDIOutput | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let saidCores = false;
@@ -113,11 +116,18 @@ export function connect(options: Options): Device {
   const sentAt: number[] = []; // when the frames of the last second went
   const warn = options.warn ?? ((_key: string, message: string) => log(message));
 
-  const send = (data: Uint8Array) => output?.send(data);
+  /** A port that has gone may throw before Chrome says so: what was sent is lost, and statechange follows. */
+  const send = (data: Uint8Array) => {
+    try {
+      output?.send(data);
+    } catch {}
+  };
   /** at once, with the ticks the page held the question since it arrived */
   const reply = (question: number, arrived: number) => send(protocol.answer(session, question, (now() - arrived) * TICKS_PER_MS));
 
   function sayHello(tries: number) {
+    state = 'looking';
+    clearTimeout(retry);
     retry = setTimeout(() => {
       if (state !== 'looking') return;
       if (tries < HELLO_RETRIES) sayHello(tries + 1);
@@ -158,9 +168,15 @@ export function connect(options: Options): Device {
       clock.question(q, arrived);
       return;
     }
+    if (q.session === 0) {
+      // The Device restarted, or gave up on this page (a frozen tab, a sleeping computer), or has just started: the
+      // page that had it, or never lost it to another, takes it again.
+      if (state === 'connected' || state === 'silent') sayHello(0);
+      return;
+    }
     if (state !== 'connected') return;
-    state = q.session === 0 ? 'ended' : 'replaced';
-    log(NOTICES[state]!);
+    state = 'replaced';
+    warn('notice', NOTICES[state]!);
   }
 
   function status(s: protocol.Status) {
@@ -191,6 +207,41 @@ export function connect(options: Options): Device {
     else status(frame);
   }
 
+  /**
+   * Looks at the Device's ports again, at the start and at each statechange: a pair of ports that appears, or comes
+   * back as new objects, gets a hello; ports that go leave the page without a Device until they come back.
+   */
+  function follow(access: MIDIAccess) {
+    const find = <T extends MIDIPort>(ports: ReadonlyMap<string, T>) =>
+      [...ports.values()].find((port) => port.name?.startsWith(PORT_NAME) && (port.state ?? 'connected') === 'connected');
+    const found = { input: find(access.inputs), output: find(access.outputs) };
+    if (found.input === input && found.output === output) {
+      if (!input && state === 'looking') state = 'absent'; // (none at the start)
+      return; // (also a port opened: no change)
+    }
+    input?.removeEventListener('midimessage', receive);
+    clearTimeout(retry);
+    const had = input && output;
+    input = found.input;
+    output = found.output;
+    if (!input || !output) {
+      input = output = undefined;
+      if (state === 'replaced') return;
+      state = 'absent';
+      if (had) warn('notice', NOTICES.absent!);
+      return;
+    }
+    input.addEventListener('midimessage', receive);
+    if (state === 'replaced') return; // (it listens, so as to answer nothing)
+    state = 'looking';
+    const opening = input;
+    opening.open().then(() => {
+      if (input === opening && state === 'looking') sayHello(0);
+    }, () => {
+      if (input === opening) state = 'failed'; // the Device's port could not be opened
+    });
+  }
+
   async function start() {
     let access: MIDIAccess;
     try {
@@ -200,17 +251,8 @@ export function connect(options: Options): Device {
       state = name === 'NotAllowedError' || name === 'SecurityError' ? 'refused' : name === 'TypeError' ? 'unsupported' : 'failed';
       return;
     }
-    const find = <T extends MIDIPort>(ports: ReadonlyMap<string, T>) =>
-      [...ports.values()].find((port) => port.name?.startsWith(PORT_NAME));
-    const input = find(access.inputs);
-    output = find(access.outputs);
-    if (!input || !output) {
-      state = 'absent';
-      return;
-    }
-    input.addEventListener('midimessage', receive);
-    await input.open();
-    sayHello(0);
+    access.addEventListener?.('statechange', () => follow(access));
+    follow(access);
   }
 
   /** Whether a frame may go now: at most FRAMES_A_SECOND in any second. `anyway`: it goes, and is counted. */
@@ -255,7 +297,7 @@ export function connect(options: Options): Device {
   }
 
   start().catch(() => {
-    state = 'failed'; // the Device's port could not be opened
+    state = 'failed'; // (the Device's ports could not be looked at)
   });
 
   return {

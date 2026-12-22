@@ -141,6 +141,7 @@ export function load(
     last = { hap, seconds };
     const notice = found.notice(); // why the notes stay silent
     if (notice) return warn('notice', notice);
+    said.delete('notice'); // (the Device is back: if it goes again, the log says so again)
     if (found.state !== 'connected' || typeof hap.value !== 'object' || !hap.value) return;
     const s = sound(hap.value as Record<string, unknown>);
     if ('missing' in s) return warn(`sound ${s.missing}`, `The Device has no sound "${s.missing}": its notes are silent. For now it plays sawtooth only.`);

@@ -312,9 +312,11 @@ static void notes_render(float *left, float *right, uint32_t frames)
 
 /* -------------------------------------------------------- simulator only --- */
 #ifdef PLAT_HOST
-/* What the app plays, after MASTER, into a 16-bit stereo WAV: the simulator's own "wav" is for scripts, and its --serve
- * mode has none. "record FILE" starts, "record stop" ends it (link.c's app_host_cmd). */
+/* What the app plays, after MASTER, into a stereo WAV: the simulator's own "wav" is for scripts, and its --serve mode
+ * has none. "record FILE" starts, "record stop" ends it (link.c's app_host_cmd). 16 bits, or with "record24 FILE" the
+ * app's own 24, unchanged: 16 bits have more noise of their own than the Synth may have (tests/limits.py). */
 static FILE *recording;
+static int record_bytes;                 /* a sample's: 2 or 3 */
 static uint32_t recorded;
 
 static void record_word(uint32_t v, int bytes)
@@ -325,19 +327,21 @@ static void record_word(uint32_t v, int bytes)
 
 static void record_header(void)
 {
+    uint32_t frame = 2u * (uint32_t)record_bytes;
     fseek(recording, 0, SEEK_SET);
-    fwrite("RIFF", 1, 4, recording), record_word(36u + recorded * 4u, 4);
+    fwrite("RIFF", 1, 4, recording), record_word(36u + recorded * frame, 4);
     fwrite("WAVEfmt ", 1, 8, recording), record_word(16, 4), record_word(1, 2), record_word(2, 2);
-    record_word((uint32_t)AUDIO_RATE, 4), record_word((uint32_t)AUDIO_RATE * 4u, 4), record_word(4, 2), record_word(16, 2);
-    fwrite("data", 1, 4, recording), record_word(recorded * 4u, 4);
+    record_word((uint32_t)AUDIO_RATE, 4), record_word((uint32_t)AUDIO_RATE * frame, 4), record_word(frame, 2);
+    record_word(frame * 4u, 2);
+    fwrite("data", 1, 4, recording), record_word(recorded * frame, 4);
 }
 
-static int record_start(const char *path)
+static int record_start(const char *path, int bytes)
 {
     if (recording)
         return 0;
     recording = fopen(path, "wb");
-    recorded = 0;
+    recorded = 0, record_bytes = bytes;
     if (recording)
         record_header();
     return recording != 0;
@@ -358,7 +362,8 @@ static void record(const int32_t *lr, uint32_t n)
     if (!recording)
         return;
     for (i = 0; i < 2u * n; i++)
-        record_word((uint32_t)(int16_t)((float)lr[i] / 8388608.0f * 32767.0f), 2);
+        record_word(record_bytes == 3 ? (uint32_t)lr[i]
+                                      : (uint32_t)(int16_t)((float)lr[i] / 8388608.0f * 32767.0f), record_bytes);
     recorded += n;
 }
 #else

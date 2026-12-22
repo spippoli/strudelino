@@ -12,9 +12,12 @@ None of them talks to an FM-1, except those in `bench/`.
 
 - `make setup`: once per clone or worktree. Fetches the submodule and the toolchain pinned in `fm1-base/tools/toolchain.lock`.
 - `make test`: builds the simulator and runs every test. One file: `fm1-base/.venv/bin/python tests/test_simulator.py`, after `make simulator`.
+- `make approve-sounds`: keeps the changed renders of the reference sounds in `tests/approved/`. Only once the user has heard and approved them.
 - `make package`: builds `build/strudelino.fwsc`, and fails past the RAM or flash limits or without the update loader.
 
-A new simulator script goes in `firmware/tests/*.txt`, with its check in `test_simulator.py`. The protocol's tests are in `test_link.py`: they drive the simulator's `--serve` mode, as a computer drives an FM-1, and read `protocol/examples.json` through `tests/protocol.py`. Timed notes are tested in `test_notes.py`, with scripts that record what the Device plays. The commands scripts can use are listed at the top of `fm1-base/host/plat_host.c`, and ours at `app_host_cmd` in `link.c`. Approved screens are in `firmware/tests/approved/`: changing one needs the user's approval.
+A new simulator script goes in `firmware/tests/*.txt`, with its check in `test_simulator.py`. The protocol's tests are in `test_link.py`: they drive the simulator's `--serve` mode, as a computer drives an FM-1, and read `protocol/examples.json` through `tests/protocol.py`. Timed notes are tested in `test_notes.py`, with scripts that record what the Device plays. The commands scripts can use are listed at the top of `fm1-base/host/plat_host.c`, and ours at `app_host_cmd` in `link.c`. Approved screens and sounds are in `firmware/tests/approved/`: changing one needs the user's approval.
+
+`test_sound.py` measures the reference sounds, listed in `reference_sounds.py`, against `limits.py`, whose numbers equal the spec's. A sound that misses a limit is improved: the limit never moves. Every new sound of the Synth adds its entry to `REFERENCES`. The table of `round_jump` in `app.c` comes from `firmware/tools/fit_round_jump.py`.
 
 ### Library, in `library/`
 

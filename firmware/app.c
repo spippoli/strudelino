@@ -5,18 +5,36 @@
  * and USB code are in scope. */
 #include "fastmath.h"
 
-/* what to add at a sawtooth's jump so that it aliases less (polyBLEP); p is the phase, 0..1 */
+/* What to add near a sawtooth's jump so that it aliases less: the jump is rounded over ROUNDED samples each side of it, so
+ * little work on low notes. From tools/fit_round_jump.py: a polynomial in each sample's stretch, 1 at the jump. */
+#define ROUNDED 4
+static const float rounding[ROUNDED][5] = {
+    {1.00000000f, -1.92678550f, 0.00000000f, 1.21807015f, -0.44739423f},
+    {-0.15610949f, -0.06215195f, 0.90843181f, -0.80746043f, 0.17796664f},
+    {0.06067656f, 0.04419693f, -0.29496295f, 0.18204581f, -0.00619596f},
+    {-0.01423960f, -0.02437536f, 0.06774914f, -0.00541382f, -0.02372037f},
+};
+
+static float after_jump(float t)         /* t samples after it; before it the same, negated */
+{
+    int32_t k = (int32_t)t;
+    const float *c;
+    if (k >= ROUNDED)
+        return 0.0f;
+    c = rounding[k];
+    t -= (float)k;
+    return c[0] + t * (c[1] + t * (c[2] + t * (c[3] + t * c[4])));
+}
+
+/* p is the phase, 0..1, and step what it moves in a sample */
 static float round_jump(float p, float step)
 {
-    if (p < step) {
-        p /= step;
-        return 1.0f - (2.0f - p) * p;
-    }
-    if (p > 1.0f - step) {
-        p = (p - 1.0f) / step;
-        return -1.0f - (2.0f + p) * p;
-    }
-    return 0.0f;
+    float near = (float)ROUNDED * step, y = 0.0f;
+    if (p < near)
+        y = after_jump(p / step);
+    if (1.0f - p < near)                 /* (both, on the very highest notes) */
+        y -= after_jump((1.0f - p) / step);
+    return y;
 }
 
 #include "link.c"

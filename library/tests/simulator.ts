@@ -37,6 +37,8 @@ export class Simulator {
   recordedFrom = 0;
   /** Pages whose messages no longer reach the Device, as if the cable were pulled on their side. */
   private readonly cut = new Set<number>();
+  /** The Device's cable is out: nothing goes either way. */
+  private unplugged = false;
   private readonly process: ChildProcessWithoutNullStreams;
   private readonly lines: string[] = [];
   private waiting?: () => void;
@@ -63,7 +65,7 @@ export class Simulator {
   async attach(page: Page) {
     const index = this.pages.push(page) - 1;
     const sent = (data: number[]) => {
-      if (this.cut.has(index)) return;
+      if (this.cut.has(index) || this.unplugged) return;
       this.traffic.push({ from: index, data, at: this.time }); // (it reaches the Device in the next step)
       this.queue(async () => {
         this.write(data[0] === 0xf0 ? `sx ${hex(data)}` : `midi ${hex([data[0]! >> 4, ...data, 0].slice(0, 4).reverse())}`);
@@ -77,6 +79,26 @@ export class Simulator {
   /** From now on, nothing that page sends reaches the Device. */
   lose(index: number) {
     this.cut.add(index);
+  }
+
+  /**
+   * The Device's cable out: nothing goes either way, and each page's Web MIDI says that the Device's ports are
+   * disconnected, as Chrome does. The simulator's --serve mode has no `usb unplug`: the Device ends the session after 5
+   * seconds without an answer, not at once (firmware/tests/test_link.py checks that a new USB connection ends it).
+   */
+  async unplug() {
+    await this.queue(async () => {
+      this.unplugged = true;
+    });
+    await Promise.all(this.pages.map((page) => page.evaluate(() => (globalThis as any).strudelinoPlug(false))));
+  }
+
+  /** The cable in again. `fresh`: the pages get new port objects. */
+  async plug(fresh = false) {
+    await this.queue(async () => {
+      this.unplugged = false;
+    });
+    await Promise.all(this.pages.map((page) => page.evaluate((f) => (globalThis as any).strudelinoPlug(true, f), fresh)));
   }
 
   /** Starts recording what the Device plays into a 16-bit stereo WAV at `file`, until stopRecording. */
@@ -119,6 +141,7 @@ export class Simulator {
           ...plain.map((l) => l.slice(3).split(' ').map((b) => parseInt(b, 16))),
         ];
         for (const data of messages) {
+          if (this.unplugged) break;
           this.traffic.push({ from: 'device', data, at: this.time });
           for (const page of this.pages) this.deliver(page, data);
         }
@@ -172,29 +195,59 @@ function webMidi({ name, leaving }: { name: string; leaving: string }) {
   const kept = JSON.parse(sessionStorage.getItem(leaving) ?? '[]') as number[][];
   sessionStorage.removeItem(leaving);
   for (const data of kept) g.strudelinoSend(data);
-  const listeners: ((e: unknown) => void)[] = [];
+  const listeners = new Map<object, ((e: unknown) => void)[]>();
   const delivered: { data: number[]; listeners: number }[] = [];
-  const input = {
-    id: 'device-in', name, type: 'input', state: 'connected', connection: 'closed', onmidimessage: null,
-    addEventListener: (type: string, listener: (e: unknown) => void) => type === 'midimessage' && listeners.push(listener),
+  const changes: ((e: unknown) => void)[] = [];
+  const ports = () => {
+    const input: any = {
+      id: 'device-in', name, type: 'input', state: 'connected', connection: 'closed', onmidimessage: null,
+      addEventListener: (type: string, listener: (e: unknown) => void) => {
+        const all = listeners.get(input) ?? [];
+        if (type === 'midimessage' && !all.includes(listener)) listeners.set(input, [...all, listener]);
+      },
+      removeEventListener: (type: string, listener: (e: unknown) => void) =>
+        type === 'midimessage' && listeners.set(input, (listeners.get(input) ?? []).filter((l) => l !== listener)),
+      async open() { input.connection = 'open'; return input; },
+    };
+    const output: any = {
+      id: 'device-out', name, type: 'output', state: 'connected', connection: 'open',
+      send(data: ArrayLike<number>) {
+        if (output.state !== 'connected') throw new DOMException('Port is not connected.', 'InvalidStateError');
+        if (going) sessionStorage.setItem(leaving, JSON.stringify([...JSON.parse(sessionStorage.getItem(leaving) ?? '[]'), Array.from(data)]));
+        else g.strudelinoSend(Array.from(data));
+      },
+      async open() { return output; },
+    };
+    return { input, output };
+  };
+  let current = ports();
+  const inputs = new Map([[current.input.id, current.input]]);
+  const outputs = new Map([[current.output.id, current.output]]);
+  const access = {
+    inputs, outputs, sysexEnabled: true, onstatechange: null,
+    addEventListener: (type: string, listener: (e: unknown) => void) => type === 'statechange' && changes.push(listener),
     removeEventListener: () => {},
-    async open() { input.connection = 'open'; return input; },
   };
-  const output = {
-    id: 'device-out', name, type: 'output', state: 'connected', connection: 'open',
-    send: (data: ArrayLike<number>) =>
-      going
-        ? sessionStorage.setItem(leaving, JSON.stringify([...JSON.parse(sessionStorage.getItem(leaving) ?? '[]'), Array.from(data)]))
-        : g.strudelinoSend(Array.from(data)),
-    async open() { return output; },
+  Object.defineProperty(navigator, 'requestMIDIAccess', { value: async () => access });
+  // The cable out or in, with a statechange for each port as Chrome fires them. Chrome keeps a port's object while it is
+  // gone, and may give the same or a new one when it comes back.
+  g.strudelinoPlug = (plugged: boolean, fresh = false) => {
+    if (plugged && fresh) {
+      current = ports();
+      inputs.set(current.input.id, current.input);
+      outputs.set(current.output.id, current.output);
+    }
+    for (const port of [current.input, current.output]) {
+      port.state = plugged ? 'connected' : 'disconnected';
+      for (const listener of changes) listener({ type: 'statechange', port });
+    }
   };
-  Object.defineProperty(navigator, 'requestMIDIAccess', {
-    value: async () => ({ inputs: new Map([[input.id, input]]), outputs: new Map([[output.id, output]]), sysexEnabled: true }),
-  });
   g.strudelinoDelivered = delivered;
   g.strudelinoDeliver = (data: number[]) => {
     const e = new MIDIMessageEvent('midimessage', { data: Uint8Array.from(data) });
-    delivered.push({ data, listeners: listeners.length });
-    for (const listener of listeners) listener(e);
+    if (current.input.state !== 'connected') return;
+    const all = listeners.get(current.input) ?? [];
+    delivered.push({ data, listeners: all.length });
+    for (const listener of all) listener(e);
   };
 }

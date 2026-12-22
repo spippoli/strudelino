@@ -62,38 +62,107 @@ export interface FakeOptions {
   major?: number;
   minor?: number;
   firmware?: number[];
-  /** false: a Device that never answers a hello */
+  /** false: a Device that does not answer a hello, until `answers` is set */
   answers?: boolean;
   cores?: number;
 }
 
-/** A Device on a fake Web MIDI. `sent` keeps every message the page sent it; `deliver` sends one to the page. */
+/** A port of the fake Web MIDI: Chrome keeps its object in the maps, with state 'disconnected', while it is unplugged. */
+interface FakePort {
+  name: string;
+  state: 'connected' | 'disconnected';
+  listeners: Listener[];
+}
+
+/**
+ * A Device on a fake Web MIDI. `sent` keeps every message the page sent it; `deliver` sends one to the page. `unplug`
+ * and `plug` pull the cable and plug it in again, with the statechange events Chrome fires, one for each port.
+ */
 export class FakeDevice {
   sent: Uint8Array[] = [];
   /** the session in control, 0 for none */
   session = 0;
   question = 0;
   clock = 1000;
-  private listeners: Listener[] = [];
+  /** whether it answers a hello */
+  answers: boolean;
   private readonly options: Required<FakeOptions>;
+  private ports?: { input: FakePort & Record<string, unknown>; output: FakePort & Record<string, unknown> };
+  private readonly maps = { inputs: new Map<string, unknown>(), outputs: new Map<string, unknown>() };
+  private readonly changes: ((e: { port: unknown }) => void)[] = [];
 
   constructor(options: FakeOptions = {}) {
     this.options = { major: 0, minor: 1, firmware: [0, 1, 0], answers: true, cores: 2, ...options };
+    this.answers = this.options.answers;
   }
 
-  /** What navigator.requestMIDIAccess gives a page with this Device plugged in. */
-  access(): MIDIAccess {
-    const input = {
-      name: `${PORT_NAME} MIDI 1`,
-      addEventListener: (_type: string, listener: Listener) => this.listeners.push(listener),
+  /** What navigator.requestMIDIAccess gives a page, with this Device plugged in unless `plugged` is false. */
+  access(plugged = true): MIDIAccess {
+    const other = { name: 'Midi Through Port-0', state: 'connected' };
+    this.maps.inputs.set('a', other);
+    this.maps.outputs.set('a', other);
+    if (plugged) this.attach();
+    return {
+      inputs: this.maps.inputs,
+      outputs: this.maps.outputs,
+      addEventListener: (type: string, listener: (e: { port: unknown }) => void) => type === 'statechange' && this.changes.push(listener),
+    } as unknown as MIDIAccess;
+  }
+
+  /** The cable out: the ports are disconnected, sending to them throws, and the Device's session ends. */
+  unplug() {
+    if (!this.ports) return;
+    this.session = 0;
+    for (const port of [this.ports.input, this.ports.output]) {
+      port.state = 'disconnected';
+      this.change(port);
+    }
+  }
+
+  /** The cable in again: the same port objects, or new ones (`fresh`), as Chrome may give either. */
+  plug(fresh = false) {
+    if (fresh || !this.ports) {
+      this.attach();
+      for (const port of [this.ports!.input, this.ports!.output]) this.change(port);
+      return;
+    }
+    for (const port of [this.ports.input, this.ports.output]) {
+      port.state = 'connected';
+      this.change(port);
+    }
+  }
+
+  /** The ports' objects, as the page sees them. */
+  input() {
+    return this.ports?.input;
+  }
+
+  output() {
+    return this.ports?.output;
+  }
+
+  private attach() {
+    const name = `${PORT_NAME} MIDI 1`;
+    const input: FakePort & Record<string, unknown> = {
+      name, state: 'connected', listeners: [],
+      addEventListener: (type: string, listener: Listener) => type === 'midimessage' && input.listeners.push(listener),
+      removeEventListener: (_type: string, listener: Listener) => (input.listeners = input.listeners.filter((l) => l !== listener)),
       open: async () => input,
     };
-    const output = { name: `${PORT_NAME} MIDI 1`, send: (data: Uint8Array) => this.receive(Uint8Array.from(data)) };
-    const other = { name: 'Midi Through Port-0' };
-    return {
-      inputs: new Map<string, unknown>([['a', other], ['b', input]]),
-      outputs: new Map<string, unknown>([['a', other], ['b', output]]),
-    } as unknown as MIDIAccess;
+    const output: FakePort & Record<string, unknown> = {
+      name, state: 'connected', listeners: [],
+      send: (data: Uint8Array) => {
+        if (output.state !== 'connected') throw new DOMException('Port is not connected.', 'InvalidStateError');
+        if (this.ports?.output === output) this.receive(Uint8Array.from(data));
+      },
+    };
+    this.ports = { input, output };
+    this.maps.inputs.set('b', input);
+    this.maps.outputs.set('b', output);
+  }
+
+  private change(port: unknown) {
+    for (const listener of this.changes) listener({ port });
   }
 
   /** The frames the page sent, by type: 1 hello, 2 goodbye, 3 answer. */
@@ -101,8 +170,11 @@ export class FakeDevice {
     return this.sent.filter((d) => d[0] === 0xf0 && d[3] === type);
   }
 
+  /** A message to the page, through the input port while it is connected. */
   deliver(data: Uint8Array, timeStamp = 0) {
-    for (const listener of this.listeners) listener({ data, timeStamp });
+    const input = this.ports?.input;
+    if (input?.state !== 'connected') return;
+    for (const listener of [...input.listeners]) listener({ data, timeStamp });
   }
 
   /** A question every second, as the Device asks it, arriving at `timeStamp`. Device time is `clock` at time stamp 0. */
@@ -119,7 +191,7 @@ export class FakeDevice {
 
   private receive(data: Uint8Array) {
     this.sent.push(data);
-    if (data[0] !== 0xf0 || data[3] !== 0x01 || !this.options.answers) return;
+    if (data[0] !== 0xf0 || data[3] !== 0x01 || !this.answers) return;
     const { major, minor, firmware, cores } = this.options;
     const session = (data[6]! << 7) | data[7]!;
     if (compatible({ major: data[4]!, minor: data[5]! }, { major, minor })) this.session = session;

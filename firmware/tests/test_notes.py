@@ -227,9 +227,10 @@ def steps(x, start, end):
 
 
 def shape(x, start, ms, pitch=100):
-    """The level around each of these moments after `start`, from the peak of one cycle or more."""
-    half = math.ceil(RATE / a(pitch) / 2) + 1
-    return [sound.peak(x[max(0, start + round(m * RATE / 1000) - half):start + round(m * RATE / 1000) + half]) for m in ms]
+    """The level (rms) around each of these moments after `start`, over 4 ms or two cycles, the longer. Not the peak,
+    which depends on where the samples fall beside the sawtooth's jump."""
+    half = round(max(0.002, 1 / a(pitch)) * RATE)
+    return [sound.rms(x[start + round(m * RATE / 1000) - half:start + round(m * RATE / 1000) + half]) for m in ms]
 
 
 class Controls(unittest.TestCase):
@@ -244,8 +245,9 @@ class Controls(unittest.TestCase):
         return play(f"controls_{name}", [(START_MS, bundle(SESSION, 0, note(2000, 100, duration, 1, **controls)))], ms)[0]
 
     def full(self):
-        """The peak of this note at its full level."""
-        return sound.peak(self.one("full", attack=0.01, decay=0.01, sustain=1, release=0.01))
+        """The level of this note at its full level."""
+        x = self.one("full", attack=0.01, decay=0.01, sustain=1, release=0.01)
+        return shape(x, onsets(x)[0], [200])[0]
 
     def test_each_part_of_the_envelope_has_its_length_and_level(self):
         x = self.one("adsr", attack=0.1, decay=0.2, sustain=0.5, release=0.4)
@@ -303,8 +305,9 @@ class NoClicks(unittest.TestCase):
         # half a cycle long, so that the sawtooth jumps only at its silent start
         x, _ = play("edges", [(START_MS, bundle(SESSION, 0, note(2000, LOWEST, 0.05, 1, attack=0.005, decay=0.005,
                                                                  sustain=1, release=0.01)))], ms=900)
-        # (the first sample of a sawtooth is silent, so its second is two steps of the attack away)
-        self.assertLess(steps(x, 0, len(x)), 2.2 * FULL / (0.005 * RATE), "no step larger than the attack's own")
+        # (the first sample of a sawtooth is silent, so its second is two steps of the attack away, and a little more:
+        # the rounded jump goes past the level it reaches)
+        self.assertLess(steps(x, 0, len(x)), 2.4 * FULL / (0.005 * RATE), "no step larger than the attack's own")
 
     def test_a_voice_that_another_note_takes_fades_out(self):
         # eight notes hold every voice; the ninth comes three quarters into their third cycle, far from their jumps

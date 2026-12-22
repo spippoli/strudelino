@@ -4,7 +4,8 @@ An app on [fm1-base](https://github.com/charlesvestal/fm1-base). For now each ke
 time, and the screen shows the name and version. It answers the Library's hello, asks its question every second, and
 sends the keys to the page as plain MIDI on channel 16 ([protocol](../protocol/protocol.md)). It plays the timed notes
 that the Library sends, each from the sample of its time stamp, as sawtooths with Strudel's default envelope, up to eight
-at once. **Tested in the simulator only, never on an FM-1.**
+at once. Checked on one FM-1: the hello, the clock, notes at their time, their release, and a key's sawtooth. The rest
+was tested in the simulator only. How to install it: [`bench/README.md`](../bench/README.md#before-installing).
 
 Needs Linux x86-64 or an Apple silicon Mac, with `git`, `curl`, `make` and a C compiler. On a Mac the package build also
 needs Docker or podman.

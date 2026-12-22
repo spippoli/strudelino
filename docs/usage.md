@@ -1,0 +1,286 @@
+# Using Strudelino
+
+How to play an M-VAVE FM-1 from [strudel.cc](https://strudel.cc) with Strudelino, as it works today, with examples.
+Each example in this guide was run on the live strudel.cc, with the firmware in the simulator standing in for the FM-1.
+
+> **Status: early, not released.** The firmware is not published: it is built from this repository and installed with
+> the developers' tools. The Device plays every note as a plain **sawtooth**, and the Library sends only a note's
+> pitch, length and level. What was checked on a real FM-1 is said where it matters; the rest was tested in the
+> simulator only. What is planned is in the [spec of the first release](spec/first-release.md), not here.
+
+**Contents**
+
+1. [What you need](#1-what-you-need)
+2. [The firmware on the FM-1](#2-the-firmware-on-the-fm-1)
+3. [Load the Library](#3-load-the-library)
+4. [Play a pattern on the FM-1](#4-play-a-pattern-on-the-fm-1)
+5. [Pitch, length and level](#5-pitch-length-and-level)
+6. [A whole song: `all(lino)`](#6-a-whole-song-alllino)
+7. [The FM-1 and the browser together](#7-the-fm-1-and-the-browser-together)
+8. [Play, stop and evaluate again](#8-play-stop-and-evaluate-again)
+9. [Timing and `lino.latencyMs()`](#9-timing-and-linolatencyms)
+10. [Cables, restarts and other tabs](#10-cables-restarts-and-other-tabs)
+11. [The FM-1's own keys](#11-the-fm-1s-own-keys)
+12. [Messages in Strudel's log](#12-messages-in-strudels-log)
+13. [New versions](#13-new-versions)
+14. [Limits today](#14-limits-today)
+
+Words such as Device, Library and Block are used as in the [glossary](../GLOSSARY.md): the **Device** is an FM-1
+running Strudelino, the **Library** is the code that strudel.cc loads, and a **Block** is one pattern of your code, such
+as a line that starts with `$:`.
+
+## 1. What you need
+
+- An M-VAVE FM-1 running the Strudelino firmware, and a USB data cable.
+- Chrome or Edge on a computer. Firefox is not supported for now.
+- The unmodified strudel.cc. Nothing to install in the browser.
+
+## 2. The firmware on the FM-1
+
+There is no release yet, so installing is for developers. The procedure, with the full backup that comes first and the
+way back to the official firmware, is in [`bench/README.md`](../bench/README.md#before-installing). In short:
+
+```sh
+m-flasher backup ~/fm1-backups                    # first: a full backup, checked against the chip
+make -C firmware setup package                    # builds firmware/build/strudelino.fwsc, with the update loader
+m-flasher firmware firmware/build/strudelino.fwsc
+```
+
+To go back, `m-flasher restore BACKUP.bin` restores the backup, and `m-flasher firmware FM-1.fwsc` installs M-VAVE's
+official package. Both work through the chip's download mode, which is in its ROM.
+
+Once installed, the FM-1 shows up on the computer as a MIDI device named **Strudelino FM-1**.
+
+## 3. Load the Library
+
+Plug in the FM-1, open strudel.cc in Chrome or Edge, and start your code with the import line:
+
+```js
+await import('https://cdn.jsdelivr.net/npm/strudelino@VERSION')
+```
+
+`VERSION` is an exact version of the Library. The only one published so far is the trial `0.0.1-trial.1`, which is
+older than parts of this guide: it has no `all(lino)`, no notice of newer versions, and does not find the Device again
+after the cable is pulled. Until the next version is published, the Library of this repository is built with
+`npm run build` in `library/`.
+
+- **Single quotes only.** Strudel reads text in double quotes or backticks as mini-notation.
+- **MIDI permission.** The first time, Chrome asks whether strudel.cc may use MIDI devices. Allow it: the Library needs
+  MIDI with SysEx.
+- If jsDelivr is down, the same file is at `https://unpkg.com/strudelino@VERSION`.
+
+Press Ctrl+Enter. Strudel's log (the console panel under the editor) then says:
+
+```text
+[lino] Connected to the Device: Strudelino FM-1 firmware a development build, protocol 0.1, Library 0.0.1-trial.1.
+```
+
+with the versions of the firmware (a firmware built from this repository is "a development build"), of the protocol
+they speak and of the Library. Every message of the Library starts
+with `[lino]`. If the Device cannot be reached, the log says why: see [messages](#12-messages-in-strudels-log).
+
+The import line loads the Library once per page. Evaluating it again does nothing.
+
+## 4. Play a pattern on the FM-1
+
+Add `.lino()` at the end of a pattern. It plays on the FM-1 instead of the browser:
+
+```js
+await import('https://cdn.jsdelivr.net/npm/strudelino@VERSION')
+
+note("a1 a1 c2 g1").s("sawtooth").lino()
+```
+
+`.lino()` goes last, after every function that changes the notes. Each note goes to the Device ahead of time, stamped
+with the moment at which Strudel means it to play, and the Device plays it at that moment.
+
+The sound must be `sawtooth`, or its short name `saw`: it is the only sound the Device has for now. A note with another
+sound, or with no `s` at all, is silent, and the log names the missing sound once per evaluation.
+
+```js
+note("c3 eb3 g3").s("saw").lino()            // plays
+note("c3 eb3 g3").lino()                     // silent: Strudel's default sound is triangle
+note("c3 eb3 g3").s("supersaw").lino()       // silent: the log says the Device has no sound "supersaw"
+```
+
+Up to eight notes sound at once, with Strudel's default envelope.
+
+## 5. Pitch, length and level
+
+What the Library sends of each note, read as Strudel reads it.
+
+### Pitch
+
+`note` takes note names or numbers, and `freq` a frequency in Hz. `octave` adds octaves: `octave(1)` plays each note
+one octave up, `octave(-1)` one down.
+
+```js
+note("c2 eb2 g2 bb2").s("sawtooth").lino()        // note names: c4 is middle C, the octave is 3 when not given
+note("36 39 43 46").s("sawtooth").lino()          // MIDI numbers: the same notes
+note("48 48.5 49").s("sawtooth").lino()           // fractions of a semitone, to 1/128
+freq("110 220 330").s("sawtooth").lino()          // Hz, when there is no note
+note("c2 e2 g2").octave("<0 1>").s("sawtooth").lino()  // C2, then an octave up
+n("0 2 4 7").scale("A1:minor").s("sawtooth").lino()  // scale() turns n into notes
+```
+
+Names follow Strudel: `#` or `s` for sharp, `b` or `f` for flat, as in `c#3`, `cs3`, `eb3`, `ef3`. A note with neither
+`note` nor `freq` plays C2, as in Strudel's own synths. The Device plays MIDI notes 0 to 127.99: higher or lower ones
+are held at the edge. A value that is not a note, such as `note("x")`, is left out, and the log says so.
+
+### Length
+
+A note lasts as long as Strudel says, `clip` included, and is released then.
+
+```js
+note("a1*4").s("sawtooth").clip(.25).lino()       // short notes: a quarter of their step
+note("a1 ~ a1 ~").s("sawtooth").clip(2).lino()    // each note lasts two steps
+```
+
+### Level
+
+The level is `gain` times `velocity`, as in Strudel: `gain` is 0.8 when not given, `velocity` 1.
+
+```js
+note("a1*8").s("sawtooth").velocity("1 .5 .7 .5").lino()
+note("a1*8").s("sawtooth").gain(.5).lino()
+```
+
+Every other control, such as `lpf`, `attack` or `room`, is not sent yet: the note plays without it, and the log says
+nothing.
+
+## 6. A whole song: `all(lino)`
+
+`all(lino)` sends every Block to the Device, as if each one ended with `.lino()`. A Block that already ends with
+`.lino()` is not sent twice.
+
+```js
+await import('https://cdn.jsdelivr.net/npm/strudelino@VERSION')
+
+$: note("<a1 c2 g1 e2>*2").s("sawtooth")
+$: note("<[a3,c4,e4] [g3,b3,d4]>").s("sawtooth").clip(.5).gain(.4)
+$: note("e4 ~ g4 a4").s("saw").velocity(.6).lino()
+all(lino)
+```
+
+It needs labelled Blocks, such as `$:`: Strudel does not pass an unlabelled pattern to `all()`, and with `all()` in the
+code such a pattern plays nowhere, neither in the browser nor on the Device.
+
+## 7. The FM-1 and the browser together
+
+Only the Blocks with `.lino()` go to the Device. The others play in the browser as usual, in time with the Device:
+
+```js
+await import('https://cdn.jsdelivr.net/npm/strudelino@VERSION')
+
+$: s("bd*4, [~ sd]*2, hh*8").bank("RolandTR909")       // drums in the browser
+$: note("<a1 c2 g1 e2>*4").s("sawtooth").lino()       // bass on the FM-1
+```
+
+## 8. Play, stop and evaluate again
+
+- **Stop and pause** silence the Device at once: the notes waiting on it are dropped and the sounding ones released.
+- **Evaluating again while playing** changes the pattern without repeating or losing the notes already sent.
+- **Pressing Ctrl+Enter several times** while the Library downloads still plays each `$:` Block once.
+- **Closing or reloading the page** says goodbye to the Device: the notes already sent play to their end.
+- A stop longer than five seconds keeps the connection: play again and the Device plays.
+
+## 9. Timing and `lino.latencyMs()`
+
+The Library keeps a clock in step with the Device's, so that each note plays when Strudel means it, on the same beat as
+the browser's sound. A correction of 3.5 ms is built in, measured on an FM-1 against Strudel's own sound.
+
+If the Device sounds early or late against the browser, for example because the audio goes out through a device that
+adds delay without Chrome knowing, move all of its notes:
+
+```js
+await import('https://cdn.jsdelivr.net/npm/strudelino@VERSION')
+lino.latencyMs(30) // the Device's notes 30 ms later; a negative number plays them earlier
+
+$: s("bd*4").bank("RolandTR909")
+$: note("a1*4").s("sawtooth").clip(.25).lino()
+```
+
+- It takes milliseconds from -100 to 1000, for the whole song, from that evaluation on.
+- Remove the line and evaluate: it goes back to 0.
+- Anything else, such as `lino.latencyMs("30")` or a pattern, stops the evaluation with a message.
+
+The timing of notes and their release on stop were checked on an FM-1.
+
+## 10. Cables, restarts and other tabs
+
+The Library follows the FM-1 for as long as the page is open. No reload is needed:
+
+- **Cable pulled:** the log says once that no Device is connected. The Blocks with `.lino()` are silent, the pattern
+  goes on without waiting, and the browser's Blocks keep playing.
+- **Cable plugged back in:** the Library finds the Device again by itself, and the log says it is connected.
+- **FM-1 plugged in after the page loaded:** it connects by itself.
+- **A frozen tab or a sleeping computer:** after five seconds without the page, the Device lets the session go. When
+  the page wakes up, it connects again by itself.
+
+**Two tabs:** the Device follows one page at a time, the last one that loaded the Library. The other page is told:
+
+```text
+[lino] Another page has the Device: patterns with .lino() are silent here. Reload this page to take the Device back.
+```
+
+That page does not take the Device back by itself, not even after the cable is pulled and plugged back in, so two tabs
+never fight over it. Reload it to take the Device back.
+
+Each of these cases was checked on an FM-1, except a sleeping computer: a frozen Chrome stood in for it.
+
+## 11. The FM-1's own keys
+
+Each key of the FM-1 plays a plain sawtooth, one note at a time, with or without strudel.cc. The keys do not act on the
+code yet.
+
+## 12. Messages in Strudel's log
+
+Each message appears once. The ones about notes, and about why the Device cannot play them, appear again at each
+evaluation, while a Block with `.lino()` plays.
+
+| Message | What it means | What to do |
+|---|---|---|
+| `Connected to the Device: ...` | The page has the Device. | Play. |
+| `The Device renders sound on one core: a reduced mode, with fewer voices.` | The firmware renders on one core. This is the case of every build for now. | Nothing. |
+| `No Device is connected: patterns with .lino() are silent. The Device is an FM-1 running Strudelino, on USB.` | No Strudelino FM-1 among the MIDI devices, or the cable was pulled. | Plug it in: the Library finds it by itself. |
+| `No Device is connected: an FM-1 was found but did not answer ... Is it running Strudelino?` | The MIDI device is there, but four hellos got no answer. | Check that the FM-1 runs Strudelino. It connects by itself once it answers. |
+| `No Device is connected: MIDI access was refused ...` | The MIDI permission was refused. | Allow MIDI devices for strudel.cc in Chrome's site settings, then reload. |
+| `No Device is connected: this browser has no Web MIDI ...` | The browser has no Web MIDI. | Use Chrome or Edge. |
+| `No Device is connected: MIDI could not be opened ...` | MIDI failed otherwise, or the FM-1's port is busy. | Close other programs that use the FM-1, plug it in again or reload. |
+| `Another page has the Device ...` | Another tab took the Device. | Reload this page to take it back. |
+| `The Device speaks protocol X (firmware Y) and Strudelino Z speaks W: update ...` | Firmware and Library do not speak the same protocol. Nothing is sent. | Update the side the message names. |
+| `The Device has no sound "triangle": its notes are silent. For now it plays sawtooth only.` | A Block with `.lino()` uses another sound, or none. | Add `.s("sawtooth")`. |
+| `"x" is not a note: it is left out.` | A pitch, octave, gain or velocity that is not a number or a note name. | Fix the value. |
+| `Too many notes at once for the Device: some are left out.` | More than 100 frames of notes in one second. | Play fewer notes at once. |
+| `N notes reached the Device late, and played late.` / `... too late to play.` | Notes arrived after their time, usually from a busy computer. | Close heavy tabs, or try `lino.latencyMs()`. |
+| `N notes were left out: too many were waiting on the Device.` | More than the Device can keep waiting. | Play fewer notes at once. |
+| `N frames reached the Device damaged ...` / `N bundles of notes never reached the Device.` | Something went wrong on USB. | Try another cable or port. |
+| `N frames reached the Device by the wrong path ...` | A fault of the firmware. | Report it, as the message says. |
+| `lino.latencyMs() takes a number of milliseconds from -100 to 1000 ...` | The value is not one. | Give a number in that range. |
+| `Strudelino X is out. To use it, change the import line to: ...` | A newer version is published. | Copy the line when you want it. See [new versions](#13-new-versions). |
+| `Strudelino X is already running. To use Y, reload the page.` | Another version was loaded earlier on this page. | Reload, then evaluate. |
+| `Strudel has changed, and Strudelino X cannot run on it. Missing: ...` | strudel.cc changed in a way this version cannot follow. | Look for a newer version of Strudelino. |
+| `Strudelino X cannot start: something else on this page already uses the name lino` | Your code, or another library, defines `lino`. | Rename it. |
+
+## 13. New versions
+
+A pattern loads one exact version of the Library, so it never changes by itself and a shared pattern keeps working as
+it was. When it loads, the Library asks jsDelivr which versions are published, without waiting for the answer. If
+there is a newer one, the log says so once, with the import line to copy:
+
+```text
+[lino] Strudelino 1.1.0 is out. To use it, change the import line to: await import('https://cdn.jsdelivr.net/npm/strudelino@1.1.0')
+```
+
+A stable version is told only of stable versions, a beta or a trial also of betas. Trial versions are never offered.
+If the check fails, nothing is said.
+
+## 14. Limits today
+
+- One sound, `sawtooth`, with Strudel's default envelope, and no other control: no filter, envelope, effects or
+  Parts yet.
+- Up to eight notes at once.
+- The FM-1's knobs, buttons and screen do not act on the code yet, and its keys play only their own sawtooth.
+- No release: the firmware is installed with the developers' tools, and the only published Library is a trial.
+
+What comes next, and in which order: the [spec of the first release](spec/first-release.md).

@@ -23,6 +23,16 @@ the moment Strudel means it to play, with its pitch (`note`, `freq`, `octave`), 
 other sound is silent, and Strudel's log names the sound once per evaluation. Without a Device, Strudel's log says why
 the Block is silent. The other Blocks play in the browser as usual.
 
+`all(lino)` sends the whole song to the Device, as if each Block ended with `.lino()`, and a Block that already ends
+with it is not sent twice. It needs labelled Blocks, such as `$:`: Strudel does not pass an unlabelled pattern to
+`all()`, and with `all()` in the code such a pattern plays nowhere.
+
+```js
+$: note("a1 a2").s("sawtooth")
+$: note("<e3 g3>").s("sawtooth").clip(.25)
+all(lino)
+```
+
 Stop and pause silence the Device at once: its waiting notes are dropped and the sounding ones released. Evaluating
 again while playing changes the pattern without repeating or losing notes, and pressing Ctrl+Enter again while the
 Library downloads still plays each `$:` Block once. When the page closes or reloads it says goodbye, and the notes
@@ -40,7 +50,7 @@ npm test            # unit tests
 npm run build       # builds dist/strudelino.min.js, and fails if it contains or loads code that is not ours
 npm run test:live   # the built file on the live strudel.cc, in a muted Chrome of its own
 npm run test:device # the built file in Chrome, talking to the firmware in the simulator (make setup simulator in ../firmware)
-npm run test:live-device # the built file on the live strudel.cc, playing on the firmware in the simulator: play, stop, evaluating again, latency, reload
+npm run test:live-device # the built file on the live strudel.cc, playing on the firmware in the simulator: play, stop, evaluating again, all(lino), latency, reload
 npm run test:published   # after a publication: the live strudel.cc loads this version from jsDelivr and unpkg, identical to the build
 ```
 

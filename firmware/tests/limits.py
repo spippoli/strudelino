@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The limits of the sound, in dB: past one of them a PR is blocked. They are those of docs/spec/first-release.md, set in
+https://github.com/spippoli/strudelino/issues/31, and test_sound.py checks that the two agree. A sound that misses one is
+improved: the limit does not move."""
+
+ALIASING = {                                       # the kind of sound: the limit, up to this MIDI note
+    "without fuzz": (-60, 88),
+    "with fuzz": (-55, 88),
+    "FM": (-55, 69),
+}
+NOISE = -90
+ZIPPER = -80                                       # the cutoff jumping every 10 ms
+
+# Not in the spec
+LEVEL_SPREAD = 1.0                                 # between the notes of one sound
+SAME = -60                                         # a render this close to the approved one has not changed
+
+
+def spec_rows():
+    """The spec's table, from the numbers above."""
+    names = {"without fuzz": "Aliasing without fuzz", "with fuzz": "Aliasing with fuzz", "FM": "Aliasing of FM"}
+    rows = [(f"{names[kind]}, up to note {note}", limit) for kind, (limit, note) in ALIASING.items()]
+    return [*rows, ("Noise", NOISE), ("Zipper noise, cutoff jumping every 10 ms", ZIPPER)]

@@ -501,7 +501,7 @@ static void link_init(void) { firmware_version(); }
 static uint32_t plain_kept[256], plain_n;
 static char notes_kept[64][64];
 static uint32_t notes_n;
-static int record_start(const char *path);
+static int record_start(const char *path, int bytes);
 static void record_stop(void);
 
 static void note_read(uint32_t part, uint32_t time, uint32_t sound, uint32_t pitch, uint32_t duration, uint32_t gain)
@@ -518,6 +518,7 @@ static void note_read(uint32_t part, uint32_t time, uint32_t sound, uint32_t pit
  *                      pitch duration gain" each, then "ok"
  *   device_time TICKS  Device time from now on, as if the Device had been on that long, then "ok"
  *   record FILE        what the app plays into FILE (notes.c), "record stop" to end it, then "ok"
+ *   record24 FILE      the same with the app's own 24 bits, for measurements
  *   queue HEX          a frame, F0 to F7 in hex without spaces, as the platform's own SysEx queue would hand it to the
  *                      app on the FM-1 (from_queue), then "ok" */
 int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, const char *d)
@@ -549,10 +550,10 @@ int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, c
             printf("FAIL queue: not a frame of ours: %s\n", value);
             return 1;
         }
-    } else if (!strcmp(what, "record")) {
+    } else if (!strcmp(what, "record") || !strcmp(what, "record24")) {
         if (!strcmp(value, "stop"))
             record_stop();
-        else if (!record_start(value)) {
+        else if (!record_start(value, what[6] ? 3 : 2)) {
             printf("FAIL record: cannot write %s\n", value);
             return 1;
         }

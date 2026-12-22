@@ -13,6 +13,7 @@ needs Docker or podman.
 ```sh
 make setup      # once: fetches the pinned toolchain into fm1-base/.toolchain, checking every download
 make test       # builds the simulator, runs the scripts in tests/ and checks the sound and the screen
+make approve-sounds   # keeps the changed reference sounds, once the maintainer approved them
 make package    # builds build/strudelino.fwsc and checks its size, identity and update loader
 ```
 
@@ -20,6 +21,12 @@ Nothing here talks to an FM-1.
 
 When a screen changes on purpose, show the old and the new one in the PR. Once the
 maintainer approves it, copy it from `build/sim/` to `tests/approved/`.
+
+`make test` also plays the reference sounds of `tests/reference_sounds.py` and measures their aliasing, noise, level and
+clipping. One past a limit of `tests/limits.py` fails: improve the sound, not the limit. One within the limits but unlike
+its render in `tests/approved/` fails too, and both WAVs are in `build/sim/changed/`, or in the CI run's `changed-sounds`.
+Once the maintainer has heard and approved the new one, `make approve-sounds` keeps it. Zipper noise has its measure in
+`tests/sound.py`, for the first filter.
 
 ## Licence
 

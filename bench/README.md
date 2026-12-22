@@ -12,7 +12,7 @@ Needs Node 24 with `npm ci` and `npm run build` in `library/`, `make setup packa
 
 | Script | What it checks |
 |---|---|
-| `strudel.ts` | the built Library on the live strudel.cc, in a Chrome window, playing the FM-1: `play`, `clicks`, `delay`, `hang` |
+| `strudel.ts` | the built Library on the live strudel.cc, in a Chrome window, playing the FM-1: `play`, `clicks`, `delay`, `hang`, and `--tabs 2` for two pages |
 | `frames.py` | that every frame of ours is read in the USB interrupt and none reaches the platform's SysEx queue |
 | `analyse.py` | the recordings of `strudel.ts`: `clicks` (evenness and shared clock) and `delay` (against the browser's sound) |
 
@@ -41,6 +41,18 @@ Issue [#48](https://github.com/spippoli/strudelino/issues/48). Close every other
 | No note hangs after stop, closing the page, pulling the cable | `node bench/strudel.ts hang OUT` each time: press stop, close the tab, pull the cable while a note sounds. The notes last 8 s, so a note that stops at once was released |
 
 The recordings of `delay` are of a room: they are not published.
+
+## Finding the Device again
+
+Issue [#56](https://github.com/spippoli/strudelino/issues/56). No install: the Library only. Each check reads Strudel's
+log, which `strudel.ts` prints with times in UTC, and listens to the bass line.
+
+| Acceptance criterion | How |
+|---|---|
+| Cable pulled and plugged back: one notice, then the Library connects again by itself | `node bench/strudel.ts play OUT`, pull the cable for some seconds, plug it back |
+| A question with session 0 while the port stays leads to a new hello | the same, then stop the Chrome that `strudel.ts` started for 8 s: `kill -STOP` and `kill -CONT` on its processes (`pgrep -f playwright_chromiumdev_profile`, from a shell whose command line does not contain that name). The Device gives up after 5 s, and the page connects again with no notice |
+| A Device plugged in after the page loaded connects | pull the cable, start `node bench/strudel.ts play OUT`, plug it in |
+| A replaced page stays replaced; the page in control connects again | `node bench/strudel.ts play OUT --tabs 2`: tab 2 takes the Device 15 s after tab 1. Then pull the cable for 6 s or more, plug it back: only tab 2 connects |
 
 `analyse.py` takes the FM-1's audio clock as 44,117.647 Hz, the rate its USB recording really runs at. Read the
 `clicks` figures as follows. `worst` against the line is the worst error of a note's time over the whole recording,

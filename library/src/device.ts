@@ -70,6 +70,8 @@ export interface Timed {
   /** seconds from the start to the release */
   duration: number;
   gain: number;
+  /** the other controls that are not at their defaults, by name, in the units of protocol.md, section 8 */
+  controls?: Record<string, number>;
 }
 
 export interface Device {
@@ -276,10 +278,9 @@ export function connect(options: Options): Device {
     for (const n of notes) {
       const time = clock.ticks(n.at + FIXED_LATENCY_MS);
       if (time === undefined) continue; // (only just after a welcome, before the first round trip)
-      const gain = protocol.KINDS.gain(n.gain);
       records.push(protocol.note({
         part: 1, time, sound: 'sawtooth', pitch: n.pitch, duration: n.duration,
-        controls: gain === DEFAULT_GAIN ? undefined : { gain: n.gain },
+        controls: { ...(protocol.KINDS.gain(n.gain) !== DEFAULT_GAIN && { gain: n.gain }), ...n.controls },
       }));
     }
     let size = protocol.BUNDLE_EDGES;

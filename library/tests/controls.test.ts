@@ -1,0 +1,105 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// The controls of a note's value into the Device's, by Strudel's rules, and against the shared protocol examples.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { controls } from '../src/controls.ts';
+import * as protocol from '../src/protocol.ts';
+
+const NOTE = { note: 'a2', s: 'sawtooth' };
+const played = (value: Record<string, unknown>, curve?: (x: number) => number) => controls({ ...NOTE, ...value }, curve).controls;
+const said = (value: Record<string, unknown>) => controls({ ...NOTE, ...value }).messages.map((m) => m.message);
+
+test('a note without controls sends none: the Device has the defaults', () => {
+  assert.deepEqual(controls(NOTE), { controls: {}, messages: [] });
+  assert.deepEqual(played({ postgain: 1 }), {});
+});
+
+// [what is set, what Strudel's getADSRValues makes of it]
+const ENVELOPES: [Record<string, number>, number[]][] = [
+  [{ release: 0.2 }, [0.001, 0.001, 1, 0.2]],
+  [{ attack: 0.2 }, [0.2, 0.001, 1, 0.01]],
+  [{ decay: 0.2 }, [0.001, 0.2, 0.001, 0.01]],
+  [{ attack: 0.1, decay: 0.2 }, [0.1, 0.2, 0.001, 0.01]],
+  [{ sustain: 0.5 }, [0.001, 0.001, 0.5, 0.01]],
+  [{ decay: 0.2, sustain: 0 }, [0.001, 0.2, 0, 0.01]],
+  [{ attack: 0, decay: 0, sustain: 1.5, release: 0 }, [0.001, 0.001, 1, 0.01]],
+];
+for (const [value, [attack, decay, sustain, release]] of ENVELOPES) {
+  test(`${JSON.stringify(value)} drops the defaults of the others`, () => {
+    assert.deepEqual(played(value), { attack, decay, sustain, release });
+  });
+}
+
+test('parts of adsr() not given, which Strudel sets to undefined, are not set', () => {
+  assert.deepEqual(played({ attack: 0.1, decay: 0.2, sustain: undefined, release: undefined }), {
+    attack: 0.1, decay: 0.2, sustain: 0.001, release: 0.01,
+  });
+  assert.deepEqual(played({ attack: undefined, decay: undefined, sustain: undefined, release: undefined }), {});
+});
+
+test('pan goes as it is, also at the centre, which in Strudel is not the same as no pan', () => {
+  for (const pan of [0, 0.5, 1]) assert.deepEqual(played({ pan }), { pan });
+});
+
+test('the gain curve acts on postgain, also on its default, and never below 0', () => {
+  assert.deepEqual(played({ postgain: 0.5 }, (x) => x * x), { postgain: 0.25 });
+  assert.deepEqual(played({}, (x) => x / 2), { postgain: 0.5 });
+  assert.deepEqual(played({ postgain: -1 }), { postgain: 0 });
+});
+
+test('the text of a number is a number, as in Strudel, and anything else is named and left out', () => {
+  assert.deepEqual(played({ pan: '.25' }), { pan: 0.25 });
+  assert.deepEqual(controls({ ...NOTE, pan: 'left', release: 0.5 }), {
+    controls: { attack: 0.001, decay: 0.001, sustain: 1, release: 0.5 },
+    messages: [{ key: 'invalid pan', message: 'pan takes a number, not "left": the notes play without it.' }],
+  });
+});
+
+test('controls planned for the Device are "not yet", under the name people write; the others are not played', () => {
+  assert.deepEqual(said({ cutoff: 500, resonance: 8, fmi: 2, room: 0.5, size: 2 }), [
+    'The Device does not play lpf yet: the notes play without it.',
+    'The Device does not play lpq yet: the notes play without it.',
+    'The Device does not play fm yet: the notes play without it.',
+    'The Device does not play room yet: the notes play without it.',
+    'The Device does not play roomsize yet: the notes play without it.',
+  ]);
+  assert.deepEqual(said({ vowel: 'a', hpenv: 2, phaserrate: 1, n: 3 }), [
+    'The Device does not play vowel: the notes play without it.',
+    'The Device does not play hpenv: the notes play without it.',
+    'The Device does not play phaser: the notes play without it.',
+    'The Device does not play n: the notes play without it.',
+  ]);
+});
+
+test('what is not a control of the sound gives no message', () => {
+  assert.deepEqual(said({
+    freq: 110, octave: 1, gain: 1, velocity: 0.5, clip: 0.5, duration: 1, bank: 'tr909', orbit: 2, cps: 1, n: 0, analyze: 1,
+    color: 'red', label: 'bass', activeLabel: 'b', id: 3, midichan: 2, ccn: 1, ccv: 0.5, chord: 'Am', _slices: 4, cutoff: undefined,
+  }), []);
+});
+
+test('every planned control of the protocol says "not yet", and every one played says nothing', () => {
+  // Strudel's names for the protocol's controls, where they differ; kit is bank, and orbit is only for ducking
+  const strudels: Record<string, string> = { lpf: 'cutoff', lpq: 'resonance', hpf: 'hcutoff', hpq: 'hresonance', bpf: 'bandf', bpq: 'bandq', fm: 'fmi' };
+  const silent = ['gain', 'postgain', 'pan', 'orbit', 'attack', 'decay', 'sustain', 'release', 'kit'];
+  for (const name of Object.keys(protocol.CONTROLS)) {
+    const messages = name === 'kit' ? said({ bank: 'techno' }) : said({ [strudels[name] ?? name]: 1 });
+    assert.deepEqual(messages, silent.includes(name) ? [] : [`The Device does not play ${name} yet: the notes play without it.`]);
+  }
+});
+
+// The values a pattern gives, and the example of protocol/examples.json that they become.
+const EXAMPLES: [string, Record<string, unknown>][] = [
+  ['a slow start to the left, as attack, release and pan of a pattern give it', { attack: 0.1, release: 0.3, pan: 0.2 }],
+  ['postgain, and pan at the centre, which is not the same as no pan', { postgain: 0.5, pan: 0.5 }],
+];
+const { examples } = JSON.parse(readFileSync(new URL('../../protocol/examples.json', import.meta.url), 'utf8'));
+for (const [name, value] of EXAMPLES) {
+  test(`${JSON.stringify(value)} becomes the shared example: ${name}`, () => {
+    const example = examples.find((e: { name: string }) => e.name === name);
+    assert.ok(example, 'the example exists');
+    const [{ controls: want }] = example.meaning.records;
+    assert.deepEqual(played(value), want);
+  });
+}

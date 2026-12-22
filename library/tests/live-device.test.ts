@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { type Browser, chromium } from 'playwright-core';
+import { note } from '../src/protocol.ts';
 import { readBundle } from './fake-device.ts';
 import * as recording from './recording.ts';
 import { Simulator } from './simulator.ts';
@@ -89,7 +90,7 @@ async function strudel(device: Simulator, downloadMs = 0) {
     evalError: () => page.evaluate(() => (globalThis as any).strudelMirror.repl.state.evalError?.message as string | undefined),
     connected: () => until('the connection', async () => (await log()).some((line) => line.startsWith('[lino] Connected'))),
     /** our messages that say something went wrong */
-    problems: async () => (await log()).filter((line) => /^\[lino\].*(no sound|not a note|Too many|missing|Missing|never|late|damaged)/.test(line)),
+    problems: async () => (await log()).filter((line) => /^\[lino\].*(no sound|not a note|does not play|takes a number|gain curve|setGainCurve|Too many|missing|Missing|never|late|damaged)/.test(line)),
   };
 }
 
@@ -98,6 +99,8 @@ interface Sent {
   sentAt: number;
   time: number;
   pitch: number;
+  /** the bytes of its controls */
+  controls: number[];
 }
 
 function sent(device: Simulator, from: number, since = 0): Sent[] {
@@ -105,7 +108,7 @@ function sent(device: Simulator, from: number, since = 0): Sent[] {
     .filter((t) => t.from === from && t.at >= since && t.data[0] === 0xf0 && t.data[3] === 0x10)
     .flatMap((t) => readBundle(t.data).notes.map((n) => {
       const now = t.at * TICKS_PER_MS;
-      return { sentAt: t.at, time: now + ((((n.time - now) % 16384) + 16384) % 16384), pitch: n.pitch / 128 };
+      return { sentAt: t.at, time: now + ((((n.time - now) % 16384) + 16384) % 16384), pitch: n.pitch / 128, controls: n.controls };
     }));
 }
 
@@ -139,6 +142,126 @@ test(`${PATTERN} on strudel.cc plays on the Device at its time, with its pitch, 
     assert.deepEqual(await s.problems(), []);
     assert.deepEqual(s.errors, []);
     recording.played(recording.read(file), 6);
+  } finally {
+    await device.stop();
+  }
+});
+
+const SLOW = 'note("a2 a2").s("sawtooth").clip(.4).attack(.1).release(.3).pan(.2).lino()';
+test(`${SLOW} on strudel.cc sounds on the Device as written`, async () => {
+  const device = new Simulator();
+  const file = scratch();
+  try {
+    const s = await strudel(device);
+    await s.evaluate(LOAD + SLOW);
+    await s.connected();
+    await wait(2000);
+    await device.record(file);
+    await wait(5000);
+    await device.stopRecording();
+    await s.stop();
+    assert.ok(recording.slowAndLeft(file, 400) >= 3);
+    assert.deepEqual(await s.problems(), []);
+    assert.deepEqual(s.errors, []);
+  } finally {
+    await device.stop();
+  }
+});
+
+/** The bytes of controls, in the order the Library sends them. */
+const bytes = (controls: Record<string, number>) =>
+  note({ part: 1, time: 0, sound: 'sawtooth', pitch: 0, duration: 0, controls }).slice(3 + 8);
+const envelope = (attack: number, decay: number, sustain: number, release: number) => ({ attack, decay, sustain, release });
+const A2 = 'note("a2*8").s("sawtooth")';
+// [the code after the import line, the controls that every note carries, the messages of one evaluation]
+const CONTROLS: [string, Record<string, number>, string[]?][] = [
+  [`${A2}.lino()`, {}],
+  [`${A2}.release(.2).lino()`, envelope(0.001, 0.001, 1, 0.2)],
+  [`${A2}.att(.02).dec(.1).sus(.3).rel(.2).lino()`, envelope(0.02, 0.1, 0.3, 0.2)],
+  [`${A2}.adsr(".02:.1:.5:.2").lino()`, envelope(0.02, 0.1, 0.5, 0.2)],
+  [`${A2}.adsr(".02:.1").lino()`, envelope(0.02, 0.1, 0.001, 0.01)],
+  [`${A2}.ad(".02:.1").lino()`, envelope(0.02, 0.1, 0.001, 0.01)],
+  [`${A2}.ds(".1:.3").lino()`, envelope(0.001, 0.1, 0.3, 0.01)],
+  [`${A2}.ar(".02:.2").lino()`, envelope(0.02, 0.001, 1, 0.2)],
+  [`${A2}.pan(.5).postgain(.5).gain(.6).velocity(.5).lino()`, { gain: 0.3, postgain: 0.5, pan: 0.5 }],
+  [`setGainCurve(x => x * x)\n${A2}.gain(.5).velocity(.5).postgain(.5).lino()`, { gain: 0.0625, postgain: 0.25 }],
+  [`setGainCurve(x => x)\n${A2}.gain(.5).velocity(.5).postgain(.5).lino()`, { gain: 0.25, postgain: 0.5 }],
+  [`${A2}.lpf("500:8").vowel("a").orbit(2).color("red")._scope().lino()`, {}, [
+    '[lino] The Device does not play lpf yet: the notes play without it.',
+    '[lino] The Device does not play lpq yet: the notes play without it.',
+    '[lino] The Device does not play vowel: the notes play without it.',
+  ]],
+  [`n("0 2 4 7").scale("A1:minor").s("sawtooth").lpf(500).lino()`, {}, ['[lino] The Device does not play lpf yet: the notes play without it.']],
+];
+
+test("Strudel's names, aliases, colon forms, envelope rule and gain curve reach the Device, and the rest is named once", async () => {
+  const device = new Simulator();
+  try {
+    const s = await strudel(device);
+    await s.evaluate(`${LOAD}${A2}.lino()`);
+    await s.connected();
+    await wait(1000);
+    for (const [code, controls, messages = []] of CONTROLS) {
+      const before = (await s.log()).length;
+      await s.evaluate(LOAD + code);
+      await wait(700); // (notes already sent before the evaluation)
+      const from = device.time;
+      await wait(1300);
+      const notes = sent(device, s.index, from);
+      assert.ok(notes.length >= 2, `${code}: ${notes.length} notes`);
+      for (const n of notes) assert.deepEqual(n.controls, bytes(controls), code);
+      const said = (await s.log()).slice(before).filter((line) => line.startsWith('[lino]'));
+      assert.deepEqual(said.sort(), [...messages].sort(), code);
+      assert.equal(await s.evalError(), undefined, code);
+    }
+    assert.deepEqual(s.errors, []);
+  } finally {
+    await device.stop();
+  }
+});
+
+test("pan is as loud as Strudel's own panner on each side, against the same sound without pan", async () => {
+  const device = new Simulator();
+  const file = scratch();
+  try {
+    const s = await strudel(device);
+    // what Strudel's superdough does with pan: a StereoPannerNode at 2 pan - 1, after a mono sound
+    const strudels = await s.page.evaluate(async () => {
+      const sides: number[][] = [];
+      for (const pan of [undefined, 0.5, 0.2]) {
+        const ctx = new OfflineAudioContext(2, 128, 44100);
+        const source = new ConstantSourceNode(ctx);
+        const stereo = new GainNode(ctx, { channelCount: 2, channelCountMode: 'explicit' });
+        if (pan === undefined) source.connect(stereo);
+        else source.connect(new StereoPannerNode(ctx, { pan: 2 * pan - 1 })).connect(stereo);
+        stereo.connect(ctx.destination);
+        source.start();
+        const out = await ctx.startRendering();
+        sides.push([out.getChannelData(0)[100]!, out.getChannelData(1)[100]!]);
+      }
+      return sides;
+    });
+    await s.evaluate(`${LOAD}note("a2").s("sawtooth").clip(.2).pan(.5).lino()`);
+    await s.connected();
+    await wait(2000);
+    const levels: number[][] = [];
+    for (const pan of ['', '.pan(.5)', '.pan(.2)']) {
+      await s.evaluate(`${LOAD}note("a2*2").s("sawtooth").clip(.5)${pan}.lino()`);
+      await wait(1200);
+      await device.record(file);
+      await wait(2200);
+      await device.stopRecording();
+      const { left, right } = recording.readStereo(file);
+      const whole = recording.notes(left).find((n) => n.start > 0 && n.end < left.x.length - 1);
+      assert.ok(whole, 'a whole note');
+      const held = [whole.start + 4410, whole.start + 13230] as const;
+      levels.push([recording.rms(left.x.subarray(...held)), recording.rms(right.x.subarray(...held))]);
+    }
+    const full = levels[0]![0]!;
+    levels.forEach((sides, k) => sides.forEach((level, side) => {
+      const want = strudels[k]![side]!;
+      assert.ok(Math.abs(level / full - want) <= 0.005, `sound ${k}, side ${side}: ${(level / full).toFixed(4)}, not ${want.toFixed(4)}`);
+    }));
   } finally {
     await device.stop();
   }

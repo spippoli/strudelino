@@ -18,6 +18,43 @@ export function read(file: string): Recording {
   return { x, rate };
 }
 
+/** Both channels of a recording. */
+export function readStereo(file: string): { left: Recording; right: Recording } {
+  const left = read(file);
+  const data = readFileSync(file).subarray(46);
+  return { left, right: { rate: left.rate, x: left.x.map((_, i) => data.readInt16LE(4 * i) / 32768) } };
+}
+
+/** The peak of 10 ms around the moment `ms` after `start`, which holds a whole cycle from 100 Hz up. */
+export function peak({ x, rate }: Recording, start: number, ms: number) {
+  const at = start + Math.round((ms * rate) / 1000);
+  const half = Math.round(rate / 200);
+  return x.subarray(at - half, at + half).reduce((most, v) => Math.max(most, Math.abs(v)), 0);
+}
+
+/**
+ * Checks the sound of note("a2").s("sawtooth").attack(.1).release(.3).pan(.2) with notes of `heldMs`: a rise of 100 ms to
+ * a level it keeps, 300 ms of release, and Web Audio's equal-power pan. Returns how many notes it checked.
+ */
+export function slowAndLeft(file: string, heldMs: number) {
+  const { left, right } = readStereo(file);
+  const ms = left.rate / 1000;
+  const found = notes(left).filter((n) => n.start > 0 && n.end < left.x.length - 1);
+  for (const n of found) {
+    const length = (n.end - n.start) / ms;
+    assert.ok(Math.abs(length - heldMs - 300) <= 3, `${length.toFixed(1)} ms long`);
+    const full = peak(left, n.start, heldMs - 50);
+    for (const [at, level] of [[50, 0.5], [150, 1], [heldMs + 150, 0.5]] as const) {
+      const got = peak(left, n.start, at) / full;
+      assert.ok(Math.abs(got - level) <= 0.07, `${got.toFixed(3)} of its level at ${at} ms, not ${level}`);
+    }
+    const held = [n.start + 150 * ms, n.start + (heldMs - 20) * ms] as const;
+    const sides = rms(right.x.subarray(...held)) / rms(left.x.subarray(...held));
+    assert.ok(Math.abs(sides - Math.tan((0.2 * Math.PI) / 2)) <= 0.005, `right at ${sides.toFixed(3)} of left`);
+  }
+  return found.length;
+}
+
 /** A sound between two silences of at least `quiet` samples: its first and its last sample, plus one. */
 export interface Note {
   start: number;

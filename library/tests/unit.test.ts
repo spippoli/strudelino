@@ -77,6 +77,7 @@ function fakePage() {
   const page = {
     Pattern, logger: (message: string) => log.push(message), strudelMirror: { repl },
     getClockBridge: () => ({ getPerformanceTime: (seconds: number) => seconds * 1000 + 7 }),
+    applyGainCurve: (level: number): unknown => level,
   };
   return {
     page: page as Record<string, any>,
@@ -250,8 +251,8 @@ test("a connected Device gets each note at the page's time, with Strudel's lengt
   note(lino);                                       // a2 of half a cycle at 0.5 cycles a second, at second 2
   note(lino, { value: { note: 60, s: 'saw', gain: 0.5, velocity: 0.5 }, duration: { valueOf: () => 0.125 } }, 2.5, 1);
   assert.deepEqual(played, [
-    { at: 2007, pitch: 45, duration: 1, gain: 0.8 },
-    { at: 2507, pitch: 60, duration: 0.125, gain: 0.25 },
+    { at: 2007, pitch: 45, duration: 1, gain: 0.8, controls: {} },
+    { at: 2507, pitch: 60, duration: 0.125, gain: 0.25, controls: {} },
   ]);
   assert.deepEqual(log, []);
 });
@@ -273,6 +274,79 @@ test('a sound other than sawtooth is silent, with one message per name at each e
   assert.match(log[0]!, /^\[lino\] The Device has no sound "triangle"/);
   assert.match(log[1]!, /"gm_piano"/);
   assert.deepEqual(played, []);
+});
+
+test("a note's envelope, pan and postgain go with it", () => {
+  const { page, Pattern, log, evaluate, note } = fakePage();
+  const played: Timed[] = [];
+  loadOn(page, '1.0.0', () => device('connected', undefined, played));
+  evaluate();
+  note(line(Pattern), { value: { note: 'a2', s: 'sawtooth', attack: 0.1, release: 0.3, pan: 0.2, postgain: 0.5 }, duration: 1 });
+  assert.deepEqual(played[0]!.controls, { postgain: 0.5, pan: 0.2, attack: 0.1, decay: 0.001, sustain: 1, release: 0.3 });
+  assert.deepEqual(log, []);
+});
+
+test('a control the Device does not play gives one message per name at each evaluation, and the note plays', () => {
+  const { page, Pattern, log, evaluate, note } = fakePage();
+  const played: Timed[] = [];
+  loadOn(page, '1.0.0', () => device('connected', undefined, played));
+  const lines = [line(Pattern), line(Pattern)];
+  for (const evaluation of [1, 2]) {
+    evaluate();
+    for (let i = 0; i < 3; i++) {
+      note(lines[0]!, { value: { note: 'a2', s: 'sawtooth', cutoff: 500 + i, vowel: 'a' }, duration: 1 });
+      note(lines[1]!, { value: { note: 'a2', s: 'sawtooth', cutoff: 900, attack: 'slow' }, duration: 1 });
+    }
+    assert.deepEqual(log.splice(0), [
+      '[lino] The Device does not play lpf yet: the notes play without it.',
+      '[lino] The Device does not play vowel: the notes play without it.',
+      '[lino] attack takes a number, not "slow": the notes play without it.',
+    ]);
+    assert.equal(played.length, 6 * evaluation);
+  }
+});
+
+test("the page's gain curve acts on gain, velocity and postgain one by one, also when it changes", () => {
+  const { page, Pattern, log, evaluate, note } = fakePage();
+  const played: Timed[] = [];
+  loadOn(page, '1.0.0', () => device('connected', undefined, played));
+  const lino = line(Pattern);
+  evaluate();
+  const curves = [(x: number) => x, (x: number) => x * x, (x: number) => x + 1];
+  for (const curve of curves) {
+    page.applyGainCurve = curve;
+    note(lino, { value: { note: 'a2', s: 'sawtooth', gain: 0.5, velocity: 0.25, postgain: 0.5 }, duration: 1 });
+  }
+  assert.deepEqual(played.map((n) => [n.gain, n.controls!.postgain]), [[0.125, 0.5], [0.015625, 0.25], [1.875, 1.5]]);
+  assert.deepEqual(log, []);
+});
+
+test('without a gain curve to read the Library loads, says so once and takes levels as they are', () => {
+  const { page, Pattern, log, evaluate, note } = fakePage();
+  const played: Timed[] = [];
+  delete page.applyGainCurve;
+  loadOn(page, '1.0.0', () => device('connected', undefined, played));
+  for (let i = 0; i < 2; i++) {
+    evaluate();
+    note(line(Pattern));
+  }
+  assert.deepEqual(played.map((n) => n.gain), [0.8, 0.8]);
+  assert.equal(log.length, 1);
+  assert.match(log[0]!, /gain curve cannot be read/);
+});
+
+test('a gain curve that throws or gives no number is left out, with one message at each evaluation', () => {
+  const { page, Pattern, log, evaluate, note } = fakePage();
+  const played: Timed[] = [];
+  loadOn(page, '1.0.0', () => device('connected', undefined, played));
+  for (const broken of [() => { throw new Error('a mistake'); }, () => NaN, () => undefined]) {
+    page.applyGainCurve = broken;
+    evaluate();
+    note(line(Pattern));
+    note(line(Pattern));
+    assert.equal(log.splice(0).filter((m) => m.includes('setGainCurve()')).length, 1);
+  }
+  assert.deepEqual(played.map((n) => n.gain), Array(6).fill(0.8));
 });
 
 test('a note whose time the page cannot yet tell is left out', () => {

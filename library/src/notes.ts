@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // A note's value, as Strudel's patterns give it, into the sound the Device plays: Strudel's rules for pitch and level
 // (superdough's getFrequencyFromValue, noteToMidi and its gain times velocity). For now the Device plays only sawtooth.
+// Its other controls are in controls.ts.
+import { type Curve, linear } from './controls.ts';
 
-/** What the Device plays of a note: its sound, MIDI pitch with fractions, and level (gain times velocity). */
+/** What the Device plays of a note: its sound, MIDI pitch with fractions, and level (gain times velocity, each after Strudel's gain curve). */
 export interface Sound {
   sound: 'sawtooth';
   pitch: number;
@@ -29,7 +31,7 @@ function midi(name: string): number | undefined {
 
 const number = (v: unknown, otherwise: number) => (v === undefined ? otherwise : typeof v === 'number' ? v : NaN);
 
-export function sound(value: Record<string, unknown>): Sound | Left {
+export function sound(value: Record<string, unknown>, curve: Curve = linear): Sound | Left {
   const s = String(value.s ?? DEFAULT_SOUND);
   const kind = SOUNDS[s];
   if (!kind) return { missing: s };
@@ -44,6 +46,6 @@ export function sound(value: Record<string, unknown>): Sound | Left {
     if (!Number.isFinite(number(value[name], 0))) return { invalid: String(value[name]) };
   }
   const octave = number(value.octave, 0);
-  const gain = number(value.gain, 0.8) * number(value.velocity, 1);
+  const gain = curve(number(value.gain, 0.8)) * curve(number(value.velocity, 1));
   return { sound: kind, pitch: Math.min(HIGHEST, Math.max(0, pitch + 12 * octave)), gain: Math.max(0, gain) };
 }

@@ -2,7 +2,7 @@
 
 A new firmware for the M-VAVE FM-1 synth plus a library for strudel.cc, designed together so that Strudel is the FM-1's interface and the FM-1 is Strudel's control surface. End goal: an open source release listed on The Firmware Hub.
 
-**State: stage 1 of the build order.** What to build, in which order and what is unproven is in `docs/spec/first-release.md`: read it before implementing. So far `firmware/` has run in the simulator only, and `library/` loads on strudel.cc. The protocol between them is specified in `protocol/protocol.md`: both sides implement the hello, the question every second and its answer, goodbye, timed sawtooth notes in bundles and the release on stop, tested against each other in the simulator only. Add commands here as other parts appear.
+**State: stage 1 of the build order.** What to build, in which order and what is unproven is in `docs/spec/first-release.md`: read it before implementing. So far `firmware/` has run in the simulator only, and `library/` loads on strudel.cc. The protocol between them is specified in `protocol/protocol.md`: both sides implement the hello, the question every second and its answer, goodbye, timed sawtooth notes in bundles with their envelope, level and pan, and the release on stop, tested against each other in the simulator only. Add commands here as other parts appear.
 
 ## Commands
 
@@ -104,6 +104,10 @@ Strudel is deployed often: re-check its behaviour against the current source or 
 ## Protocol
 
 Firmware and library share one protocol. Keep a single specification in the repo, and change both sides and their tests in the same PR. Include a protocol version so that a mismatch gives the user a clear message.
+
+A control that a note carries has one row on each side: `NOTE_CONTROLS` in `firmware/controls.c`, which gives it to the
+voices in `notes.c`, and `PLAYED` in `library/src/controls.ts`. When the Device starts to play one, take it out of
+`PLANNED` there, which says "not yet" in Strudel's log.
 
 ## Device safety
 

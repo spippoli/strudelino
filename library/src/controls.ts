@@ -8,6 +8,9 @@
 export type Curve = (level: number) => number;
 export const linear: Curve = (level) => level;
 
+/** The controls that Strudel does not have: load() registers them. */
+export const OURS = ['drift'] as const;
+
 interface Rule {
   /** the names in a note's value */
   from: readonly string[];
@@ -34,6 +37,14 @@ const PLAYED: readonly Rule[] = [
       return envelope && { attack: envelope[0], decay: envelope[1], sustain: envelope[2], release: envelope[3] };
     },
   },
+  {
+    from: ['pw'], // (Strudel's goes from -1 to 1, and the pulse of a negative one is the other upside down: it sounds the same)
+    to: ([pw]) => (pw === undefined ? undefined : { pw: Math.min(1, Math.abs(pw)) }),
+  },
+  {
+    from: ['drift'], // ours: see OURS
+    to: ([drift]) => (drift === undefined ? undefined : { drift: Math.max(0, drift) }),
+  },
 ];
 
 /**
@@ -55,7 +66,7 @@ const names = (list: string) => new Map(list.split(/\s+/).map((entry) => {
 /** Controls the Device will play (docs/spec/first-release.md, section 2), but does not yet. */
 const PLANNED = names(
   'cutoff:lpf resonance:lpq lpenv lpattack lpdecay lpsustain lprelease ftype drive ' +
-    'hcutoff:hpf hresonance:hpq bandf:bpf bandq:bpq penv pattack pdecay vib vibmod unison detune spread pw drift ' +
+    'hcutoff:hpf hresonance:hpq bandf:bpf bandq:bpq penv pattack pdecay vib vibmod unison detune spread ' +
     'fmi:fm fmh fmenv fmattack fmdecay fmsustain distort distortvol shape fuzz ' +
     'delay delaytime delaysync delayfeedback room roomsize size:roomsize duckorbit duckattack duckdepth',
 );

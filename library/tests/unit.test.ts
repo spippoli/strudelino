@@ -82,6 +82,7 @@ function fakePage() {
     now: () => 0,
   };
   const programs: Record<string, () => unknown> = {};
+  const registered: string[] = [];
   const repl = {
     scheduler,
     state: { activeCode: undefined as string | undefined },
@@ -106,6 +107,12 @@ function fakePage() {
     Pattern, Hap: { prototype: { setContext() {} } }, logger: (message: string) => log.push(message), strudelMirror: { repl },
     getClockBridge: () => ({ getPerformanceTime: (seconds: number) => seconds * 1000 + 7 }),
     applyGainCurve: (level: number): unknown => level,
+    registerControl: (name: string) => {
+      registered.push(name);
+      const set = function (this: Pattern) { return this; };
+      Object.assign(Pattern.prototype, { [name]: set });
+      return { [name]: set };
+    },
   };
   return {
     page: page as Record<string, any>,
@@ -114,6 +121,8 @@ function fakePage() {
     repl,
     scheduler,
     programs,
+    /** the controls added to Strudel's, in order */
+    registered,
     /** the pattern that plays is a new object at every evaluation, as in Strudel */
     evaluate: () => { scheduler.pattern = {}; },
     /** every call is a new hap, as each of Strudel's queries makes new ones, which reaches each onSchedule in turn */
@@ -166,6 +175,7 @@ for (const [gone, path, remove] of [
   ['now', 'strudelMirror.repl.scheduler.now', (page) => { delete page.strudelMirror.repl.scheduler.now; }],
   ['logger', 'logger', (page) => { delete page.logger; }],
   ['strudelMirror', 'strudelMirror.repl.scheduler', (page) => { delete page.strudelMirror; }],
+  ['registerControl', 'registerControl', (page) => { delete page.registerControl; }],
   ['getClockBridge', 'getClockBridge', (page) => { delete page.getClockBridge; }],
   ['evaluate', 'strudelMirror.repl.evaluate', (page) => { delete page.strudelMirror.repl.evaluate; }],
   ['state', 'strudelMirror.repl.state', (page) => { delete page.strudelMirror.repl.state; }],
@@ -181,7 +191,7 @@ for (const [gone, path, remove] of [
 }
 
 test('several missing internals give one message', () => {
-  assert.throws(() => load({}, '1.0.0'), /Pattern\.prototype\.onSchedule, .*logger, getClockBridge, strudelMirror\.repl\.evaluate, /);
+  assert.throws(() => load({}, '1.0.0'), /Pattern\.prototype\.onSchedule, .*registerControl, logger, getClockBridge, strudelMirror\.repl\.evaluate, /);
 });
 
 test('a name already taken is named and left alone', () => {
@@ -199,6 +209,28 @@ test('a global lino already taken is named and left alone', () => {
   assert.equal(page.lino, 'theirs');
   assert.equal(Pattern.prototype.lino, undefined);
 });
+
+test('the page gets the control drift, once, which Strudel does not have', () => {
+  const { page, Pattern, registered } = fakePage();
+  load(page, '1.0.0');
+  load(page, '1.0.0');
+  assert.deepEqual(registered, ['drift']);
+  assert.equal(page.drift, (Pattern.prototype as any).drift, 'as a function of the page too, like the others');
+});
+
+for (const [where, take] of [
+  ['a pattern method', (page) => { page.Pattern.prototype.drift = 'theirs'; }],
+  ['a global', (page) => { page.drift = 'theirs'; }],
+] as [string, (page: Record<string, any>) => void][]) {
+  test(`the name drift already taken by ${where} is named, and the page left as it was`, () => {
+    const { page, Pattern, registered } = fakePage();
+    take(page);
+    assert.throws(() => load(page, '1.0.0'), /Strudelino 1\.0\.0 cannot start: .* already uses the name drift$/);
+    assert.deepEqual(registered, []);
+    assert.equal(page.drift ?? (Pattern.prototype as any).drift, 'theirs');
+    assert.equal(Pattern.prototype.lino, undefined);
+  });
+}
 
 test('a second copy of the same version changes nothing and says nothing', () => {
   const { page, Pattern, log } = fakePage();
@@ -284,13 +316,13 @@ test("a connected Device gets each note at the page's time, with Strudel's lengt
   note(lino);                                       // a2 of half a cycle at 0.5 cycles a second, at second 2
   note(lino, { value: { note: 60, s: 'saw', gain: 0.5, velocity: 0.5 }, duration: { valueOf: () => 0.125 } }, 2.5, 1);
   assert.deepEqual(played, [
-    { at: 2007, part: 1, pitch: 45, duration: 1, gain: 0.8, controls: {} },
-    { at: 2507, part: 1, pitch: 60, duration: 0.125, gain: 0.25, controls: {} },
+    { at: 2007, part: 1, sound: 'sawtooth', pitch: 45, duration: 1, gain: 0.8, controls: {} },
+    { at: 2507, part: 1, sound: 'sawtooth', pitch: 60, duration: 0.125, gain: 0.25, controls: {} },
   ]);
   assert.deepEqual(log, []);
 });
 
-test('a sound other than sawtooth is silent, with one message per name at each evaluation', () => {
+test('a sound the Device lacks is silent, with one message per name at each evaluation', () => {
   const { page, Pattern, log, evaluate, note } = fakePage();
   const played: Timed[] = [];
   loadOn(page, '1.0.0', () => device('connected', undefined, played));
@@ -298,14 +330,15 @@ test('a sound other than sawtooth is silent, with one message per name at each e
   for (const evaluation of [1, 2]) {
     evaluate();
     for (let i = 0; i < 3; i++) {
-      note(lines[0]!, { value: { note: 'a2', s: 'triangle' }, duration: 1 });
+      note(lines[0]!, { value: { note: 'a2', s: 'supersaw' }, duration: 1 });
       note(lines[1]!, { value: { note: 'a2', s: 'gm_piano' }, duration: 1 });
-      note(lines[1]!, { value: { note: 'a2' }, duration: 1 });
     }
     assert.equal(log.length, 2 * evaluation, log.join('\n'));
   }
-  assert.match(log[0]!, /^\[lino\] The Device has no sound "triangle"/);
-  assert.match(log[1]!, /"gm_piano"/);
+  assert.deepEqual(log.slice(0, 2), [
+    '[lino] The Device has no sound "supersaw" yet: its notes are silent.',
+    '[lino] The Device has no sound "gm_piano": its notes are silent.',
+  ]);
   assert.deepEqual(played, []);
 });
 

@@ -350,6 +350,41 @@
       }
     },
     {
+      "name": "a pulse with its width and no drift, a triangle with more drift",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 07 01 00 0E 01 04 58 05 2D 00 4F 5E 1E 10 00 1F 00 00 01 00 0B 02 04 58 03 39 00 4F 5E 1F 0C 00 7B F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 7,
+        "records": [
+          {
+            "record": "note",
+            "part": 1,
+            "time": 600,
+            "sound": "pulse",
+            "pitch": 45,
+            "duration": 0.5,
+            "controls": {
+              "pw": 0.25,
+              "drift": 0
+            }
+          },
+          {
+            "record": "note",
+            "part": 2,
+            "time": 600,
+            "sound": "triangle",
+            "pitch": 57,
+            "duration": 0.5,
+            "controls": {
+              "drift": 12
+            }
+          }
+        ]
+      }
+    },
+    {
       "name": "an FM note with its envelope, distort and shape",
       "direction": "to device",
       "bytes": "F0 7D 55 10 24 34 07 01 00 23 04 04 58 10 40 00 4F 5E 20 02 00 21 01 40 22 00 01 23 22 4B 24 45 14 25 13 19 26 01 40 27 33 19 28 13 19 5D F7",

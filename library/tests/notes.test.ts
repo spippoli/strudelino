@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { sound } from '../src/notes.ts';
+import { SOUNDS } from '../src/protocol.ts';
 
 test('a sawtooth note: its pitch from a note name or number, its level from gain and velocity', () => {
   assert.deepEqual(sound({ note: 'a2', s: 'sawtooth' }), { sound: 'sawtooth', pitch: 45, gain: 0.8 });
@@ -44,10 +45,20 @@ test("Strudel's gain curve acts on gain and velocity before they are multiplied,
   assert.equal(gain({ gain: 0.5, velocity: 0.5 }, (x) => x + 1), 2.25);
 });
 
-test('any other sound is left out and named: for now the Device plays only sawtooth', () => {
-  assert.deepEqual(sound({ note: 'a2', s: 'triangle' }), { missing: 'triangle' });
-  assert.deepEqual(sound({ note: 'a2', s: 'gm_piano' }), { missing: 'gm_piano' });
-  assert.deepEqual(sound({ note: 'a2' }), { missing: 'triangle' }, "Strudel's default sound");
+test("the Synth's basic sounds, with Strudel's short aliases, and triangle without s", () => {
+  const kind = (value: Record<string, unknown>) => (sound({ note: 'a2', ...value }) as { sound: string }).sound;
+  for (const name of ['sawtooth', 'triangle', 'square', 'pulse', 'sine', 'white', 'pink', 'brown']) {
+    assert.equal(kind({ s: name }), name);
+    assert.ok(name in SOUNDS, 'the protocol has it');
+  }
+  assert.deepEqual(['saw', 'tri', 'sqr', 'sin'].map((s) => kind({ s })), ['sawtooth', 'triangle', 'square', 'sine']);
+  assert.equal(kind({}), 'triangle');
+  assert.deepEqual(sound({ s: 'white' }), { sound: 'white', pitch: 36, gain: 0.8 }, 'a noise needs no note');
+});
+
+test('any other sound is left out and named, and those of the first release are planned', () => {
+  for (const s of ['supersaw', 'bd', 'rd']) assert.deepEqual(sound({ note: 'a2', s }), { missing: s, planned: true });
+  for (const s of ['gm_piano', 'crackle', 'constructor']) assert.deepEqual(sound({ note: 'a2', s }), { missing: s, planned: false });
 });
 
 test('a note that is not one is left out and named', () => {

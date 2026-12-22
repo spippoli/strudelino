@@ -4,7 +4,7 @@ How to play an M-VAVE FM-1 from [strudel.cc](https://strudel.cc) with Strudelino
 Each example in this guide was run on the live strudel.cc, with the firmware in the simulator standing in for the FM-1.
 
 > **Status: early, not released.** The firmware is not published: it is built from this repository and installed with
-> the developers' tools. The Device plays every note as a plain **sawtooth**, with its own pitch, length, level,
+> the developers' tools. The Device plays Strudel's basic synth sounds, with their own pitch, length, level,
 > envelope, pan and Part. What was checked on a real FM-1 is said where it matters; the rest was tested in the
 > simulator only. What is planned is in the [spec of the first release](spec/first-release.md), not here.
 
@@ -61,10 +61,10 @@ Plug in the FM-1, open strudel.cc in Chrome or Edge, and start your code with th
 await import('https://cdn.jsdelivr.net/npm/strudelino@VERSION')
 ```
 
-`VERSION` is an exact version of the Library. The only one published so far is the trial `0.0.1-trial.1`, which is
-older than parts of this guide: it has no `all(lino)`, no notice of newer versions, and does not find the Device again
-after the cable is pulled. Until the next version is published, the Library of this repository is built with
-`npm run build` in `library/`.
+`VERSION` is an exact version of the Library. The only one published so far is the trial `0.0.1-trial.1`, which is older
+than parts of this guide: it plays only `sawtooth`, has no `all(lino)`, no notice of newer versions, and does not find
+the Device again after the cable is pulled. Until the next version is published, the Library of this repository is built
+with `npm run build` in `library/`.
 
 - **Single quotes only.** Strudel reads text in double quotes or backticks as mini-notation.
 - **MIDI permission.** The first time, Chrome asks whether strudel.cc may use MIDI devices. Allow it: the Library needs
@@ -96,38 +96,70 @@ note("a1 a1 c2 g1").s("sawtooth").lino()
 `.lino()` goes last, after every function that changes the notes. Each note goes to the Device ahead of time, stamped
 with the moment at which Strudel means it to play, and the Device plays it at that moment.
 
-The sound must be `sawtooth`, or its short name `saw`: it is the only sound the Device has for now. A note with another
-sound, or with no `s` at all, is silent, and the log names the missing sound once per evaluation.
+The Device has Strudel's basic synth sounds. A note with another one is silent, and the log names the missing sound once
+per evaluation.
 
 ```js
 note("c3 eb3 g3").s("saw").lino()            // plays
-note("c3 eb3 g3").lino()                     // silent: Strudel's default sound is triangle
-note("c3 eb3 g3").s("supersaw").lino()       // silent: the log says the Device has no sound "supersaw"
+note("c3 eb3 g3").lino()                     // plays a triangle, Strudel's default sound
+note("c3 eb3 g3").s("supersaw").lino()       // silent: the log says the Device has no sound "supersaw" yet
 ```
 
 Up to eight notes sound at once. Which sounds exist: [sounds](#5-sounds).
 
 ## 5. Sounds
 
-**Usable today:** one sound.
+These play today, under Strudel's names:
 
 | Sound | Name in `s` | Notes |
 |---|---|---|
-| Sawtooth | `sawtooth`, or `saw` | Plain sawtooth |
+| Sawtooth | `sawtooth`, or `saw` | |
+| Triangle | `triangle`, or `tri` | also the sound of a note without `s` |
+| Square | `square`, or `sqr` | |
+| Pulse | `pulse` | its width is `pw` |
+| Sine | `sine`, or `sin` | |
+| White noise | `white` | the same at every frequency |
+| Pink noise | `pink` | 3 dB less for each octave up |
+| Brown noise | `brown` | 6 dB less for each octave up, above about 140 Hz |
 
 ```js
-note("a1 c2 e2 g2").s("sawtooth").lino()
-note("a1 c2 e2 g2").s("saw").lino()          // the same sound
+note("a1 c2 e2 g2").s("<sawtooth triangle square pulse sine>").lino()
+s("white*8").decay(.05).gain(.4).lino()      // a noise needs no note, and note does not change it
 ```
 
-Any other name in `s`, or no `s` at all, leaves the notes silent: the log names the sound once per evaluation.
+Each one is as loud against the others as in Strudel: the square is the loudest, brown noise by far the quietest.
 
-**Planned, not usable yet.** The [spec of the first release](spec/first-release.md#1-sound) plans these, with
-Strudel's names. None of them plays today: a Block that uses one is silent.
+A sound the Device lacks, such as `gm_piano`, is silent, and the log names it once per evaluation.
+
+### Pulse width
+
+`pw` goes from 0 to 1, as in Strudel: **0 is a square**, 0.5, the default, is high for a quarter of the time, and towards
+1 the pulse gets thinner and quieter, without going silent. `pwrate` and `pwsweep` are not played.
+
+```js
+note("a1*8").s("pulse").pw("<0 .25 .5 .75 .9>").lino()
+```
+
+### Drift
+
+The Device's oscillators are never quite still: each note starts a little out of tune and at another point of its cycle,
+and its pitch wanders slowly while it sounds. `drift` sets by how many cents. It is Strudelino's own control: Strudel does
+not have it, and Blocks in the browser ignore it.
+
+```js
+note("<[a2,c3,e3] [g2,b2,d3]>").s("sawtooth").gain(.4).lino()             // 5 cents, without the control
+note("<[a2,c3,e3] [g2,b2,d3]>").s("sawtooth").gain(.4).drift(20).lino()   // an old, tired synth
+note("<[a2,c3,e3] [g2,b2,d3]>").s("sawtooth").gain(.4).drift(0).lino()    // still: every note the same
+```
+
+The noises have no pitch, so `drift` does nothing there.
+
+**Planned, not usable yet.** The [spec of the first release](spec/first-release.md#1-sound) plans these, with Strudel's
+names. None of them plays today: a Block that uses one is silent.
 
 | Kind | Planned sounds |
 |---|---|
-| Synth | `supersaw`, `triangle`, `square`, `pulse`, `sine`, and the noises `white`, `pink`, `brown`, with Strudel's short aliases |
+| Synth | `supersaw` |
 | FM | two sines: any note with `fm` |
 | Drums | `bd`, `sd`, `hh`, `oh`, `cp`, `rim`, `lt`, `mt`, `ht`, `cr`, `rd`, in four Kits: `techno` (default), `trance`, `garage`, `punk` |
 
@@ -270,7 +302,7 @@ $: note("a3 ~").s("sawtooth").gain(.4).lino()                   // Part 3
 $: note("~ [c4,e4]").s("sawtooth").gain(.4).lino()              // Part 3 too: no label and the same sound
 ```
 
-For now every Part plays the same sawtooth, so the Part makes no difference that you can hear.
+For now all Parts sound the same, so the Part makes no difference that you can hear.
 
 **Choose it by hand** with a number from 1 to 4. The other Blocks leave that Part free, as long as there are others:
 
@@ -388,9 +420,9 @@ evaluation, while a Block with `.lino()` plays.
 | `No Device is connected: MIDI could not be opened ...` | MIDI failed otherwise, or the FM-1's port is busy. | Close other programs that use the FM-1, plug it in again or reload. |
 | `Another page has the Device ...` | Another tab took the Device. | Reload this page to take it back. |
 | `The Device speaks protocol X (firmware Y) and Strudelino Z speaks W: update ...` | Firmware and Library do not speak the same protocol. Nothing is sent. | Update the side the message names. |
-| `The Device has no sound "triangle": its notes are silent. For now it plays sawtooth only.` | A Block with `.lino()` uses another sound, or none. | Add `.s("sawtooth")`. |
+| `The Device has no sound "supersaw" yet: its notes are silent.` / `... no sound "gm_piano": ...` | A Block with `.lino()` uses a sound that the Device does not have, yet or at all. | Choose one of [these](#5-sounds). |
 | `The Device does not play lpf yet: the notes play without it.` / `... does not play vowel: ...` | A control that the Device does not have, yet or at all. | Nothing: see [other controls](#other-controls). |
-| `pan takes a number, not "x": the notes play without it.` | `pan`, `postgain` or a part of the envelope is not a number. | Fix the value. |
+| `pan takes a number, not "x": the notes play without it.` | `pan`, `postgain`, `pw`, `drift` or a part of the envelope is not a number. | Fix the value. |
 | `The function given to setGainCurve() does not give a number ...` | Your gain curve fails: the levels are played without it. | Fix the function. |
 | `Strudel's gain curve cannot be read on this page ...` | strudel.cc changed, and `setGainCurve()` has no effect on the Device. The rest works. | Look for a newer version of Strudelino. |
 | `"x" is not a note: it is left out.` | A pitch, octave, gain or velocity that is not a number or a note name. | Fix the value. |
@@ -405,7 +437,7 @@ evaluation, while a Block with `.lino()` plays.
 | `Strudelino X is out. To use it, change the import line to: ...` | A newer version is published. | Copy the line when you want it. See [new versions](#15-new-versions). |
 | `Strudelino X is already running. To use Y, reload the page.` | Another version was loaded earlier on this page. | Reload, then evaluate. |
 | `Strudel has changed, and Strudelino X cannot run on it. Missing: ...` | strudel.cc changed in a way this version cannot follow. | Look for a newer version of Strudelino. |
-| `Strudelino X cannot start: something else on this page already uses the name lino` | Your code, or another library, defines `lino`. | Rename it. |
+| `Strudelino X cannot start: something else on this page already uses the name lino` / `... the name drift` | Your code, or another library, defines `lino` or `drift`. | Rename it, and reload the page. |
 
 ## 15. New versions
 
@@ -422,8 +454,7 @@ If the check fails, nothing is said.
 
 ## 16. Limits today
 
-- One sound, `sawtooth`, with level, envelope and pan, and no other control: no filter or effects yet. The four Parts
-  all play that same sound.
+- The basic synth sounds only, with level, envelope, pan, `pw` and `drift`: no supersaw, drums, FM, filter or effects yet.
 - Up to eight notes at once.
 - The FM-1's knobs, buttons and screen do not act on the code yet, and its keys play only their own sawtooth.
 - No release: the firmware is installed with the developers' tools, and the only published Library is a trial.

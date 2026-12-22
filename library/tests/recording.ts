@@ -101,7 +101,7 @@ export function pitch(x: Float64Array, rate: number, near: number) {
 }
 
 /**
- * Checks what note("a1 a2").s("sawtooth").clip(.5).velocity("1 .5") plays at 0.5 cycles a second: notes a second
+ * Checks what note("a1 a2").s("sawtooth").clip(.5).velocity("1 .5").drift(0) plays at 0.5 cycles a second: notes a second
  * apart, a1 and a2 in turn, each 0.5 s and the release of 10 ms, a2 at half the level of a1. Notes cut by the start or
  * the end of the recording are left out: at least `count` remain. `gapMs`: how far a note may be from a second after
  * the one before. Messages reach the simulator in steps of a few ms, so the Library knows its clock within a few ms

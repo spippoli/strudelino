@@ -2,7 +2,7 @@
 
 A new firmware for the M-VAVE FM-1 synth plus a library for strudel.cc, designed together so that Strudel is the FM-1's interface and the FM-1 is Strudel's control surface. End goal: an open source release listed on The Firmware Hub.
 
-**State: stage 1 of the build order.** What to build, in which order and what is unproven is in `docs/spec/first-release.md`: read it before implementing. So far `firmware/` has run in the simulator only, and `library/` loads on strudel.cc. The protocol between them is specified in `protocol/protocol.md`: both sides implement the hello, the question every second and its answer, goodbye, timed sawtooth notes in bundles with their envelope, level and pan, and the release on stop, tested against each other in the simulator only. Add commands here as other parts appear.
+**State: stage 1 of the build order.** What to build, in which order and what is unproven is in `docs/spec/first-release.md`: read it before implementing. So far `firmware/` has run in the simulator only, and `library/` loads on strudel.cc. The protocol between them is specified in `protocol/protocol.md`: both sides implement the hello, the question every second and its answer, goodbye, timed notes in bundles with the Synth's basic sounds, their envelope, level and pan, and the release on stop, tested against each other in the simulator only. Add commands here as other parts appear.
 
 ## Commands
 
@@ -17,7 +17,7 @@ None of them talks to an FM-1, except those in `bench/`.
 
 A new simulator script goes in `firmware/tests/*.txt`, with its check in `test_simulator.py`. The protocol's tests are in `test_link.py`: they drive the simulator's `--serve` mode, as a computer drives an FM-1, and read `protocol/examples.json` through `tests/protocol.py`. Timed notes are tested in `test_notes.py`, with scripts that record what the Device plays. The commands scripts can use are listed at the top of `fm1-base/host/plat_host.c`, and ours at `app_host_cmd` in `link.c`. Approved screens and sounds are in `firmware/tests/approved/`: changing one needs the user's approval.
 
-`test_sound.py` measures the reference sounds, listed in `reference_sounds.py`, against `limits.py`, whose numbers equal the spec's. A sound that misses a limit is improved: the limit never moves. Every new sound of the Synth adds its entry to `REFERENCES`. The table of `round_jump` in `app.c` comes from `firmware/tools/fit_round_jump.py`.
+`test_sound.py` measures the reference sounds, listed in `reference_sounds.py`, against `limits.py`, whose numbers equal the spec's. A sound that misses a limit is improved: the limit never moves. Every new sound of the Synth adds its entry to `REFERENCES`. The tables in `oscillators.c` come from `firmware/tools/`: `fit_round_jump.py` for the jumps and corners, `fit_pink.py` for the pink noise. A new sound is a wave there, and a name in `SOUNDS`, in `library/src/notes.ts`, out of `PLANNED`.
 
 ### Library, in `library/`
 
@@ -32,7 +32,7 @@ A new simulator script goes in `firmware/tests/*.txt`, with its check in `test_s
 
 The real firmware in the simulator is the reference Device. `tests/fake-device.ts` stands in only for what it cannot easily do: another protocol version, no answer, MIDI refused.
 
-A page internal that the Library starts to use goes in `NEEDS`, in `src/load.ts`.
+A page internal that the Library starts to use goes in `NEEDS`, in `src/load.ts`. A control that Strudel lacks goes in `OURS`, in `src/controls.ts`: the Library checks that its name is free, and registers it.
 
 ### Checks on the FM-1, in `bench/`
 

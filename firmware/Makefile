@@ -7,7 +7,7 @@ BUILD := $(PYTHON) $(BASE)/tools/build.py .
 # only the toolchain pinned in fm1-base/tools/toolchain.lock, never another one found on the machine
 unexport JIELI_TOOLCHAIN AC79_SDK FM1B_TOOLCHAIN JIELI_DOCKER
 
-.PHONY: setup simulator test package clean
+.PHONY: setup simulator test approve-sounds package clean
 
 setup:              ## fetch the pinned toolchain into fm1-base/.toolchain, each download checked by hash
 	git submodule update --init --recursive $(BASE)
@@ -20,6 +20,9 @@ simulator:          ## build/host/strudelino_host
 
 test: simulator     ## every test, with the firmware running in the simulator
 	$(PYTHON) -m unittest discover -s tests -v
+
+approve-sounds: simulator   ## keep the new renders of the reference sounds, once the maintainer has approved them
+	$(PYTHON) tests/reference_sounds.py approve
 
 package:            ## build/strudelino.fwsc; fails past the RAM or flash limits, or without the update loader
 	$(BUILD)

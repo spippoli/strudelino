@@ -89,7 +89,9 @@ const NOTICES: Partial<Record<State, string>> = {
   refused:
     'No Device is connected: MIDI access was refused, so patterns with .lino() are silent. ' +
     "Allow MIDI devices for this site in the browser's site settings, then reload the page.",
-  failed: 'No Device is connected: MIDI could not be opened, so patterns with .lino() are silent. Reload the page to try again.',
+  failed:
+    'No Device is connected: MIDI could not be opened, so patterns with .lino() are silent. ' +
+    'Plug the Device in again, or reload the page, to try again.',
   absent: 'No Device is connected: patterns with .lino() are silent. The Device is an FM-1 running Strudelino, on USB.',
   silent:
     'No Device is connected: an FM-1 was found but did not answer, so patterns with .lino() are silent. ' +
@@ -108,6 +110,7 @@ export function connect(options: Options): Device {
   let input: MIDIInput | undefined;
   let output: MIDIOutput | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
+  let opening = 0; // counts the ports' openings: only the last one says hello
   let saidCores = false;
   let counted: Record<string, number> | undefined; // the Device's counts in the last status
   const clock = new Clock();
@@ -234,11 +237,11 @@ export function connect(options: Options): Device {
     input.addEventListener('midimessage', receive);
     if (state === 'replaced') return; // (it listens, so as to answer nothing)
     state = 'looking';
-    const opening = input;
-    opening.open().then(() => {
-      if (input === opening && state === 'looking') sayHello(0);
+    const mine = ++opening;
+    input.open().then(() => {
+      if (mine === opening && state === 'looking') sayHello(0);
     }, () => {
-      if (input === opening) state = 'failed'; // the Device's port could not be opened
+      if (mine === opening) state = 'failed'; // the Device's port could not be opened
     });
   }
 

@@ -327,6 +327,21 @@ for (const fresh of [false, true]) {
   });
 }
 
+test('ports that go and come back while the first opening is under way get one hello', async (t) => {
+  const fake = new FakeDevice({ answers: false });
+  const access = fake.access();
+  const opened: (() => void)[] = [];
+  fake.input()!.open = () => new Promise((resolve) => opened.push(() => resolve(fake.input())));
+  const { device } = await start(t, async () => access);
+  fake.unplug();
+  fake.plug();
+  for (const open of opened) open();
+  await settle();
+  assert.equal(opened.length, 2);
+  assert.equal(device.state, 'looking');
+  assert.equal(fake.frames(0x01).length, 1);
+});
+
 test('a port that changes without going away sends no new hello', async (t) => {
   const { fake, device, log } = await playing(t);
   fake.plug(); // (the events Chrome fires when a port is opened)

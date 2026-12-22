@@ -207,9 +207,9 @@ test('the notice follows the Device: nothing while the Library looks, then why t
   assert.deepEqual(log, ['[lino] No Device is connected: MIDI access was refused.']);
 });
 
-test('a Device that goes is told once, also when the lines play on, and again if it goes after coming back', () => {
+test('a Device that goes is told once, also when the Blocks play on, and again if it goes after coming back', () => {
   const { page, Pattern, log, evaluate, note } = fakePage();
-  const gone = device('absent', 'No Device is connected: lines with .lino() are silent.');
+  const gone = device('absent', 'No Device is connected: Blocks with .lino() are silent.');
   let now = device('connected');
   let warn!: (key: string, message: string) => void;
   loadOn(page, '1.0.0', (_page, w) => {
@@ -228,7 +228,7 @@ test('a Device that goes is told once, also when the lines play on, and again if
   now = device('connected');
   note(lino);
   unplug();
-  assert.deepEqual(log, Array(2).fill('[lino] No Device is connected: lines with .lino() are silent.'));
+  assert.deepEqual(log, Array(2).fill('[lino] No Device is connected: Blocks with .lino() are silent.'));
 });
 
 test('the Library looks for the Device once, and not when another copy is already running', () => {

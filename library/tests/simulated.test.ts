@@ -27,7 +27,11 @@ const STANDIN = `<!doctype html><script type="module">
   const lines = [];
   globalThis.Pattern = class Pattern {
     onSchedule(play) { lines.push(play); return this; }
+    withHap() { return this; }
+    withState() { return this; }
+    queryArc() { return []; }
   };
+  globalThis.Hap = class Hap { setContext() { return this; } };
   globalThis.test = {
     log: [],
     play(haps, cps, cycles) {
@@ -51,7 +55,7 @@ const STANDIN = `<!doctype html><script type="module">
     },
   };
   globalThis.logger = (message) => test.log.push(message);
-  globalThis.strudelMirror = { repl: { scheduler: { setPattern() {}, setStarted() {} }, state: {}, async evaluate() {} } };
+  globalThis.strudelMirror = { repl: { scheduler: { setPattern() {}, setStarted() {}, now: () => 0 }, state: {}, async evaluate() {} } };
   globalThis.getClockBridge = () => ({ getPerformanceTime: (seconds) => seconds * 1000 });
   await import('${PAGE}strudelino.min.js');
   new Pattern().lino();

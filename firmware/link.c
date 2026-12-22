@@ -3,6 +3,7 @@
  * its answer, goodbye, status, bundles of timed notes and the release, and the keys as plain MIDI. Our SysEx frames are
  * read in the USB interrupt (app_sysex_byte), checked whole and queued with the moment they arrived; the main loop acts
  * on them (link_poll) and leaves the notes in the waiting room (notes.c). Included by app.c. */
+#include "controls.c"
 
 #define LINK_MAJOR 0u
 #define LINK_MINOR 1u
@@ -25,16 +26,16 @@ enum { T_HELLO = 0x01, T_GOODBYE = 0x02, T_ANSWER = 0x03, T_BUNDLE = 0x10, T_SLI
 enum { C_DAMAGED, C_LOST, C_LATE, C_TOO_LATE, C_FULL, C_REFUSED, C_SKIPPED, C_DROPPED_VOICES, C_LATE_BLOCKS, C_QUEUED, COUNTERS };
 enum { MISMATCH_NONE, MISMATCH_UPDATE_FIRMWARE, MISMATCH_UPDATE_LIBRARY };
 enum { R_NOTE = 0x01, R_DUCK = 0x02, R_SETTINGS = 0x03, R_KNOB = 0x04, R_RELEASE = 0x05 };
-enum { CTL_GAIN = 1, CTL_LAST = 47, CTL_FOLLOW = 0x7F };   /* control ids (section 8): the ones stage 1 acts on */
 enum { SOUND_SAWTOOTH = 1 };
 
 /* notes.c's, after this file */
-static int notes_wait(uint32_t clock, int at_once, float pitch, float duration, float gain);
+static int notes_wait(uint32_t clock, int at_once, float pitch, float duration, const struct controls *c);
 static void notes_release(void);
 #ifdef PLAT_HOST
-static void note_read(uint32_t part, uint32_t time, uint32_t sound, uint32_t pitch, uint32_t duration, uint32_t gain);
+static void note_read(uint32_t part, uint32_t time, uint32_t sound, uint32_t pitch, uint32_t duration,
+                      const uint8_t *controls, uint32_t n);
 #else
-#define note_read(part, time, sound, pitch, duration, gain) ((void)0)
+#define note_read(part, time, sound, pitch, duration, controls, n) ((void)0)
 #endif
 
 /* ------------------------------------------------------------ Device time --- */
@@ -327,11 +328,6 @@ static void answer(uint32_t from, uint32_t number, uint32_t held, uint32_t arriv
 
 static uint32_t get14(const uint8_t *p) { return (uint32_t)p[0] << 7 | p[1]; }
 
-/* Units of section 3, back from their 14-bit numbers */
-static float from_small(uint32_t v) { return (float)v / 128.0f; }
-static float from_gain(uint32_t v) { return (float)v / 4096.0f; }
-static float from_time(uint32_t v) { return v ? 0.0005f * fm_exp2f((float)(v - 1u) / 1024.0f) : 0.0f; }
-
 /* Whether the records of a bundle hold together, before any is used: a damaged frame is dropped whole. `p` is the
  * first record, `n` the bytes to the check. */
 static int records_whole(const uint8_t *p, uint32_t n)
@@ -362,16 +358,11 @@ static int records_whole(const uint8_t *p, uint32_t n)
 static void note(const uint8_t *p, uint32_t length)
 {
     uint32_t part = p[0], t = get14(p + 1), sound = p[3], pitch = get14(p + 4), duration = get14(p + 6);
-    uint32_t gain = 3277u, k, d, now = time_now & TICKS_14;   /* 0.8: gain's default */
+    uint32_t d, now = time_now & TICKS_14;
+    struct controls c;
     int at_once = 0;
-    for (k = 8; k + 3u <= length; k += 3u) {
-        uint32_t id = p[k];
-        if (id == CTL_GAIN)
-            gain = get14(p + k + 1);
-        else if (id > CTL_LAST && id != CTL_FOLLOW)
-            counters[C_SKIPPED]++;       /* a newer Library's: the others are used */
-    }                                    /* (the other controls: from stage 2 on) */
-    note_read(part, t, sound, pitch, duration, gain);
+    counters[C_SKIPPED] += controls_read(&c, p + 8, length - 8u);
+    note_read(part, t, sound, pitch, duration, p + 8, length - 8u);
     if (sound != SOUND_SAWTOOTH || part < 1u || part > 4u) {
         counters[C_SKIPPED]++;           /* stage 1 plays sawtooths on the synth Parts only */
         return;
@@ -385,7 +376,8 @@ static void note(const uint8_t *p, uint32_t length)
         counters[C_LATE]++;
         at_once = 1, d = 0;
     }
-    if (!notes_wait(time_clock + d * CLOCK_PER_TICK, at_once, from_small(pitch), from_time(duration), from_gain(gain)))
+    if (!notes_wait(time_clock + d * CLOCK_PER_TICK, at_once, from_kind(K_SMALL, pitch),
+                    from_kind(K_TIME, duration), &c))
         counters[C_FULL]++;
 }
 
@@ -499,25 +491,36 @@ static void link_init(void) { firmware_version(); }
 /* --------------------------------------------------------- plain MIDI out --- */
 #ifdef PLAT_HOST
 static uint32_t plain_kept[256], plain_n;
-static char notes_kept[64][64];
+static char notes_kept[64][512];
 static uint32_t notes_n;
 static int record_start(const char *path);
 static void record_stop(void);
 
-static void note_read(uint32_t part, uint32_t time, uint32_t sound, uint32_t pitch, uint32_t duration, uint32_t gain)
+static void note_read(uint32_t part, uint32_t time, uint32_t sound, uint32_t pitch, uint32_t duration,
+                      const uint8_t *controls, uint32_t n)
 {
-    if (notes_n < sizeof notes_kept / sizeof notes_kept[0])
-        snprintf(notes_kept[notes_n++], sizeof notes_kept[0], "note %u %u %u %u %u %u", part, time, sound, pitch,
-                 duration, gain);
+    char *line;
+    uint32_t k;
+    int end;
+    if (notes_n >= sizeof notes_kept / sizeof notes_kept[0])
+        return;
+    line = notes_kept[notes_n++];
+    end = snprintf(line, sizeof notes_kept[0], "note %u %u %u %.6g %.6g", part, time, sound,
+                   (double)from_kind(K_SMALL, pitch), (double)from_kind(K_TIME, duration));
+    for (k = 0; k + 3u <= n && end < (int)sizeof notes_kept[0]; k += 3u)
+        if (controls[k] && controls[k] <= CTL_LAST)
+            end += snprintf(line + end, sizeof notes_kept[0] - (size_t)end, " %u=%.6g", controls[k],
+                            (double)from_kind(control_kind[controls[k]], get14(controls + k + 1)));
 }
 
 /* What the simulator cannot show or do, as commands of a script or, in its --serve mode, as "expect WHAT [VALUE]":
  *   plain_out          the plain MIDI that went out since the last time, a line "mi B0 B1 B2" each, then "ok": its
  *                      --serve prints SysEx, not plain MIDI
- *   notes_read         the note records read since the last time, as their numbers: a line "note part time sound
- *                      pitch duration gain" each, then "ok"
+ *   notes_read         the note records read since the last time: a line "note part time sound pitch duration" each,
+ *                      then "id=value" for each control the note carries, played or not, in its unit, then "ok"
  *   device_time TICKS  Device time from now on, as if the Device had been on that long, then "ok"
  *   record FILE        what the app plays into FILE (notes.c), "record stop" to end it, then "ok"
+ *   panic              app_panic, as before an update writes the flash, then "ok"
  *   queue HEX          a frame, F0 to F7 in hex without spaces, as the platform's own SysEx queue would hand it to the
  *                      app on the FM-1 (from_queue), then "ok" */
 int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, const char *d)
@@ -539,6 +542,8 @@ int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, c
     } else if (!strcmp(what, "device_time")) {
         time_update();
         time_now = (uint32_t)strtoul(value, 0, 10) & TICKS_28;
+    } else if (!strcmp(what, "panic")) {
+        app_panic();
     } else if (!strcmp(what, "queue")) {
         uint8_t f[FRAME_MAX];
         uint32_t n = 0;

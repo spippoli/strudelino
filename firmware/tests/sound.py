@@ -19,6 +19,16 @@ def read(path):
     return [s / 32768.0 for s in left], rate
 
 
+def read_stereo(path):
+    """The left and right channels as floats in -1..1, and the sample rate."""
+    with wave.open(str(path), "rb") as f:
+        assert (f.getnchannels(), f.getsampwidth()) == (2, 2), "expected 16-bit stereo"
+        rate, data = f.getframerate(), array("h", f.readframes(f.getnframes()))
+    if sys.byteorder == "big":
+        data.byteswap()
+    return [s / 32768.0 for s in data[0::2]], [s / 32768.0 for s in data[1::2]], rate
+
+
 def peak(x):
     return max(abs(s) for s in x)
 

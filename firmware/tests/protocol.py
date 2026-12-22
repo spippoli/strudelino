@@ -17,36 +17,35 @@ NOTE, RELEASE = 0x01, 0x05
 SOUNDS = {"sawtooth": 1, "supersaw": 2, "triangle": 3, "square": 4, "pulse": 5, "sine": 6, "white": 7, "pink": 8,
           "brown": 9, "fm": 16, "bd": 32, "sd": 33, "hh": 34, "oh": 35, "cp": 36, "rim": 37, "lt": 38, "mt": 39,
           "ht": 40, "cr": 41, "rd": 42}
-GAIN = 1                                           # the control id of gain
+# the controls of section 8 in the order of their ids, each with its kind
+CONTROLS = [("gain", "gain"), ("postgain", "gain"), ("pan", "pan"), ("orbit", "int"),
+            ("attack", "time"), ("decay", "time"), ("sustain", "level"), ("release", "time"),
+            ("lpf", "freq"), ("lpq", "q"), ("lpenv", "octaves"), ("lpattack", "time"), ("lpdecay", "time"),
+            ("lpsustain", "level"), ("lprelease", "time"), ("ftype", "int"), ("drive", "small"),
+            ("hpf", "freq"), ("hpq", "q"), ("bpf", "freq"), ("bpq", "q"),
+            ("penv", "semitones"), ("pattack", "time"), ("pdecay", "time"), ("vib", "small"), ("vibmod", "small"),
+            ("unison", "int"), ("detune", "small"), ("spread", "level"), ("pw", "level"), ("drift", "small"),
+            ("fm", "small"), ("fmh", "small"), ("fmenv", "int"), ("fmattack", "time"), ("fmdecay", "time"),
+            ("fmsustain", "level"), ("distort", "small"), ("distortvol", "level"), ("shape", "level"),
+            ("fuzz", "level"), ("delay", "level"), ("room", "level"),
+            ("delaytime", "time"), ("delayfeedback", "level"), ("roomsize", "time"), ("kit", "int")]
 
 
 def clamp14(v):
     return min(16383, max(0, v))
 
 
-# the kinds of section 3 that notes use: to their 14-bit number, and back
-def to_small(x):
-    return clamp14(math.floor(128 * x + 0.5))
+# the kinds of section 3 to their 14-bit numbers
+def linear(scale, offset=0):
+    return lambda x: clamp14(math.floor(scale * x + 0.5) + offset)
 
 
-def from_small(v):
-    return v / 128
-
-
-def to_gain(x):
-    return clamp14(math.floor(4096 * x + 0.5))
-
-
-def from_gain(v):
-    return v / 4096
-
-
-def to_time(t):
-    return 0 if t <= 0 else clamp14(max(1, math.floor(1024 * math.log2(t / 0.0005) + 0.5) + 1))
-
-
-def from_time(v):
-    return 0 if v == 0 else 0.0005 * 2 ** ((v - 1) / 1024)
+KINDS = {
+    "freq": lambda f: clamp14(math.floor(16383 * math.log2(max(f, 20) / 20) / 10 + 0.5)),
+    "time": lambda t: 0 if t <= 0 else clamp14(max(1, math.floor(1024 * math.log2(t / 0.0005) + 0.5) + 1)),
+    "gain": linear(4096), "level": linear(8191), "pan": linear(16382), "q": linear(256),
+    "octaves": linear(1024, 8192), "semitones": linear(128, 8192), "small": linear(128), "int": linear(1),
+}
 
 
 def example(name):
@@ -85,10 +84,19 @@ def answer(session, question, held):
     return frame(ANSWER, *u14(session), question, *u14(min(held, NONE)))
 
 
-def note(time, pitch, duration, gain=None, part=1, sound="sawtooth"):
-    """A note record: time is the low 14 bits of its Device time, pitch a MIDI note, duration in seconds."""
-    controls = [] if gain is None else [GAIN, *u14(to_gain(gain))]
-    payload = [part, *u14(time & 16383), SOUNDS[sound], *u14(to_small(pitch)), *u14(to_time(duration)), *controls]
+def controls_bytes(controls):
+    """Controls by name, in their units, as a record ends with them."""
+    ids = {name: (i + 1, kind) for i, (name, kind) in enumerate(CONTROLS)}
+    return [b for name, x in controls.items() for b in (ids[name][0], *u14(KINDS[ids[name][1]](x)))]
+
+
+def note(time, pitch, duration, gain=None, part=1, sound="sawtooth", **controls):
+    """A note record: time is the low 14 bits of its Device time, pitch a MIDI note, duration in seconds. Controls by
+    name, in their units."""
+    if gain is not None:
+        controls = {"gain": gain, **controls}
+    payload = [part, *u14(time & 16383), SOUNDS[sound], *u14(KINDS["small"](pitch)), *u14(KINDS["time"](duration)),
+               *controls_bytes(controls)]
     return [NOTE, *u14(len(payload)), *payload]
 
 
@@ -101,11 +109,13 @@ def bundle(session, seq, *records):
 
 
 def note_read(line):
-    """The meaning of a simulator's "note part time sound pitch duration gain" line, as examples.json gives a note."""
-    part, time, sound, pitch, duration, gain = (int(x) for x in line.split()[1:])
+    """The meaning of a simulator's "note part time sound pitch duration id=value..." line, as examples.json gives it."""
+    part, time, sound, pitch, duration, *controls = line.split()[1:]
     names = {v: k for k, v in SOUNDS.items()}
-    return {"record": "note", "part": part, "time": time, "sound": names.get(sound, sound), "pitch": from_small(pitch),
-            "duration": from_time(duration), "gain": from_gain(gain)}
+    pairs = (c.split("=") for c in controls)
+    return {"record": "note", "part": int(part), "time": int(time), "sound": names.get(int(sound), int(sound)),
+            "pitch": float(pitch), "duration": float(duration),
+            "controls": {CONTROLS[int(i) - 1][0]: float(x) for i, x in pairs}}
 
 
 def write(meaning):

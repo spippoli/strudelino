@@ -148,6 +148,15 @@ note("c2 e2 g2").octave("<0 1>").s("sawtooth").lino()  // C2, then an octave up
 n("0 2 4 7").scale("A1:minor").s("sawtooth").lino()  // scale() turns n into notes
 ```
 
+To transpose, add to the numbers, not to the notes they became. Strudel leaves a note as it is when a plain number is
+added to it, so `.add()` with a plain number after `note()` or `n()` has no effect, in the browser as on the Device:
+
+```js
+n("<0 4 0 9 7>*16".add("<7 _ _ 6 5 _ _ 6>*2")).scale("g:minor").s("sawtooth").lino()     // adds to the numbers
+n("<0 4 0 9 7>*16").add(n("<7 _ _ 6 5 _ _ 6>*2")).scale("g:minor").s("sawtooth").lino()  // adds n to n
+n("<0 4 0 9 7>*16").add("<7 _ _ 6 5 _ _ 6>*2").scale("g:minor").s("sawtooth").lino()     // no effect
+```
+
 Names follow Strudel: `#` or `s` for sharp, `b` or `f` for flat, as in `c#3`, `cs3`, `eb3`, `ef3`. A note with neither
 `note` nor `freq` plays C2, as in Strudel's own synths. The Device plays MIDI notes 0 to 127.99: higher or lower ones
 are held at the edge. A value that is not a note, such as `note("x")`, is left out, and the log says so.

@@ -15,9 +15,17 @@ const load = (page: object, version: string) => loadOn(page, version, () => abse
 interface Hap {
   value: unknown;
   duration: number | { valueOf(): number };
+  context?: object;
+  setContext?(context: object): Hap;
+}
+interface AskedWith {
+  controls: { id?: string };
 }
 type OnSchedule = (hap: Hap, seconds: number, cps: number) => void;
 const A2: Hap = { value: { note: 'a2', s: 'sawtooth' }, duration: 0.5 };
+
+/** A new hap, as Strudel's queries make them. */
+const withContext = (hap: Hap): Hap => ({ ...hap, setContext: (context) => withContext({ ...hap, context }) });
 
 /**
  * A page with only what the Library uses. `evaluate` starts a pattern, `note` schedules one of its notes. Its audio
@@ -29,13 +37,31 @@ function fakePage() {
   class Pattern {
     schedules: OnSchedule[] = [];
     dominant = false;
-    onSchedule(play: OnSchedule, dominant = true) {
+    /** what the pattern plays, when it is asked with queryArc */
+    haps: Hap[] = [];
+    /** what the pattern makes of a hap */
+    through: (hap: Hap, state: AskedWith) => Hap = (hap) => hap;
+    from(through: Pattern['through']) {
       const pattern = new Pattern();
+      Object.assign(pattern, { schedules: this.schedules, dominant: this.dominant, haps: this.haps, through });
+      return pattern;
+    }
+    withHap(change: (hap: Hap) => Hap) {
+      return this.from((hap, state) => change(this.through(hap, state)));
+    }
+    withState(change: (state: AskedWith) => AskedWith) {
+      return this.from((hap, state) => this.through(hap, change(state)));
+    }
+    queryArc() {
+      return this.haps.map((hap) => this.through(withContext(hap), { controls: {} }));
+    }
+    onSchedule(play: OnSchedule, dominant = true) {
+      const pattern = this.from(this.through);
       pattern.schedules = [...this.schedules, play];
       pattern.dominant = this.dominant || dominant;
       return pattern;
     }
-    declare lino: (() => Pattern) | undefined;
+    declare lino: ((part?: unknown) => Pattern) | undefined;
   }
   const scheduler = {
     pattern: undefined as unknown,
@@ -53,6 +79,7 @@ function fakePage() {
     stop() {
       this.setStarted(false);
     },
+    now: () => 0,
   };
   const programs: Record<string, () => unknown> = {};
   const repl = {
@@ -62,20 +89,21 @@ function fakePage() {
     evaluated: [] as string[],
     async evaluate(code: string, autostart = true) {
       const evaluation = repl.evaluated.push(code);
+      let played: unknown;
       try {
-        await programs[code]?.();
+        played = await programs[code]?.();
       } catch (e) {
         log.push(`[eval] error: ${(e as Error).message}`);
         return undefined;
       }
-      const pattern = { code, evaluation };
+      const pattern = played instanceof Pattern ? played : { code, evaluation };
       await scheduler.setPattern(pattern, autostart);
       repl.state.activeCode = code;
       return pattern;
     },
   };
   const page = {
-    Pattern, logger: (message: string) => log.push(message), strudelMirror: { repl },
+    Pattern, Hap: { prototype: { setContext() {} } }, logger: (message: string) => log.push(message), strudelMirror: { repl },
     getClockBridge: () => ({ getPerformanceTime: (seconds: number) => seconds * 1000 + 7 }),
   };
   return {
@@ -89,16 +117,16 @@ function fakePage() {
     evaluate: () => { scheduler.pattern = {}; },
     /** every call is a new hap, as each of Strudel's queries makes new ones, which reaches each onSchedule in turn */
     note: (pattern: Pattern, hap = A2, seconds = 2, cps = 0.5) => {
-      const scheduled = { ...hap };
+      const scheduled = pattern.through(withContext(hap), { controls: {} });
       pattern.schedules.forEach((play) => play(scheduled, seconds, cps));
     },
   };
 }
 
-const line = (Pattern: ReturnType<typeof fakePage>['Pattern']) => {
+const line = (Pattern: ReturnType<typeof fakePage>['Pattern'], part?: unknown) => {
   const { lino } = Pattern.prototype;
   assert.ok(lino, 'patterns have .lino()');
-  return lino.call(new Pattern());
+  return lino.call(new Pattern(), part);
 };
 
 test('a .lino() line does not play in the browser', () => {
@@ -130,6 +158,11 @@ test('the missing Device is still reported if Strudel no longer exposes the patt
 for (const [gone, path, remove] of [
   ['onSchedule', 'Pattern.prototype.onSchedule', (page) => { delete page.Pattern.prototype.onSchedule; }],
   ['Pattern', 'Pattern.prototype.onSchedule', (page) => { delete page.Pattern; }],
+  ['withState', 'Pattern.prototype.withState', (page) => { delete page.Pattern.prototype.withState; }],
+  ['withHap', 'Pattern.prototype.withHap', (page) => { delete page.Pattern.prototype.withHap; }],
+  ['queryArc', 'Pattern.prototype.queryArc', (page) => { delete page.Pattern.prototype.queryArc; }],
+  ['setContext', 'Hap.prototype.setContext', (page) => { delete page.Hap; }],
+  ['now', 'strudelMirror.repl.scheduler.now', (page) => { delete page.strudelMirror.repl.scheduler.now; }],
   ['logger', 'logger', (page) => { delete page.logger; }],
   ['strudelMirror', 'strudelMirror.repl.scheduler', (page) => { delete page.strudelMirror; }],
   ['getClockBridge', 'getClockBridge', (page) => { delete page.getClockBridge; }],
@@ -147,7 +180,7 @@ for (const [gone, path, remove] of [
 }
 
 test('several missing internals give one message', () => {
-  assert.throws(() => load({}, '1.0.0'), /Pattern\.prototype\.onSchedule, logger, getClockBridge, strudelMirror\.repl\.evaluate, /);
+  assert.throws(() => load({}, '1.0.0'), /Pattern\.prototype\.onSchedule, .*logger, getClockBridge, strudelMirror\.repl\.evaluate, /);
 });
 
 test('a name already taken is named and left alone', () => {
@@ -250,8 +283,8 @@ test("a connected Device gets each note at the page's time, with Strudel's lengt
   note(lino);                                       // a2 of half a cycle at 0.5 cycles a second, at second 2
   note(lino, { value: { note: 60, s: 'saw', gain: 0.5, velocity: 0.5 }, duration: { valueOf: () => 0.125 } }, 2.5, 1);
   assert.deepEqual(played, [
-    { at: 2007, pitch: 45, duration: 1, gain: 0.8 },
-    { at: 2507, pitch: 60, duration: 0.125, gain: 0.25 },
+    { at: 2007, part: 1, pitch: 45, duration: 1, gain: 0.8 },
+    { at: 2507, part: 1, pitch: 60, duration: 0.125, gain: 0.25 },
   ]);
   assert.deepEqual(log, []);
 });
@@ -422,4 +455,68 @@ test('all(lino) sends a Block that already ends with .lino() once', () => {
   note(song, A2, 3);
   note(song, A2, 3); // (another note at the same time)
   assert.deepEqual(played.map((n) => n.at), [2007, 3007, 3007]);
+});
+
+// --- Parts: which one is chosen is tested in parts.test.ts ------------------------------------------------------
+
+/** A page whose code 'song' plays `blocks`, each with its name, as Strudel does. `all`: what all() is given. */
+function song(blocks: [name: string, part?: unknown][], all?: (page: Record<string, any>, pattern: any) => any) {
+  const p = fakePage();
+  const played: Timed[] = [];
+  loadOn(p.page, '1.0.0', () => device('connected', undefined, played));
+  let joined: InstanceType<typeof p.Pattern>[] = [];
+  p.programs.song = () => {
+    joined = blocks.map(([name, part]) => {
+      const block = line(p.Pattern, part);
+      block.haps = [A2];
+      const named = block.withState((state) => ({ ...state, controls: { ...state.controls, id: name } }));
+      return all ? all(p.page, named) : named;
+    });
+    const stack = new p.Pattern();
+    stack.queryArc = () => joined.flatMap((block) => block.queryArc());
+    return stack;
+  };
+  return {
+    ...p,
+    evaluate: async () => { await p.repl.evaluate('song'); await later(); },
+    /** plays a note of each Block, from the last to the first, and gives their Parts in the order of the Blocks */
+    parts: () => {
+      played.length = 0;
+      [...joined].reverse().forEach((block) => p.note(block));
+      return played.map((note) => note.part).reverse();
+    },
+  };
+}
+
+test('Blocks play on Parts of their own, in their order and not in the order of their notes', async () => {
+  const s = song([['bass'], ['$0'], ['lead'], ['$1']]);
+  await s.evaluate();
+  assert.deepEqual(s.parts(), [1, 2, 3, 2]);
+  assert.deepEqual(s.log, []);
+});
+
+test('all(lino) keeps the labels and the Parts chosen by hand, and all(x => x.lino(3)) the latter', async () => {
+  const s = song([['bass'], ['lead', 2]], (page, pattern) => page.lino(pattern));
+  await s.evaluate();
+  assert.deepEqual(s.parts(), [1, 2]);
+  const t = song([['bass'], ['lead', 2]], (_page, pattern) => pattern.lino(3));
+  await t.evaluate();
+  assert.deepEqual(t.parts(), [3, 2]);
+});
+
+test('a fifth line is named with its Part, once per evaluation', async () => {
+  const s = song([['a'], ['b'], ['c'], ['d'], ['pad']]);
+  for (const evaluation of [1, 2]) {
+    await s.evaluate();
+    s.parts();
+    assert.deepEqual(s.parts(), [1, 2, 3, 4, 1]);
+    assert.equal(s.log.length, evaluation);
+  }
+  assert.equal(s.log[0], '[lino] No Part is left for "pad": the Device has 4 synth Parts. It shares Part 1.');
+});
+
+test('.lino() with a Part that is not one stops the evaluation with a message', () => {
+  const { page, Pattern } = fakePage();
+  load(page, '1.0.0');
+  assert.throws(() => line(Pattern, 5), /^Error: \[lino\] \.lino\(\) takes a Part from 1 to 4/);
 });

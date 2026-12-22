@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { connect, type Device } from './device.ts';
 import { sound } from './notes.ts';
+import { byHand, type Line, Parts, PARTS } from './parts.ts';
 
 /** The parts of Strudel's page that the Library uses. They are not a versioned API: `load` checks them first. */
 interface Page {
@@ -30,6 +31,8 @@ interface Scheduler {
   setPattern(pattern: unknown, autostart?: boolean): unknown;
   /** Called by play, stop and pause. */
   setStarted(started: boolean): void;
+  /** The cycle that plays now, with its fraction. 0 when stopped. */
+  now(): number;
 }
 
 interface Pattern {
@@ -38,6 +41,14 @@ interface Pattern {
    * `dominant`, the note does not play in the browser.
    */
   onSchedule(play: (hap: Hap, seconds: number, cps: number) => void, dominant: boolean): Pattern;
+  withHap(change: (hap: Hap) => Hap): Pattern;
+  /**
+   * The pattern, asked with the state that `change` gives. Strudel calls it on every Block at each evaluation, to put
+   * the Block's name in `controls.id`, before all() joins the Blocks.
+   */
+  withState(change: (state: PatternState) => PatternState): Pattern;
+  /** The notes from one cycle to another. Without Strudel's scheduler, asking has no effect on what plays. */
+  queryArc(begin: number, end: number): Hap[];
   lino?: Lino;
 }
 
@@ -45,14 +56,29 @@ interface Pattern {
 interface Hap {
   value: unknown;
   duration: { valueOf(): number };
+  /** What patterns attach to a note. `lino` is ours. */
+  context?: { lino?: Line };
+  setContext(context: object): Hap;
 }
 
-type Lino = ((this: Pattern) => Pattern) & { [VERSION]?: string };
+interface PatternState {
+  controls?: { id?: unknown };
+}
+
+type Lino = ((this: Pattern, part?: unknown) => Pattern) & { [VERSION]?: string };
 
 const NEEDS = [
-  'Pattern.prototype.onSchedule', 'logger', 'getClockBridge', 'strudelMirror.repl.evaluate', 'strudelMirror.repl.state',
+  'Pattern.prototype.onSchedule', 'Pattern.prototype.withHap', 'Pattern.prototype.withState', 'Pattern.prototype.queryArc',
+  'Hap.prototype.setContext', 'logger', 'getClockBridge', 'strudelMirror.repl.evaluate', 'strudelMirror.repl.state',
   'strudelMirror.repl.scheduler', 'strudelMirror.repl.scheduler.setPattern', 'strudelMirror.repl.scheduler.setStarted',
+  'strudelMirror.repl.scheduler.now',
 ];
+
+/**
+ * How far an evaluation looks ahead for its lines, to give them their Parts: this many cycles, but no new one after
+ * this many ms, because Strudel's scheduler waits meanwhile. A line that starts later gets its Part at its first note.
+ */
+const AHEAD = { cycles: 8, ms: 20 };
 
 /** What lino.latencyMs() takes, in ms. Below -100 the notes would reach the Device too close to their time. */
 const LATENCY = { least: -100, most: 1000 };
@@ -124,12 +150,43 @@ export function load(
 
   const found = device(page, warn);
 
+  // The Part of each line. Every note carries what is needed to choose it: the name of its Block, which Strudel tells
+  // only to the pattern inside all(), and the Part chosen by hand.
+  const parts = new Parts();
+  const note = (hap: Hap, line: Line) => hap.setContext({ ...hap.context, lino: { ...line, ...hap.context?.lino } });
+  const withState = patterns.withState;
+  patterns.withState = function (change) {
+    let block: unknown;
+    return withState.call(this, (state) => {
+      const changed = change(state);
+      block = changed.controls?.id;
+      return changed;
+    }).withHap((hap) => (typeof block === 'string' ? note(hap, { block }) : hap));
+  };
+  /** The lines on the Device in what is about to play, in the order of their Blocks. */
+  function* ahead(pattern: unknown) {
+    const { queryArc } = pattern as Partial<Pattern>;
+    if (!queryArc) return;
+    const cycle = Math.floor(page.strudelMirror.repl.scheduler.now());
+    const start = performance.now();
+    for (let i = 0; i < AHEAD.cycles && (!i || performance.now() - start < AHEAD.ms); i++) {
+      for (const { value, context } of queryArc.call(pattern as Pattern, cycle + i, cycle + i + 1)) {
+        if (!context?.lino?.sent || typeof value !== 'object' || !value) continue;
+        const s = sound(value as Record<string, unknown>);
+        if ('sound' in s) yield { line: context.lino, sound: s.sound };
+      }
+    }
+  }
+
   // lino.latencyMs(): what the evaluation under way asks for, and what plays
   let asked = 0;
   let latency = 0;
   follow(page.strudelMirror.repl, {
     evaluating: () => (asked = 0),
-    playing: () => (latency = asked),
+    playing: (pattern) => {
+      latency = asked;
+      parts.plan(ahead(pattern));
+    },
     stopped: () => found.release(),
   });
 
@@ -148,11 +205,18 @@ export function load(
     if ('invalid' in s) return warn(`invalid ${s.invalid}`, `"${s.invalid}" is not a note: it is left out.`);
     const at = page.getClockBridge().getPerformanceTime(seconds);
     if (at === undefined || !Number.isFinite(at)) return; // (the page's clocks are not yet compared)
-    found.play({ at: at + latency, pitch: s.pitch, duration: Number(hap.duration) / cps, gain: s.gain });
+    const { part, sharing } = parts.place(hap.context?.lino ?? {}, s.sound);
+    if (sharing) {
+      warn(`part ${sharing}`, `No Part is left for ${sharing}: the Device has ${PARTS} synth Parts. It shares Part ${part}.`);
+    }
+    found.play({ at: at + latency, part, pitch: s.pitch, duration: Number(hap.duration) / cps, gain: s.gain });
   };
 
-  const lino: Lino = function () {
-    return this.onSchedule(play, true);
+  // A Part already chosen by hand stays: all(lino) comes after the Block's own .lino(2).
+  const lino: Lino = function (part) {
+    const chosen = byHand(part);
+    const line: Line = chosen ? { sent: true, part: chosen } : { sent: true };
+    return this.withHap((hap) => note(hap, line)).onSchedule(play, true);
   };
   lino[VERSION] = version;
   patterns.lino = lino;
@@ -174,14 +238,14 @@ export function load(
 
 /**
  * Follows Strudel's evaluations and its play and stop, which have no hooks of their own:
- * - `evaluating`: an evaluation starts. `playing`: one worked, and what it plays takes over.
+ * - `evaluating`: an evaluation starts. `playing`: one worked, and its `pattern` takes over now, before its first note.
  * - `stopped`: stop or pause.
  *
  * Evaluations that run at once share Strudel's list of Blocks, so that each gets the Blocks of all: this happens when
  * Ctrl+Enter is pressed again while the Library downloads. Those evaluations started before the Library was there.
  * If more than one of them works, none of their patterns plays: the code of the last is evaluated again, alone.
  */
-function follow(repl: Repl, on: { evaluating(): void; playing(): void; stopped(): void }) {
+function follow(repl: Repl, on: { evaluating(): void; playing(pattern: unknown): void; stopped(): void }) {
   const { scheduler } = repl;
   const evaluate = repl.evaluate;
   const setPattern = scheduler.setPattern;
@@ -200,7 +264,7 @@ function follow(repl: Repl, on: { evaluating(): void; playing(): void; stopped()
   };
   scheduler.setPattern = function (this: Scheduler, pattern, autostart) {
     const set = () => {
-      on.playing();
+      on.playing(pattern);
       return setPattern.call(this, pattern, autostart);
     };
     if (!startedBefore) return set();

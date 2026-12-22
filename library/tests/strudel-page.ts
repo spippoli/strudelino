@@ -22,11 +22,13 @@ export const published = (page: Page, versions: readonly string[]) =>
  * Opens https://strudel.cc in a new context of `browser`, keeping Strudel's log and listening to the speakers.
  * With `serve`, the browser gets `serve.file` for any address that starts with `serve.address`, and asks nothing of it.
  * The Library finds `versions` published on jsDelivr, none by default, or with 'jsDelivr' what is really there.
+ * `prepare` gets the page before it opens strudel.cc, for example to give it a Device.
  */
 export async function openStrudel(
   browser: Browser,
   serve?: { address: string; file: string },
   versions: readonly string[] | 'jsDelivr' = [],
+  prepare?: (page: Page) => Promise<unknown>,
 ) {
   const context = await browser.newContext({ serviceWorkers: 'block' });
   const page = await context.newPage();
@@ -40,6 +42,7 @@ export async function openStrudel(
   }
   if (versions !== 'jsDelivr') await published(page, versions);
   await page.addInitScript(listen);
+  await prepare?.(page);
   await page.goto('https://strudel.cc/');
   await page.waitForFunction(() => {
     const g = globalThis as any;

@@ -29,6 +29,9 @@ the moment Strudel means it to play, with its pitch (`note`, `freq`, `octave`), 
 other sound is silent, and Strudel's log names the sound once per evaluation. Without a Device, Strudel's log says why
 the Block is silent. The other Blocks play in the browser as usual.
 
+Each Block with a label, such as `bass:`, plays on one of the Device's four synth Parts, and Blocks without a label share
+one for each sound. `.lino(1)` to `.lino(4)` choose the Part by hand. A fifth line shares a Part, and the log says which.
+
 `all(lino)` sends the whole song to the Device, as if each Block ended with `.lino()`, and a Block that already ends
 with it is not sent twice. It needs labelled Blocks, such as `$:`: Strudel does not pass an unlabelled pattern to
 `all()`, and with `all()` in the code such a pattern plays nowhere.

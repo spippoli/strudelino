@@ -67,8 +67,7 @@ export interface Timed {
   at: number;
   /** the synth Part that plays it, 1 to 4 */
   part: number;
-  /** its name in protocol.md, section 8 */
-  sound: string;
+  sound: protocol.SoundName;
   /** MIDI note, with fractions */
   pitch: number;
   /** seconds from the start to the release */

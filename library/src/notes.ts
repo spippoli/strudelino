@@ -3,10 +3,11 @@
 // (superdough's getFrequencyFromValue, noteToMidi and its gain times velocity).
 // Its other controls are in controls.ts.
 import { type Curve, linear } from './controls.ts';
+import type { SoundName } from './protocol.ts';
 
 /** What the Device plays of a note: its sound, MIDI pitch with fractions, and level (gain times velocity, each after Strudel's gain curve). */
 export interface Sound {
-  sound: string;
+  sound: SoundName;
   pitch: number;
   gain: number;
 }
@@ -15,7 +16,7 @@ export interface Sound {
 export type Left = { missing: string; planned: boolean } | { invalid: string };
 
 /** The names of the sounds in Strudel, its short aliases too, and in protocol.ts. To play one more: out of PLANNED. */
-const SOUNDS = new Map(Object.entries({
+const SOUNDS = new Map<string, SoundName>(Object.entries({
   sawtooth: 'sawtooth', saw: 'sawtooth', triangle: 'triangle', tri: 'triangle', square: 'square', sqr: 'square',
   sine: 'sine', sin: 'sine', pulse: 'pulse', white: 'white', pink: 'pink', brown: 'brown',
 }));

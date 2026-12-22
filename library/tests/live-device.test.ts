@@ -91,7 +91,7 @@ async function strudel(device: Simulator, downloadMs = 0) {
     evalError: () => page.evaluate(() => (globalThis as any).strudelMirror.repl.state.evalError?.message as string | undefined),
     connected: () => until('the connection', async () => (await log()).some((line) => line.startsWith('[lino] Connected'))),
     /** our messages that say something went wrong */
-    problems: async () => (await log()).filter((line) => /^\[lino\].*(no sound|not a note|does not play|takes a number|gain curve|setGainCurve|Too many|missing|Missing|never|late|damaged)/.test(line)),
+    problems: async () => (await log()).filter((line) => /^\[lino\].*(no sound|not a note|does not play|takes a number|gain curve|setGainCurve|No Part|Too many|missing|Missing|never|late|damaged)/.test(line)),
   };
 }
 
@@ -235,12 +235,12 @@ test("Strudel's names and short aliases choose the sound, and a note without s i
       await wait(1000); // (notes already sent before the evaluation)
       const from = device.time;
       await wait(2500);
-      const names = new Map(Object.entries(SOUNDS).map(([name, number]) => [number, name]));
+      const names = new Map<number, string>(Object.entries(SOUNDS).map(([name, number]) => [number, name]));
       return [...new Set(sent(device, s.index, from).map((n) => names.get(n.sound)))].sort();
     };
     const all = ['brown', 'pink', 'pulse', 'sawtooth', 'sine', 'square', 'triangle', 'white'];
-    assert.deepEqual(await heard('note("a2*8").s("sawtooth triangle square sine pulse white pink brown").lino()'), all);
-    assert.deepEqual(await heard('note("a2*8").s("saw tri sqr sin pulse").lino()'), ['pulse', 'sawtooth', 'sine', 'square', 'triangle']);
+    assert.deepEqual(await heard('bass: note("a2*8").s("sawtooth triangle square sine pulse white pink brown").lino()'), all);
+    assert.deepEqual(await heard('bass: note("a2*8").s("saw tri sqr sin pulse").lino()'), ['pulse', 'sawtooth', 'sine', 'square', 'triangle']);
     assert.deepEqual(await heard('note("a2*8").lino()'), ['triangle']);
     assert.deepEqual(await s.problems(), []);
     assert.deepEqual(s.errors, []);

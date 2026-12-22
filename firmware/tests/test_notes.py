@@ -446,6 +446,15 @@ class NoClicks(unittest.TestCase):
         # the rounded jump goes past the level it reaches)
         self.assertLess(steps(x, 0, len(x)), 2.4 * FULL / (0.005 * RATE), "no step larger than the attack's own")
 
+    def test_the_start_and_the_end_of_a_note_that_drifts(self):
+        # each starts at its own point of the cycle: a triangle, which has no jumps of its own
+        notes = [protocol.note(2000 + 800 * k, LOWEST, 0.05, 1, sound="triangle", attack=0.005, decay=0.005, sustain=1,
+                               release=0.01) for k in range(8)]
+        x, _ = play("edges_drift", [(START_MS, bundle(SESSION, 0, *notes))], ms=2300)
+        self.assertGreater(sound.rms(x), 0)
+        level = 1.18 * FULL                                 # a triangle's peak
+        self.assertLess(steps(x, 0, len(x)), 1.2 * level * (1 / 0.005 + 4 * a(LOWEST)) / RATE, "the attack's and its own")
+
     def test_a_voice_that_another_note_takes_fades_out(self):
         # eight notes hold every voice; the ninth comes three quarters into their third cycle, far from their jumps
         held = [note(2000, LOWEST, 1.5, 0.5, attack=0.001, decay=0.001, sustain=1, release=0.5) for _ in range(8)]

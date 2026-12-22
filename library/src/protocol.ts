@@ -113,10 +113,12 @@ export const CONTROLS: Record<string, { id: number; kind: Kind }> = Object.fromE
   CONTROL_LIST.map(([name, kind], i) => [name, { id: i + 1, kind }]),
 );
 
-export const SOUNDS: Record<string, number> = {
+export const SOUNDS = {
   sawtooth: 1, supersaw: 2, triangle: 3, square: 4, pulse: 5, sine: 6, white: 7, pink: 8, brown: 9, fm: 16,
   bd: 32, sd: 33, hh: 34, oh: 35, cp: 36, rim: 37, lt: 38, mt: 39, ht: 40, cr: 41, rd: 42,
-};
+} as const;
+/** The name of a sound of the Device. */
+export type SoundName = keyof typeof SOUNDS;
 
 /** A timed note (section 7), in the units of section 8. */
 export interface Note {
@@ -124,7 +126,7 @@ export interface Note {
   part: number;
   /** Device time at which it starts, in ticks: only the low 14 bits are sent */
   time: number;
-  sound: string;
+  sound: SoundName;
   /** MIDI note, with fractions */
   pitch: number;
   /** seconds from the start to the release */
@@ -142,7 +144,7 @@ export function note(n: Note): number[] {
   });
   const follow = (n.follow ?? []).flatMap((f) => [FOLLOW, CONTROLS[f.control]!.id, f.binding]);
   const payload = [
-    n.part, ...u14(Math.round(n.time) & 16383), SOUNDS[n.sound]!, ...u14(KINDS.small(n.pitch)), ...u14(KINDS.time(n.duration)),
+    n.part, ...u14(Math.round(n.time) & 16383), SOUNDS[n.sound], ...u14(KINDS.small(n.pitch)), ...u14(KINDS.time(n.duration)),
     ...controls, ...follow,
   ];
   return [NOTE, ...u14(payload.length), ...payload];

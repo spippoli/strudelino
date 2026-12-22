@@ -73,7 +73,7 @@ def corners(jump):
 
 if __name__ == "__main__":
     jump = table(fit())
-    for name, rows in (("rounding", jump), ("corner", corners(jump))):
+    for name, rows in (("rounding", jump), ("cornering", corners(jump))):
         print(name)
         for row in rows:
             print("    {" + ", ".join(f"{v:.8f}f" for v in row) + "},")

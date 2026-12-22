@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* The Synth's basic sounds: what a voice's oscillator plays before its envelope and level (notes.c). A new sound is a row
- * in `waves` and a case in oscillate(). Included by app.c. */
+/* The Synth's basic sounds: what a voice's oscillator plays before its envelope and level (notes.c). A new sound is a
+ * wave, with its number in `wave_of`, its level in `wave_level` and a case in oscillate(). Included by app.c. */
 
 /* ------------------------------------------------------- jumps and corners --- */
 /* What to add near a sawtooth's jump so that it aliases less: the jump is rounded over ROUNDED samples each side of it, so
@@ -55,7 +55,7 @@ static float round_corner(float t)       /* t samples from the corner, on either
 }
 
 /* ------------------------------------------------------------------- waves --- */
-/* the waves at phase p, all but the sawtooth from -1 to 1 and starting from silence */
+/* the waves at phase p. The sawtooth and the triangle go from -1 to 1, the pulse 2 from its bottom to its top */
 static float sawtooth(float p, float step) { return 2.0f * p - 1.0f + round_jump(p, step); }
 
 /* high for `width` of its cycle: two sawtooths at a fixed distance, so without a constant level at any width */
@@ -125,7 +125,7 @@ static const float pinks[PINK_POLES][2] = {
 enum { W_NONE, W_SAWTOOTH, W_TRIANGLE, W_SQUARE, W_PULSE, W_SINE, W_WHITE, W_PINK, W_BROWN, WAVES };
 
 /* The wave of each sound of the protocol (section 8) that plays, by number: W_NONE for the others. And each wave's level
- * against the sawtooth's, by Strudel's balance: measured on strudel.cc (docs/usage.md, section 5). */
+ * against the sawtooth's, by Strudel's balance: the numbers it comes from are STRUDELS, in tests/test_notes.py. */
 static const uint8_t wave_of[] = {
     [1] = W_SAWTOOTH, [3] = W_TRIANGLE, [4] = W_SQUARE, [5] = W_PULSE, [6] = W_SINE, [7] = W_WHITE, [8] = W_PINK, [9] = W_BROWN,
 };
@@ -133,6 +133,8 @@ static const float wave_level[WAVES] = {
     [W_SAWTOOTH] = 1.0f, [W_TRIANGLE] = 1.18f, [W_SQUARE] = 1.0f, [W_PULSE] = 0.5f, [W_SINE] = 1.18f,
     [W_WHITE] = 1.18f, [W_PINK] = 1.18f, [W_BROWN] = 1.18f,
 };
+
+static int has_pitch(uint8_t wave) { return wave < W_WHITE; }   /* the noises, last in the enum, have none */
 
 static uint8_t wave_for(uint32_t sound) { return sound < sizeof wave_of ? wave_of[sound] : W_NONE; }
 
@@ -173,7 +175,7 @@ static void oscillator_start(struct oscillator *o, uint32_t number)
     o->straight = 0;
     for (k = 0; k < PINK_POLES; k++)
         o->low[k] = 0.0f;
-    if (o->drift > 0.0f && o->wave < W_WHITE) {
+    if (o->drift > 0.0f && has_pitch(o->wave)) {
         o->phase = 0.5f + 0.4999f * chance(&o->dice);
         o->tune = chance(&o->dice);
         o->step = drifted(o);
@@ -183,7 +185,7 @@ static void oscillator_start(struct oscillator *o, uint32_t number)
 static void oscillator_drift(struct oscillator *o)   /* the next straight line */
 {
     o->straight = DRIFT_FRAMES;
-    if (o->drift <= 0.0f || o->wave >= W_WHITE)
+    if (o->drift <= 0.0f || !has_pitch(o->wave))
         return;
     o->wander += (chance(&o->dice) * DRIFT_REACH - o->wander) * DRIFT_SPEED;
     o->bend = (drifted(o) - o->step) * (1.0f / (float)DRIFT_FRAMES);

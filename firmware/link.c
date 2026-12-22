@@ -363,7 +363,7 @@ static void note(const uint8_t *p, uint32_t length)
     counters[C_SKIPPED] += controls_read(&c, p + 8, length - 8u);
     note_read(part, t, sound, pitch, duration, p + 8, length - 8u);
     if (!wave_for(sound) || part < 1u || part > 4u) {
-        counters[C_SKIPPED]++;           /* a sound still to come, or a newer Library's: the Synth's basic ones play */
+        counters[C_SKIPPED]++;           /* a sound not played yet or unknown, or a Part that is not a synth's */
         return;
     }
     d = (t - now) & TICKS_14;

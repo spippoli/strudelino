@@ -123,9 +123,12 @@ These play today, under Strudel's names:
 | Brown noise | `brown` | 6 dB less for each octave up, above about 140 Hz |
 
 ```js
-note("a1 c2 e2 g2").s("<sawtooth triangle square pulse sine>").lino()
+bass: note("a1 c2 e2 g2").s("<sawtooth triangle square pulse sine>").lino()
 s("white*8").decay(.05).gain(.4).lino()      // a noise needs no note, and note does not change it
 ```
+
+The label `bass:` matters there: without one, a Block that plays several sounds takes a [Part](#8-parts-a-place-for-each-block)
+for each of them.
 
 Each one is as loud against the others as in Strudel: the square is the loudest, brown noise by far the quietest.
 
@@ -291,7 +294,7 @@ code such a pattern plays nowhere, neither in the browser nor on the Device.
 ## 8. Parts: a place for each Block
 
 The Device has four synth **Parts**. Each one is an independent sound. The Library chooses the Part of each Block: a
-Block with a label gets its own, and the Blocks without a label go by their sound.
+Block with a label gets its own, and the Blocks without a label go by their sound, one Part for each sound they play.
 
 ```js
 await import('https://cdn.jsdelivr.net/npm/strudelino@VERSION')

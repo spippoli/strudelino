@@ -14,16 +14,17 @@ Each example in this guide was run on the live strudel.cc, with the firmware in 
 2. [The firmware on the FM-1](#2-the-firmware-on-the-fm-1)
 3. [Load the Library](#3-load-the-library)
 4. [Play a pattern on the FM-1](#4-play-a-pattern-on-the-fm-1)
-5. [Pitch, length and level](#5-pitch-length-and-level)
-6. [A whole song: `all(lino)`](#6-a-whole-song-alllino)
-7. [The FM-1 and the browser together](#7-the-fm-1-and-the-browser-together)
-8. [Play, stop and evaluate again](#8-play-stop-and-evaluate-again)
-9. [Timing and `lino.latencyMs()`](#9-timing-and-linolatencyms)
-10. [Cables, restarts and other tabs](#10-cables-restarts-and-other-tabs)
-11. [The FM-1's own keys](#11-the-fm-1s-own-keys)
-12. [Messages in Strudel's log](#12-messages-in-strudels-log)
-13. [New versions](#13-new-versions)
-14. [Limits today](#14-limits-today)
+5. [Sounds](#5-sounds)
+6. [Pitch, length and level](#6-pitch-length-and-level)
+7. [A whole song: `all(lino)`](#7-a-whole-song-alllino)
+8. [The FM-1 and the browser together](#8-the-fm-1-and-the-browser-together)
+9. [Play, stop and evaluate again](#9-play-stop-and-evaluate-again)
+10. [Timing and `lino.latencyMs()`](#10-timing-and-linolatencyms)
+11. [Cables, restarts and other tabs](#11-cables-restarts-and-other-tabs)
+12. [The FM-1's own keys](#12-the-fm-1s-own-keys)
+13. [Messages in Strudel's log](#13-messages-in-strudels-log)
+14. [New versions](#14-new-versions)
+15. [Limits today](#15-limits-today)
 
 Words such as Device, Library and Block are used as in the [glossary](../GLOSSARY.md): the **Device** is an FM-1
 running Strudelino, the **Library** is the code that strudel.cc loads, and a **Block** is one pattern of your code, such
@@ -77,7 +78,7 @@ Press Ctrl+Enter. Strudel's log (the console panel under the editor) then says:
 
 with the versions of the firmware (a firmware built from this repository is "a development build"), of the protocol
 they speak and of the Library. Every message of the Library starts
-with `[lino]`. If the Device cannot be reached, the log says why: see [messages](#12-messages-in-strudels-log).
+with `[lino]`. If the Device cannot be reached, the log says why: see [messages](#13-messages-in-strudels-log).
 
 The import line loads the Library once per page. Evaluating it again does nothing.
 
@@ -103,9 +104,33 @@ note("c3 eb3 g3").lino()                     // silent: Strudel's default sound 
 note("c3 eb3 g3").s("supersaw").lino()       // silent: the log says the Device has no sound "supersaw"
 ```
 
-Up to eight notes sound at once, with Strudel's default envelope.
+Up to eight notes sound at once, with Strudel's default envelope. Which sounds exist: [sounds](#5-sounds).
 
-## 5. Pitch, length and level
+## 5. Sounds
+
+**Usable today:** one sound.
+
+| Sound | Name in `s` | Notes |
+|---|---|---|
+| Sawtooth | `sawtooth`, or `saw` | Plain sawtooth, with Strudel's default envelope |
+
+```js
+note("a1 c2 e2 g2").s("sawtooth").lino()
+note("a1 c2 e2 g2").s("saw").lino()          // the same sound
+```
+
+Any other name in `s`, or no `s` at all, leaves the notes silent: the log names the sound once per evaluation.
+
+**Planned, not usable yet.** The [spec of the first release](spec/first-release.md#1-sound) plans these, with
+Strudel's names. None of them plays today: a Block that uses one is silent.
+
+| Kind | Planned sounds |
+|---|---|
+| Synth | `supersaw`, `triangle`, `square`, `pulse`, `sine`, and the noises `white`, `pink`, `brown`, with Strudel's short aliases |
+| FM | two sines: any note with `fm` |
+| Drums | `bd`, `sd`, `hh`, `oh`, `cp`, `rim`, `lt`, `mt`, `ht`, `cr`, `rd`, in four Kits: `techno` (default), `trance`, `garage`, `punk` |
+
+## 6. Pitch, length and level
 
 What the Library sends of each note, read as Strudel reads it.
 
@@ -148,7 +173,7 @@ note("a1*8").s("sawtooth").gain(.5).lino()
 Every other control, such as `lpf`, `attack` or `room`, is not sent yet: the note plays without it, and the log says
 nothing.
 
-## 6. A whole song: `all(lino)`
+## 7. A whole song: `all(lino)`
 
 `all(lino)` sends every Block to the Device, as if each one ended with `.lino()`. A Block that already ends with
 `.lino()` is not sent twice.
@@ -165,7 +190,7 @@ all(lino)
 It needs labelled Blocks, such as `$:`: Strudel does not pass an unlabelled pattern to `all()`, and with `all()` in the
 code such a pattern plays nowhere, neither in the browser nor on the Device.
 
-## 7. The FM-1 and the browser together
+## 8. The FM-1 and the browser together
 
 Only the Blocks with `.lino()` go to the Device. The others play in the browser as usual, in time with the Device:
 
@@ -176,7 +201,7 @@ $: s("bd*4, [~ sd]*2, hh*8").bank("RolandTR909")       // drums in the browser
 $: note("<a1 c2 g1 e2>*4").s("sawtooth").lino()       // bass on the FM-1
 ```
 
-## 8. Play, stop and evaluate again
+## 9. Play, stop and evaluate again
 
 - **Stop and pause** silence the Device at once: the notes waiting on it are dropped and the sounding ones released.
 - **Evaluating again while playing** changes the pattern without repeating or losing the notes already sent.
@@ -184,7 +209,7 @@ $: note("<a1 c2 g1 e2>*4").s("sawtooth").lino()       // bass on the FM-1
 - **Closing or reloading the page** says goodbye to the Device: the notes already sent play to their end.
 - A stop longer than five seconds keeps the connection: play again and the Device plays.
 
-## 9. Timing and `lino.latencyMs()`
+## 10. Timing and `lino.latencyMs()`
 
 The Library keeps a clock in step with the Device's, so that each note plays when Strudel means it, on the same beat as
 the browser's sound. A correction of 3.5 ms is built in, measured on an FM-1 against Strudel's own sound.
@@ -206,7 +231,7 @@ $: note("a1*4").s("sawtooth").clip(.25).lino()
 
 The timing of notes and their release on stop were checked on an FM-1.
 
-## 10. Cables, restarts and other tabs
+## 11. Cables, restarts and other tabs
 
 The Library follows the FM-1 for as long as the page is open. No reload is needed:
 
@@ -228,12 +253,12 @@ never fight over it. Reload it to take the Device back.
 
 Each of these cases was checked on an FM-1, except a sleeping computer: a frozen Chrome stood in for it.
 
-## 11. The FM-1's own keys
+## 12. The FM-1's own keys
 
 Each key of the FM-1 plays a plain sawtooth, one note at a time, with or without strudel.cc. The keys do not act on the
 code yet.
 
-## 12. Messages in Strudel's log
+## 13. Messages in Strudel's log
 
 Each message appears once. The ones about notes, and about why the Device cannot play them, appear again at each
 evaluation, while a Block with `.lino()` plays.
@@ -257,12 +282,12 @@ evaluation, while a Block with `.lino()` plays.
 | `N frames reached the Device damaged ...` / `N bundles of notes never reached the Device.` | Something went wrong on USB. | Try another cable or port. |
 | `N frames reached the Device by the wrong path ...` | A fault of the firmware. | Report it, as the message says. |
 | `lino.latencyMs() takes a number of milliseconds from -100 to 1000 ...` | The value is not one. | Give a number in that range. |
-| `Strudelino X is out. To use it, change the import line to: ...` | A newer version is published. | Copy the line when you want it. See [new versions](#13-new-versions). |
+| `Strudelino X is out. To use it, change the import line to: ...` | A newer version is published. | Copy the line when you want it. See [new versions](#14-new-versions). |
 | `Strudelino X is already running. To use Y, reload the page.` | Another version was loaded earlier on this page. | Reload, then evaluate. |
 | `Strudel has changed, and Strudelino X cannot run on it. Missing: ...` | strudel.cc changed in a way this version cannot follow. | Look for a newer version of Strudelino. |
 | `Strudelino X cannot start: something else on this page already uses the name lino` | Your code, or another library, defines `lino`. | Rename it. |
 
-## 13. New versions
+## 14. New versions
 
 A pattern loads one exact version of the Library, so it never changes by itself and a shared pattern keeps working as
 it was. When it loads, the Library asks jsDelivr which versions are published, without waiting for the answer. If
@@ -275,7 +300,7 @@ there is a newer one, the log says so once, with the import line to copy:
 A stable version is told only of stable versions, a beta or a trial also of betas. Trial versions are never offered.
 If the check fails, nothing is said.
 
-## 14. Limits today
+## 15. Limits today
 
 - One sound, `sawtooth`, with Strudel's default envelope, and no other control: no filter, envelope, effects or
   Parts yet.

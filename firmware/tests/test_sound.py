@@ -6,15 +6,19 @@ A sound past a limit is improved. One within the limits but unlike its approved 
 does: the maintainer hears both, and once they approve it `make approve-sounds` keeps the new one.
 """
 import math
+import random
 import re
 import shutil
 import sys
 import unittest
 import wave
+from concurrent.futures import ProcessPoolExecutor
+from itertools import repeat
 
 import limits
 import sound
-from reference_sounds import APPROVED, OUT, REFERENCES, change, held, measure, misses
+from reference_sounds import (APPROVED, OUT, REFERENCES, change, held, measure, measure_held, measure_noise, misses,
+                              noise_misses)
 
 SPEC = APPROVED.parents[2] / "docs" / "spec" / "first-release.md"
 RATE = 44100
@@ -31,19 +35,27 @@ class Limits(unittest.TestCase):
 class References(unittest.TestCase):
     def test_are_within_the_limits(self):
         report = ["| Sound | Worst aliasing | Worst noise | Level | Samples at full scale |", "|---|--:|--:|--:|--:|"]
-        for reference in REFERENCES:
-            with self.subTest(reference.name):
-                highest = limits.ALIASING[reference.aliasing][1]
-                aliasing = {p: measure(*held(reference, p), p) for p in range(reference.lowest, highest + 1)}
-                pitches = [sound.noise_pitch(p, RATE) for p in range(reference.lowest + 2, highest - 1, 10)]
-                noise = {p: measure(*held(reference, p), p) for p in pitches}
-                worst = max(aliasing, key=lambda p: aliasing[p]["off"])
-                measured = [*aliasing.values(), *noise.values()]
-                levels = [m["level"] for m in measured]
-                report.append(f"| {reference.name} | {aliasing[worst]['off']:.1f} dB, note {worst} "
-                              f"| {max(m['off'] for m in noise.values()):.1f} dB "
-                              f"| {min(levels):.1f} to {max(levels):.1f} dB | {sum(m['clipped'] for m in measured)} |")
-                self.assertEqual(misses(reference.aliasing, aliasing, noise), [])
+        with ProcessPoolExecutor() as pool:        # (every note of every sound: a minute and more, one by one)
+            for reference in (r for r in REFERENCES if r.aliasing):
+                with self.subTest(reference.name):
+                    highest = limits.ALIASING[reference.aliasing][1]
+                    notes = range(reference.lowest, highest + 1)
+                    pitches = [sound.noise_pitch(p, RATE) for p in range(reference.lowest + 2, highest - 1, 10)]
+                    measured = list(pool.map(measure_held, repeat(reference), [*notes, *pitches]))
+                    aliasing, noise = dict(zip(notes, measured)), dict(zip(pitches, measured[len(notes):]))
+                    worst = max(aliasing, key=lambda p: aliasing[p]["off"])
+                    levels = [m["level"] for m in measured]
+                    report.append(f"| {reference.name} | {aliasing[worst]['off']:.1f} dB, note {worst} "
+                                  f"| {max(m['off'] for m in noise.values()):.1f} dB "
+                                  f"| {min(levels):.1f} to {max(levels):.1f} dB | {sum(m['clipped'] for m in measured)} |")
+                    self.assertEqual(misses(reference.aliasing, aliasing, noise), [])
+            report += ["", "| Noise | Slope | Worst octave | Level | Samples at full scale |", "|---|--:|--:|--:|--:|"]
+            noises = [r for r in REFERENCES if not r.aliasing]
+            for reference, m in zip(noises, pool.map(measure_noise, noises)):
+                with self.subTest(reference.name):
+                    report.append(f"| {reference.name} | {m['slope']:.2f} dB an octave | {m['off']:.1f} dB off "
+                                  f"| {m['level']:.1f} dB | {m['clipped']} |")
+                    self.assertEqual(noise_misses(reference.name, m), [])
         (OUT / "measurements.md").write_text("\n".join(report) + "\n")
         print("\n".join(["", *report]), file=sys.stderr)
 
@@ -112,6 +124,17 @@ class WorseOnPurpose(unittest.TestCase):
         for name, y, same in (("rounded to 16 bits", rounded, True), ("a click", click, False), ("0.1 dB", louder, False)):
             with self.subTest(name):
                 self.assertEqual(sound.difference((x, x), (x, y), RATE) <= limits.SAME, same)
+
+
+class Noises(unittest.TestCase):
+    def test_the_slope_of_a_noise_is_found_and_another_one_fails(self):
+        dice, white = random.Random(1), []
+        for _ in range(3 * sound.WINDOW):
+            white.append(dice.uniform(-0.5, 0.5))
+        fall, off = sound.slope(sound.octaves(white, RATE))
+        judge = lambda name: noise_misses(name, {"slope": fall, "off": off, "clipped": 0})
+        self.assertEqual(judge("white"), [])
+        self.assertRegex(" ".join(judge("pink")), "dB an octave, not -3")
 
 
 class Stereo(unittest.TestCase):

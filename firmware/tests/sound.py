@@ -172,6 +172,26 @@ def zipper(moving, still, rate, limit):
     return high(moving)
 
 
+def octaves(x, rate, lowest=300.0):
+    """The level of each octave from `lowest` Hz up, in dB for each Hz, averaged over the whole windows in x."""
+    windows = [x[i:i + WINDOW] for i in range(0, len(x) - WINDOW + 1, WINDOW)]
+    found = [spectra(w, w)[0] for w in windows]
+    bands, low = [], lowest
+    while 2 * low < rate / 2:
+        a, b = (round(f * WINDOW / rate) for f in (low, 2 * low))
+        bands.append(db(sum(sum(s[a:b]) for s in found) / (b - a)))
+        low *= 2
+    return bands
+
+
+def slope(bands):
+    """The straight line closest to octaves(): its dB an octave, and how far the worst octave is from it."""
+    n = len(bands)
+    middle, mean = (n - 1) / 2, sum(bands) / n
+    fall = sum((i - middle) * b for i, b in enumerate(bands)) / sum((i - middle) ** 2 for i in range(n))
+    return fall, max(abs(b - mean - fall * (i - middle)) for i, b in enumerate(bands))
+
+
 def clipped(left, right):
     """How many samples are at full scale."""
     return sum(abs(s) >= FULL_SCALE for x in (left, right) for s in x)

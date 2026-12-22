@@ -26,10 +26,9 @@ enum { T_HELLO = 0x01, T_GOODBYE = 0x02, T_ANSWER = 0x03, T_BUNDLE = 0x10, T_SLI
 enum { C_DAMAGED, C_LOST, C_LATE, C_TOO_LATE, C_FULL, C_REFUSED, C_SKIPPED, C_DROPPED_VOICES, C_LATE_BLOCKS, C_QUEUED, COUNTERS };
 enum { MISMATCH_NONE, MISMATCH_UPDATE_FIRMWARE, MISMATCH_UPDATE_LIBRARY };
 enum { R_NOTE = 0x01, R_DUCK = 0x02, R_SETTINGS = 0x03, R_KNOB = 0x04, R_RELEASE = 0x05 };
-enum { SOUND_SAWTOOTH = 1 };
 
 /* notes.c's, after this file */
-static int notes_wait(uint32_t clock, int at_once, float pitch, float duration, const struct controls *c);
+static int notes_wait(uint32_t clock, int at_once, uint8_t wave, float pitch, float duration, const struct controls *c);
 static void notes_release(void);
 #ifdef PLAT_HOST
 static void note_read(uint32_t part, uint32_t time, uint32_t sound, uint32_t pitch, uint32_t duration,
@@ -363,8 +362,8 @@ static void note(const uint8_t *p, uint32_t length)
     int at_once = 0;
     counters[C_SKIPPED] += controls_read(&c, p + 8, length - 8u);
     note_read(part, t, sound, pitch, duration, p + 8, length - 8u);
-    if (sound != SOUND_SAWTOOTH || part < 1u || part > 4u) {
-        counters[C_SKIPPED]++;           /* stage 1 plays sawtooths on the synth Parts only */
+    if (!wave_for(sound) || part < 1u || part > 4u) {
+        counters[C_SKIPPED]++;           /* a sound still to come, or a newer Library's: the Synth's basic ones play */
         return;
     }
     d = (t - now) & TICKS_14;
@@ -376,7 +375,7 @@ static void note(const uint8_t *p, uint32_t length)
         counters[C_LATE]++;
         at_once = 1, d = 0;
     }
-    if (!notes_wait(time_clock + d * CLOCK_PER_TICK, at_once, from_kind(K_SMALL, pitch),
+    if (!notes_wait(time_clock + d * CLOCK_PER_TICK, at_once, wave_for(sound), from_kind(K_SMALL, pitch),
                     from_kind(K_TIME, duration), &c))
         counters[C_FULL]++;
 }

@@ -54,7 +54,9 @@ static const uint8_t control_kind[] = {
     X(5, attack, 0.001f) \
     X(6, decay, 0.05f)   \
     X(7, sustain, 0.6f)  \
-    X(8, release, 0.01f)
+    X(8, release, 0.01f) \
+    X(30, pw, 0.5f)      \
+    X(31, drift, 5.0f)
 
 struct controls {
 #define X(id, name, unset) float name;

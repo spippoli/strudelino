@@ -8,15 +8,21 @@ script, so sample i of it is at i / 44100 s, and a note at tick t should start a
 simulator's clock moves in whole milliseconds, so the Device places its blocks about half a millisecond off: the tests
 allow one constant offset of at most a millisecond, and then the sample itself.
 """
+import functools
 import math
 import subprocess
 import unittest
 
+import limits
 import protocol
+import reference_sounds
 import sound
-from protocol import bundle, example, examples, note, note_read, release
+from protocol import bundle, example, examples, note_read, release
+from reference_sounds import Reference
 from test_link import HELLO, SESSION, of, sysex
 from test_simulator import BUILD, SIMULATOR
+
+note = functools.partial(protocol.note, drift=0)    # every note the same and in tune, unless a test wants drift
 
 RATE = 44100
 TICKS_PER_MS = 4
@@ -133,7 +139,7 @@ class Timing(unittest.TestCase):
     def test_a_note_beyond_the_waiting_rooms_capacity_is_dropped_and_counted(self):
         # 70 notes waiting at once, in bundles of 14: the room holds 64
         ticks = [6000 + 20 * k for k in range(70)]
-        sent = [(START_MS + k, bundle(SESSION, k, *(note(t, 69, 0.001, 0.5) for t in ticks[14 * k:14 * k + 14])))
+        sent = [(START_MS + k, bundle(SESSION, k, *(protocol.note(t, 69, 0.001, 0.5) for t in ticks[14 * k:14 * k + 14])))
                 for k in range(5)]
         _, counters = play("full", sent, ms=2000)
         self.assertEqual(counted(counters), {"full": 6})
@@ -198,8 +204,8 @@ class Sound(unittest.TestCase):
         self.assertLessEqual(abs((ends(x)[0] - onsets(x)[0]) / RATE - 0.31), 0.0005)
         self.assertEqual(max(map(abs, x[int(0.9 * RATE):])), 0)
 
-    def test_a_sound_other_than_sawtooth_is_silent_and_counted(self):
-        x, counters = play("other_sound", [(START_MS, bundle(SESSION, 0, note(2000, 57, 0.3, 0.8, sound="triangle"),
+    def test_a_sound_the_device_lacks_or_on_another_part_is_silent_and_counted(self):
+        x, counters = play("other_sound", [(START_MS, bundle(SESSION, 0, note(2000, 57, 0.3, 0.8, sound="supersaw"),
                                                              note(2000, 57, 0.3, 0.8, part=0)))], ms=1000)
         self.assertEqual(max(map(abs, x)), 0)
         self.assertEqual(counted(counters), {"skipped": 2})
@@ -298,6 +304,137 @@ class Controls(unittest.TestCase):
         self.assertEqual(both[1], other)
 
 
+def held(name, pitch=57, **controls):
+    """The steady part of one note, sound.WINDOW samples in 24 bits: the left channel, both being equal."""
+    left, right, _ = reference_sounds.held(Reference(name, None, pitch, (), {"drift": 0, **controls}), pitch)
+    assert left == right
+    return left
+
+
+# How loud Strudel plays each sound against its sawtooth, in dB. The tones were measured on strudel.cc on 2026-12-22,
+# held at notes 45, 57 and 81. The noises are those of its noise.mjs, before a browser plays them a fraction of a sample
+# off, which softens the highs of the white by up to 3 dB.
+STRUDELS = {"triangle": 1.45, "square": 4.77, "sine": 3.21, "pulse": -2.5, "white": 1.45, "pink": -7.9, "brown": -18.6}
+
+
+class Waves(unittest.TestCase):
+    """The Synth's basic sounds."""
+
+    def test_each_is_as_loud_against_the_sawtooth_as_in_strudel(self):
+        sawtooth = sound.rms(held("sawtooth", sound="sawtooth"))
+        for name, wanted in STRUDELS.items():
+            with self.subTest(name):
+                off = 20 * math.log10(sound.rms(held(name, sound=name)) / sawtooth) - wanted
+                self.assertLess(abs(off), 1.0 if name in limits.SLOPES else 0.3)
+
+    def test_each_has_its_harmonics(self):
+        shapes = {
+            "triangle": [0, 1 / 9, 0, 1 / 25, 0],
+            "square": [0, 1 / 3, 0, 1 / 5, 0],
+            "sine": [0, 0, 0, 0, 0],
+            "pulse": [abs(math.sin(n * math.pi / 4) / n / math.sin(math.pi / 4)) for n in range(2, 7)],
+        }
+        for name, wanted in shapes.items():
+            x = held(name, sound=name)
+            first = abs(sound.tone(x, RATE, a(57)))
+            for n, part in enumerate(wanted, 2):
+                with self.subTest(name, harmonic=n):
+                    self.assertLess(abs(abs(sound.tone(x, RATE, n * a(57))) / first - part), 0.003)
+
+    def width(self, pw, pitch=57):
+        return held(f"pulse_{pw}", pitch, sound="pulse", pw=pw)
+
+    def test_pw_is_strudels_0_a_square_and_1_the_narrowest(self):
+        for pw in (0, 0.25, 0.5, 0.75, 0.9):
+            with self.subTest(pw):
+                x, part = self.width(pw), (1 - pw) / 2
+                first, second = (abs(sound.tone(x, RATE, n * a(57))) for n in (1, 2))
+                self.assertLess(abs(second / first - abs(math.cos(math.pi * part))), 0.003)
+
+    def test_pw_changes_the_level_smoothly_to_its_extremes_and_never_to_silence(self):
+        for pitch in (45, 88):
+            levels = [20 * math.log10(sound.rms(self.width(pw, pitch))) for pw in (0, 0.5, 0.8, 0.9, 0.94, 0.97, 0.985, 0.99, 1)]
+            with self.subTest(pitch):
+                steps_down = [p - q for p, q in zip(levels, levels[1:])]
+                self.assertTrue(all(0 <= d < 7 for d in steps_down), steps_down)
+                self.assertLess(abs(levels[-2] - levels[-1]), 0.02, "0.99 is the narrowest")
+                self.assertLess(levels[0] - levels[-1], 35)
+
+    def test_the_narrowest_pulse_does_not_alias(self):
+        for pitch in (45, 76, 86, 88):
+            with self.subTest(pitch):
+                x = self.width(1, pitch)
+                self.assertLess(sound.off_harmonics(x, x, RATE, a(pitch)), limits.ALIASING["without fuzz"][0])
+
+    def test_no_wave_has_a_constant_level(self):
+        for name, controls in (("triangle", {}), ("square", {}), ("sine", {}), ("pulse", {"pw": 0.9})):
+            with self.subTest(name):
+                x = held(f"constant_{name}", sound=name, **controls)
+                self.assertLess(abs(sum(x) / len(x)) / sound.rms(x), 0.01)
+
+    def test_two_noises_at_once_are_not_the_same(self):
+        pair = [note(2000, 60, 0.8, 0.5, sound="white", pan=pan) for pan in (0, 1)]
+        left, right = play_stereo("two_noises", [(START_MS, bundle(SESSION, 0, *pair))], ms=1400)
+        left, right = (x[round(0.6 * RATE):round(0.6 * RATE) + 8192] for x in (left, right))
+        both = sound.rms(left) * sound.rms(right)
+        for late in range(-20, 21):
+            alike = sum(p * q for p, q in zip(left[20:-20], right[20 + late:])) / len(left[20:-20]) / both
+            self.assertLess(abs(alike), 0.06, f"{late} samples apart")
+
+
+class Drift(unittest.TestCase):
+    """Oscillators are never quite still, unless drift(0) asks for it."""
+
+    NOTES = 12
+
+    def notes(self, drift, pitch=69):
+        """The same note NOTES times: each one's samples, from 20 ms after its start, 0.3 s long."""
+        ticks = [2000 + 1600 * k for k in range(self.NOTES)]
+        one = functools.partial(protocol.note, sound="sine", attack=0.001, decay=0.001, sustain=1, release=0.01)
+        controls = {} if drift is None else {"drift": drift}
+        sent = [(t // TICKS_PER_MS - 150, bundle(SESSION, k, one(t, pitch, 0.34, 1, **controls))) for k, t in enumerate(ticks)]
+        x, _ = play_stereo(f"drift_{drift}", sent, ms=500 + 400 * self.NOTES)
+        firsts = [round((t + 80) * SAMPLES_PER_TICK) for t in ticks]
+        return [x[f:f + round(0.3 * RATE)] for f in firsts]
+
+    def cents(self, notes):
+        """How far from its pitch each note is, for each tenth of a second."""
+        tenth = RATE // 10
+        return [[1200 * math.log2(sound.pitch(x[i * tenth:(i + 1) * tenth], RATE, a(69)) / a(69)) for i in range(3)]
+                for x in notes]
+
+    def spread(self, values):
+        mean = sum(values) / len(values)
+        return math.sqrt(sum((v - mean) ** 2 for v in values) / len(values))
+
+    def test_it_is_on_without_the_control_a_few_cents_and_no_two_notes_are_the_same(self):
+        notes = self.notes(None)
+        cents = [c for note in self.cents(notes) for c in note]
+        self.assertGreater(self.spread(cents), 2)
+        self.assertLess(max(map(abs, cents)), 25)
+        starts = [note[0] for note in notes]
+        self.assertGreater(self.spread(starts), 0.3 * max(map(abs, notes[0])), "each starts elsewhere in its cycle")
+
+    def test_drift_0_turns_it_off_and_every_note_is_the_same(self):
+        notes = self.notes(0)
+        self.assertLess(max(abs(c) for note in self.cents(notes) for c in note), 0.1)
+        for other in notes[1:]:                     # (a note may be a sample off: see Timing)
+            apart = min(max(abs(p - q) for p, q in zip(notes[0][2:-2], other[2 + late:])) for late in (-1, 0, 1))
+            self.assertLess(apart, 2e-5)
+
+    def test_more_drift_is_more_and_a_note_moves_while_it_sounds(self):
+        few, many = (self.cents(self.notes(drift)) for drift in (5, 40))
+        whole = [self.spread([c for note in cents for c in note]) for cents in (few, many)]
+        self.assertGreater(whole[1], 4 * whole[0])
+        self.assertGreater(max(max(note) - min(note) for note in many), 15)
+
+    def test_its_steps_make_no_noise(self):
+        # a low sine under a strong drift: nothing above 2 kHz
+        x = held("drift_noise", 45, sound="sine", drift=40)
+        still = held("drift_none", 45, sound="sine")
+        self.assertLess(sound.zipper((x, x), (still, still), RATE, limits.ZIPPER), limits.ZIPPER)
+
+
 class NoClicks(unittest.TestCase):
     """The start, the end and the taking over of a voice leave no step in the sound."""
 
@@ -388,6 +525,20 @@ class Examples(unittest.TestCase):
         half, full = shape(left, start, [1000 * c["attack"] / 2, 1000 * c["attack"] + 50], n["pitch"])
         self.assertLess(abs(half / full - 0.5), 0.1, "half way through the attack")
 
+    def test_the_notes_of_the_examples_with_the_basic_sounds_play(self):
+        # the pulse with its pw, whose bundle also has a supersaw, and the noises: on this test's page
+        for name, wanted in (("a supersaw with its oscillator controls and drift; pulse width", ["pulse"]),
+                             ("the noise sounds", ["white", "pink", "brown"])):
+            frame, meaning = example(name)
+            records = [(r["sound"], protocol.note(2000 + r["time"], r["pitch"], r["duration"], sound=r["sound"], part=r["part"],
+                                                 **r.get("controls", {}))) for r in meaning["records"]]
+            played = []
+            for k, (kind, record) in enumerate(records):
+                x, counters = play(f"example_{kind}", [(START_MS, bundle(SESSION, 0, record))], ms=1500)
+                played += [kind] if any(x) else []
+                self.assertEqual(counted(counters), {} if any(x) else {"skipped": 1})
+            self.assertEqual(played, wanted)
+
     def test_the_damaged_notes_of_the_examples_are_not_read(self):
         for name, frame, meaning in examples("to device", "damaged"):
             if meaning["damaged"] in ("overrun", "controls"):
@@ -397,9 +548,9 @@ class Examples(unittest.TestCase):
     def test_the_writer_of_these_tests_agrees_with_the_examples(self):
         first, meaning = example("the first note of stage 1: a sawtooth a2 of 0.25 s, all at defaults")
         n = meaning["records"][0]
-        self.assertEqual(bundle(meaning["session"], meaning["seq"], note(n["time"], n["pitch"], n["duration"])), first)
+        self.assertEqual(bundle(meaning["session"], meaning["seq"], protocol.note(n["time"], n["pitch"], n["duration"])), first)
         gain, meaning = example("a control of an unknown id is skipped, the others are used")
-        self.assertEqual(note(4100, 45, 0.25, 0.5)[3:], list(gain[10:-5]), "a note with gain, without the unknown id")
+        self.assertEqual(protocol.note(4100, 45, 0.25, 0.5)[3:], list(gain[10:-5]), "a note with gain, without the unknown id")
 
 
 if __name__ == "__main__":

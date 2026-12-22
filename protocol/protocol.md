@@ -419,7 +419,7 @@ Only `fuzz` and `drift` are ours.
 |--:|---|---|---|---|---|---|
 | 1 | `gain` | `gain` | factor, `gain × velocity` | 0.8 | note | S F D |
 | 2 | `postgain` | `gain` | factor | 1 | note | S F D |
-| 3 | `pan` | `pan` | 0 left, 1 right | 0.5 | note | S F D |
+| 3 | `pan` | `pan` | 0 left, 1 right | no pan: full on both sides | note | S F D |
 | 4 | `orbit` | `int` | orbit number, for ducking | 1 | note | S F D |
 | 5 | `attack` | `time` | s | 0.001 | note | S F |
 | 6 | `decay` | `time` | s; on drums, how long the hit lasts | S F 0.05; D the whole hit | note | S F D |
@@ -469,6 +469,23 @@ Envelope groups travel whole. When a note uses any of `attack decay sustain rele
 rule that drops the other defaults and sends all four. The same holds for `lpattack lpdecay lpsustain lprelease` with
 `lpenv`, `pattack pdecay` with `penv`, and `fmattack fmdecay fmsustain` together.
 
+The Library applies the minima of Strudel's amplitude envelope too: 0.001 s for `attack` and `decay`, 0.01 s for
+`release`, and at most 1 for `sustain`. The Device makes no part of the envelope shorter than 0.001 s. Its parts are
+straight lines, and a note whose `duration` ends during its attack or decay is released from the level it has then.
+
+`gain` and `postgain` carry the page's own gain curve, which Strudel's `setGainCurve` sets: the Library applies it to
+Strudel's `gain`, `velocity` and `postgain` one by one, then multiplies the first two. `postgain` multiplies the level
+again after every effect of the note, and before its sends.
+
+`pan` follows Web Audio, as Strudel does:
+
+- **No `pan`**: a mono sound plays at its full level on both sides.
+- **A mono sound with `pan` p**: `cos(p π/2)` of it on the left, `sin(p π/2)` on the right. The centre, 0.5, is 3 dB down
+  on each side, so it is not the same as no `pan`, and the Library sends 0.5 too.
+- **A stereo sound** keeps its own sides at the centre. Towards the left, with `x = 2p`, the left gets all of the left
+  plus `cos(x π/2)` of the right, and the right keeps `sin(x π/2)` of itself. Towards the right, the same with the sides
+  exchanged and `x = 2 - 2p`.
+
 `fuzz` belongs to the Part: its pan, sends and ducking then come from the Part, not from each note. `delaytime`,
 `delayfeedback` and `roomsize` belong to the single delay and reverb
 ([ADR 0004](../docs/adr/0004-one-shared-delay-and-reverb.md)).
@@ -479,6 +496,7 @@ rule that drops the other defaults and sends all four. The same holds for `lpatt
 |---|---|
 | `note`, `octave` | `pitch`, with `octave` added |
 | `velocity` | multiplied into `gain` |
+| the page's gain curve | applied to `gain`, `velocity` and `postgain` |
 | `clip` | into `duration`, as Strudel computes the event's length |
 | `s` and its aliases | the sound number. A note with `fm` takes sound `fm` |
 | `bank` | `kit`. Other bank names are ignored with a message |

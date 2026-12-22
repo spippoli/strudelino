@@ -179,10 +179,10 @@ const ticks = (pageMs: number) => Math.round((pageMs + 251 + FIXED_LATENCY_MS) *
 
 test('the notes of one scheduler pass go in one bundle, at Device time, counted from 0', async (t) => {
   const { fake, device } = await playing(t);
-  device.play({ at: 500, pitch: 45, duration: 0.25, gain: 0.8 });
-  device.play({ at: 600.25, pitch: 57.5, duration: 1, gain: 0.5 });
+  device.play({ at: 500, part: 1, pitch: 45, duration: 0.25, gain: 0.8 });
+  device.play({ at: 600.25, part: 1, pitch: 57.5, duration: 1, gain: 0.5 });
   await pass();
-  device.play({ at: 700, pitch: 45, duration: 0.25, gain: 0.8 });
+  device.play({ at: 700, part: 1, pitch: 45, duration: 0.25, gain: 0.8 });
   await pass();
   const [first, second] = fake.bundles();
   assert.deepEqual(fake.bundles().map((b) => b.seq), [0, 1]);
@@ -193,16 +193,16 @@ test('the notes of one scheduler pass go in one bundle, at Device time, counted 
 
 test("a note's controls go with it, by their ids and in their units", async (t) => {
   const { fake, device } = await playing(t);
-  device.play({ at: 500, pitch: 45, duration: 0.25, gain: 0.8, controls: { pan: 0.5, sustain: 1 } });
-  device.play({ at: 500, pitch: 45, duration: 0.25, gain: 0.5, controls: { postgain: 2 } });
-  device.play({ at: 500, pitch: 45, duration: 0.25, gain: 0.8, controls: {} });
+  device.play({ at: 500, part: 1, pitch: 45, duration: 0.25, gain: 0.8, controls: { pan: 0.5, sustain: 1 } });
+  device.play({ at: 500, part: 1, pitch: 45, duration: 0.25, gain: 0.5, controls: { postgain: 2 } });
+  device.play({ at: 500, part: 1, pitch: 45, duration: 0.25, gain: 0.8, controls: {} });
   await pass();
   assert.deepEqual(fake.bundles()[0]!.notes.map((n) => n.controls), [[3, 63, 127, 7, 63, 127], [1, 16, 0, 2, 64, 0], []]);
 });
 
 test('notes that do not fit in one frame go in several, each at most 240 bytes', async (t) => {
   const { fake, device } = await playing(t);
-  for (let i = 0; i < 40; i++) device.play({ at: 500 + i, pitch: 45, duration: 0.25, gain: 0.5 });
+  for (let i = 0; i < 40; i++) device.play({ at: 500 + i, part: 1, pitch: 45, duration: 0.25, gain: 0.5 });
   await pass();
   const bundles = fake.bundles();
   assert.equal(bundles.reduce((n, b) => n + b.notes.length, 0), 40);
@@ -215,7 +215,7 @@ test('at most 100 frames go in any second, and the log says that notes were left
   // a dense pattern: 200 notes in each pass, 12 frames, ten passes a second, for two seconds
   for (let k = 0; k < 20; k++) {
     page.now = 10 + k * 100;
-    for (let i = 0; i < 200; i++) device.play({ at: page.now + 200, pitch: 45, duration: 0.05, gain: 0.5 });
+    for (let i = 0; i < 200; i++) device.play({ at: page.now + 200, part: 1, pitch: 45, duration: 0.05, gain: 0.5 });
     await pass();
   }
   const times = fake.bundles().length;
@@ -226,12 +226,12 @@ test('at most 100 frames go in any second, and the log says that notes were left
 test('no notes go before the first round trip, nor when this page has lost the Device', async (t) => {
   const fake = new FakeDevice();
   const { device } = await start(t, async () => fake.access(), { now: () => 0 });
-  device.play({ at: 500, pitch: 45, duration: 0.25, gain: 0.8 });
+  device.play({ at: 500, part: 1, pitch: 45, duration: 0.25, gain: 0.8 });
   await pass();
   assert.equal(fake.frames(0x10).length, 0, 'only the welcome so far: no round trip');
   fake.ask(SESSION, 1, 8);
   fake.ask(1111, 2);
-  device.play({ at: 500, pitch: 45, duration: 0.25, gain: 0.8 });
+  device.play({ at: 500, part: 1, pitch: 45, duration: 0.25, gain: 0.8 });
   await pass();
   assert.equal(fake.frames(0x10).length, 0);
 });
@@ -259,13 +259,13 @@ test('a frame of ours in the platform\'s queue is told as a firmware fault to re
 
 test('a release goes at once in a bundle of its own, after the notes already sent, and drops those not yet sent', async (t) => {
   const { fake, device } = await playing(t);
-  device.play({ at: 500, pitch: 45, duration: 0.25, gain: 0.8 });
+  device.play({ at: 500, part: 1, pitch: 45, duration: 0.25, gain: 0.8 });
   await pass();
-  device.play({ at: 600, pitch: 45, duration: 0.25, gain: 0.8 });
+  device.play({ at: 600, part: 1, pitch: 45, duration: 0.25, gain: 0.8 });
   device.release();
   await pass();
   assert.deepEqual(fake.bundles().map((b) => [b.seq, b.notes.length, b.releases]), [[0, 1, 0], [1, 0, 1]]);
-  device.play({ at: 700, pitch: 45, duration: 0.25, gain: 0.8 });
+  device.play({ at: 700, part: 1, pitch: 45, duration: 0.25, gain: 0.8 });
   await pass();
   assert.deepEqual(fake.bundles().at(-1)!.notes.map((n) => n.time), [ticks(700)], 'notes after it go as usual');
 });
@@ -273,7 +273,7 @@ test('a release goes at once in a bundle of its own, after the notes already sen
 test('a release goes even when the frames of the last second are used up', async (t) => {
   const { fake, device, page } = await playing(t);
   page.now = 10;
-  for (let i = 0; i < 2000; i++) device.play({ at: 300, pitch: 45, duration: 0.05, gain: 0.5 });
+  for (let i = 0; i < 2000; i++) device.play({ at: 300, part: 1, pitch: 45, duration: 0.05, gain: 0.5 });
   await pass();
   device.release();
   assert.equal(fake.bundles().at(-1)!.releases, 1);
@@ -298,7 +298,7 @@ test('with the cable pulled, the log says once that no Device is connected, and 
   assert.deepEqual(warned, [`notice: ${device.notice()}`], 'under the key of the notice at each evaluation');
   assert.match(device.notice()!, NO_DEVICE);
   const before = fake.sent.length;
-  device.play({ at: 500, pitch: 45, duration: 0.25, gain: 0.8 });
+  device.play({ at: 500, part: 1, pitch: 45, duration: 0.25, gain: 0.8 });
   device.release();
   device.goodbye();
   await pass();
@@ -310,7 +310,7 @@ test('a port that throws on send before Chrome says it is gone does not reach th
   fake.output()!.send = () => {
     throw new DOMException('Port is not connected.', 'InvalidStateError');
   };
-  device.play({ at: 500, pitch: 45, duration: 0.25, gain: 0.8 });
+  device.play({ at: 500, part: 1, pitch: 45, duration: 0.25, gain: 0.8 });
   await pass();
   device.release();
   fake.ask(SESSION, 2);
@@ -320,7 +320,7 @@ test('a port that throws on send before Chrome says it is gone does not reach th
 for (const fresh of [false, true]) {
   test(`with the cable back${fresh ? ', as new port objects,' : ''} the Library says hello by itself and plays again`, async (t) => {
     const { fake, device, log } = await playing(t);
-    device.play({ at: 500, pitch: 45, duration: 0.25, gain: 0.8 });
+    device.play({ at: 500, part: 1, pitch: 45, duration: 0.25, gain: 0.8 });
     await pass();
     fake.unplug();
     fake.plug(fresh);
@@ -329,7 +329,7 @@ for (const fresh of [false, true]) {
     assert.equal(fake.frames(0x01).length, 2, 'a second hello');
     assert.equal(log.filter((line) => CONNECTED.test(line)).length, 2, log.join('\n'));
     fake.ask(SESSION, 1, 8);
-    device.play({ at: 700, pitch: 45, duration: 0.25, gain: 0.8 });
+    device.play({ at: 700, part: 1, pitch: 45, duration: 0.25, gain: 0.8 });
     await pass();
     assert.deepEqual(fake.bundles().map((b) => b.seq), [0, 0], 'the count of bundles starts again');
     assert.equal(fake.input()!.listeners.length, 1, 'one listener: no message is read twice');

@@ -10,7 +10,8 @@ await import('https://cdn.jsdelivr.net/npm/strudelino@0.0.1-trial.1')
 note("a1 a2").s("sawtooth").lino()
 ```
 
-If jsDelivr is down, the same file is at `https://unpkg.com/strudelino@0.0.1-trial.1`.
+If jsDelivr is down, the same file is at `https://unpkg.com/strudelino@0.0.1-trial.1`. How to use it, with examples:
+the [usage guide](../docs/usage.md).
 
 Loads into the unmodified [strudel.cc](https://strudel.cc) and adds `.lino()` to patterns. When it loads, it asks for
 MIDI with SysEx, finds the Device and says hello: Strudel's log then says that the Device is connected, with the versions

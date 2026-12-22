@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// The controls of a note's value, as Strudel's patterns give them, into the ones the Device plays, in the units of
+// protocol/protocol.md (section 8): Strudel's rules for level, pan and envelope (superdough.mjs and getADSRValues in
+// helpers.mjs, superdough). Aliases and colon forms need nothing here: Strudel has turned them into these names.
+// To play one more control: a rule in PLAYED, and its name out of PLANNED.
+
+/** Strudel's gain curve, which setGainCurve() sets: it is applied to each level on its own. */
+export type Curve = (level: number) => number;
+export const linear: Curve = (level) => level;
+
+interface Rule {
+  /** the names in a note's value */
+  from: readonly string[];
+  /** Their numbers, undefined for those not set, into the Device's controls. undefined: the defaults, nothing to send. */
+  to(values: (number | undefined)[], curve: Curve): Record<string, number> | undefined;
+}
+
+const PLAYED: readonly Rule[] = [
+  {
+    from: ['postgain'],
+    to: ([postgain = 1], curve) => {
+      const level = Math.max(0, curve(postgain));
+      return level === 1 ? undefined : { postgain: level };
+    },
+  },
+  {
+    from: ['pan'], // (0.5 too: the centre is 3 dB below no pan)
+    to: ([pan]) => (pan === undefined ? undefined : { pan }),
+  },
+  {
+    from: ['attack', 'decay', 'sustain', 'release'],
+    to: (values) => {
+      const envelope = adsr(values);
+      return envelope && { attack: envelope[0], decay: envelope[1], sustain: envelope[2], release: envelope[3] };
+    },
+  },
+];
+
+/**
+ * An envelope as Strudel completes it: setting one of the four drops the defaults of the others. undefined: none is
+ * set, and the defaults hold.
+ */
+function adsr([attack, decay, sustain, release]: (number | undefined)[]): [number, number, number, number] | undefined {
+  if ([attack, decay, sustain, release].every((v) => v === undefined)) return undefined;
+  const held = sustain ?? (decay === undefined ? 1 : 0.001);
+  return [Math.max(attack ?? 0, 0.001), Math.max(decay ?? 0, 0.001), Math.min(held, 1), Math.max(release ?? 0, 0.01)];
+}
+
+/** 'cutoff:lpf pan': Strudel's name in a note's value, and the one people write if it is another. */
+const names = (list: string) => new Map(list.split(/\s+/).map((entry) => {
+  const [key, name = key] = entry.split(':');
+  return [key!, name!];
+}));
+
+/** Controls the Device will play (docs/spec/first-release.md, section 2), but does not yet. */
+const PLANNED = names(
+  'cutoff:lpf resonance:lpq lpenv lpattack lpdecay lpsustain lprelease ftype drive ' +
+    'hcutoff:hpf hresonance:hpq bandf:bpf bandq:bpq penv pattack pdecay vib vibmod unison detune spread pw drift ' +
+    'fmi:fm fmh fmenv fmattack fmdecay fmsustain distort distortvol shape fuzz ' +
+    'delay delaytime delaysync delayfeedback room roomsize size:roomsize duckorbit duckattack duckdepth',
+);
+
+/** Controls it will not play, whose name in a note's value is not the one people write. */
+const RENAMED = names('phaserrate:phaser');
+
+/**
+ * What a note's value holds besides controls of its sound: what the rest of the Library reads (note, s, gain, clip...),
+ * where the browser sends the sound, how notes are chosen and drawn, and what is for MIDI and OSC.
+ */
+const NOT_SOUND = new Set(
+  ('s note freq octave gain velocity clip duration bank orbit cps ' +
+    'channels channel bus analyze fft color label activeLabel markcss id uid value val ' +
+    'chord dictionary anchor offset octaves mode degree mtranspose ctranspose harmonic stepsPerOctave ' +
+    'midichan midimap midiport midicmd midibend miditouch polyTouch ccn ccv ctlNum nrpnn nrpv progNum sysexid sysexdata ' +
+    'oschost oscport songPtr hours minutes seconds frames frameRate').split(' '),
+);
+
+/** A message for Strudel's log, once for each key at each evaluation. */
+export interface Message {
+  key: string;
+  message: string;
+}
+
+/** A number, or the text of one: Strudel takes both. undefined: not set. NaN: something else. */
+function number(value: unknown): number | undefined {
+  if (value === undefined || value === null) return undefined;
+  return typeof value === 'number' || (typeof value === 'string' && value.trim()) ? Number(value) : NaN;
+}
+
+const RULED = new Set(PLAYED.flatMap((rule) => rule.from));
+
+/** The Device's controls of a note besides its gain, and what to say of those it does not play. The note plays anyway. */
+export function controls(value: Record<string, unknown>, curve: Curve = linear) {
+  const messages: Message[] = [];
+  const read = (name: string) => {
+    const v = number(value[name]);
+    if (v === undefined || Number.isFinite(v)) return v;
+    messages.push({ key: `invalid ${name}`, message: `${name} takes a number, not "${String(value[name])}": the notes play without it.` });
+    return undefined;
+  };
+  const played: Record<string, number> = Object.assign({}, ...PLAYED.map((rule) => rule.to(rule.from.map(read), curve)));
+  for (const [key, v] of Object.entries(value)) {
+    if (v === undefined || v === null || RULED.has(key) || NOT_SOUND.has(key) || /^[_^]/.test(key)) continue;
+    if (key === 'n' && !Number(v)) continue; // (n is a number of harmonics here, and 0 is none: scale() takes its own n away)
+    const planned = PLANNED.get(key);
+    const name = planned ?? RENAMED.get(key) ?? key;
+    messages.push({ key: `control ${name}`, message: `The Device does not play ${name}${planned ? ' yet' : ''}: the notes play without it.` });
+  }
+  return { controls: played, messages };
+}

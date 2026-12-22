@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { type Curve, controls } from './controls.ts';
 import { connect, type Device } from './device.ts';
 import { sound } from './notes.ts';
 import { byHand, type Line, Parts, PARTS } from './parts.ts';
@@ -10,6 +11,8 @@ interface Page {
   strudelMirror: { repl: Repl };
   /** From the audio clock's seconds, which `onSchedule` gives, to the page's clock in ms. undefined: not ready yet. */
   getClockBridge(): { getPerformanceTime(seconds: number): number | undefined };
+  /** The curve that setGainCurve() set, on one level. Not in NEEDS: without it, levels are taken as they are. */
+  applyGainCurve?(level: number): unknown;
   /** The browser's, not Strudel's: missing ones are reported when the Library looks for the Device. */
   navigator?: { requestMIDIAccess?(options: { sysex: boolean }): Promise<MIDIAccess> };
   addEventListener?(type: 'pagehide', listener: () => void): void;
@@ -148,6 +151,20 @@ export function load(
     page.logger(`[lino] ${message}`);
   };
 
+  // The curve may change while the page is open: it is asked for each level of each note.
+  const curve: Curve = (level) => {
+    if (!page.applyGainCurve) return level;
+    try {
+      const curved = page.applyGainCurve(level);
+      if (typeof curved === 'number' && Number.isFinite(curved)) return curved;
+    } catch {}
+    warn('gain curve', 'The function given to setGainCurve() does not give a number: levels are played without it.');
+    return level;
+  };
+  if (!page.applyGainCurve) {
+    page.logger("[lino] Strudel's gain curve cannot be read on this page: setGainCurve() does not change the Device's levels.");
+  }
+
   const found = device(page, warn);
 
   // The Part of each line. Every note carries what is needed to choose it: the name of its Block, which Strudel tells
@@ -200,7 +217,8 @@ export function load(
     if (notice) return warn('notice', notice);
     said.delete('notice'); // (the Device is back: if it goes again, the log says so again)
     if (found.state !== 'connected' || typeof hap.value !== 'object' || !hap.value) return;
-    const s = sound(hap.value as Record<string, unknown>);
+    const value = hap.value as Record<string, unknown>;
+    const s = sound(value, curve);
     if ('missing' in s) return warn(`sound ${s.missing}`, `The Device has no sound "${s.missing}": its notes are silent. For now it plays sawtooth only.`);
     if ('invalid' in s) return warn(`invalid ${s.invalid}`, `"${s.invalid}" is not a note: it is left out.`);
     const at = page.getClockBridge().getPerformanceTime(seconds);
@@ -209,7 +227,9 @@ export function load(
     if (sharing) {
       warn(`part ${sharing}`, `No Part is left for ${sharing}: the Device has ${PARTS} synth Parts. It shares Part ${part}.`);
     }
-    found.play({ at: at + latency, part, pitch: s.pitch, duration: Number(hap.duration) / cps, gain: s.gain });
+    const c = controls(value, curve);
+    for (const { key, message } of c.messages) warn(key, message);
+    found.play({ at: at + latency, part, pitch: s.pitch, duration: Number(hap.duration) / cps, gain: s.gain, controls: c.controls });
   };
 
   // A Part already chosen by hand stays: all(lino) comes after the Block's own .lino(2).

@@ -24,9 +24,10 @@ log says so in one line, with the `import` line to copy. A stable version is onl
 trial also of betas, and trial versions are never suggested. If the check fails, nothing is said.
 
 A Block that ends with `.lino()` plays on the Device instead of the browser: each note goes ahead of time, stamped with
-the moment Strudel means it to play, with its pitch (`note`, `freq`, `octave`), length (`clip` included) and level
-(`gain` times `velocity`). For now the only sound is `sawtooth`, and the other controls are not sent: a note with any
-other sound is silent, and Strudel's log names the sound once per evaluation. Without a Device, Strudel's log says why
+the moment Strudel means it to play, with its pitch (`note`, `freq`, `octave`), length (`clip` included), level (`gain`,
+`velocity` and `postgain`, after the curve of `setGainCurve()`), envelope (`attack`, `decay`, `sustain`, `release`) and
+`pan`, by Strudel's rules. For now the only sound is `sawtooth`: a note with any other sound is silent, and a note with
+any other control plays without it. Strudel's log names each such sound and control once per evaluation. Without a Device, Strudel's log says why
 the Block is silent. The other Blocks play in the browser as usual.
 
 Each Block with a label, such as `bass:`, plays on one of the Device's four synth Parts, and Blocks without a label share

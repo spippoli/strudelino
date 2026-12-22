@@ -36,6 +36,14 @@ test('a pitch the Device cannot play is clamped, a level below 0 is 0', () => {
   assert.equal((sound({ s: 'sawtooth', gain: -1 }) as { gain: number }).gain, 0);
 });
 
+test("Strudel's gain curve acts on gain and velocity before they are multiplied, defaults included", () => {
+  const gain = (value: Record<string, unknown>, curve: (x: number) => number) =>
+    (sound({ note: 'a2', s: 'sawtooth', ...value }, curve) as { gain: number }).gain;
+  assert.equal(gain({ gain: 0.5, velocity: 0.5 }, (x) => x * x), 0.0625);
+  assert.ok(Math.abs(gain({}, (x) => x * x) - 0.64) < 1e-12);
+  assert.equal(gain({ gain: 0.5, velocity: 0.5 }, (x) => x + 1), 2.25);
+});
+
 test('any other sound is left out and named: for now the Device plays only sawtooth', () => {
   assert.deepEqual(sound({ note: 'a2', s: 'triangle' }), { missing: 'triangle' });
   assert.deepEqual(sound({ note: 'a2', s: 'gm_piano' }), { missing: 'gm_piano' });

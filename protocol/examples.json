@@ -200,6 +200,57 @@
       }
     },
     {
+      "name": "a slow start to the left, as attack, release and pan of a pattern give it",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 15 01 00 17 01 0F 50 01 2D 00 4F 5E 05 3D 14 06 08 01 07 3F 7F 08 49 6B 03 19 4C 62 F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 21,
+        "records": [
+          {
+            "record": "note",
+            "part": 1,
+            "time": 2000,
+            "sound": "sawtooth",
+            "pitch": 45,
+            "duration": 0.5,
+            "controls": {
+              "attack": 0.1,
+              "decay": 0.001,
+              "sustain": 1,
+              "release": 0.3,
+              "pan": 0.2
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "postgain, and pan at the centre, which is not the same as no pan",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 16 01 00 0E 01 17 38 01 2D 00 47 5E 02 10 00 03 3F 7F 7D F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 22,
+        "records": [
+          {
+            "record": "note",
+            "part": 1,
+            "time": 3000,
+            "sound": "sawtooth",
+            "pitch": 45,
+            "duration": 0.25,
+            "controls": {
+              "postgain": 0.5,
+              "pan": 0.5
+            }
+          }
+        ]
+      }
+    },
+    {
       "name": "the low-pass with its envelope, the 24 dB ladder and its drive",
       "direction": "to device",
       "bytes": "F0 7D 55 10 24 34 04 01 00 23 03 02 2C 01 24 00 3F 5E 09 32 01 0A 10 00 0B 60 00 0C 1A 4B 0D 41 05 0E 00 00 0F 3D 14 10 00 01 11 02 00 66 F7",

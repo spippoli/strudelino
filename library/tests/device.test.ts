@@ -191,6 +191,15 @@ test('the notes of one scheduler pass go in one bundle, at Device time, counted 
   assert.equal(second!.notes[0]!.time, ticks(700));
 });
 
+test("a note's controls go with it, by their ids and in their units", async (t) => {
+  const { fake, device } = await playing(t);
+  device.play({ at: 500, part: 1, pitch: 45, duration: 0.25, gain: 0.8, controls: { pan: 0.5, sustain: 1 } });
+  device.play({ at: 500, part: 1, pitch: 45, duration: 0.25, gain: 0.5, controls: { postgain: 2 } });
+  device.play({ at: 500, part: 1, pitch: 45, duration: 0.25, gain: 0.8, controls: {} });
+  await pass();
+  assert.deepEqual(fake.bundles()[0]!.notes.map((n) => n.controls), [[3, 63, 127, 7, 63, 127], [1, 16, 0, 2, 64, 0], []]);
+});
+
 test('notes that do not fit in one frame go in several, each at most 240 bytes', async (t) => {
   const { fake, device } = await playing(t);
   for (let i = 0; i < 40; i++) device.play({ at: 500 + i, part: 1, pitch: 45, duration: 0.25, gain: 0.5 });

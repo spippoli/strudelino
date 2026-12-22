@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Strudelino. For now the keys play a plain sawtooth, one note at a time, the screen shows the name and version, the
- * Device says hello to the Library (link.c) and plays its timed notes as sawtooths (notes.c). Compiled after fm1-base
- * in the same unit (device/unity.c, host/plat_host.c): its drawing (gfx.c), screen reader (announce.c) and USB code are
- * in scope. */
+ * Device says hello to the Library (link.c) and plays its timed notes as sawtooths, in stereo (notes.c). Compiled
+ * after fm1-base in the same unit (device/unity.c, host/plat_host.c): its drawing (gfx.c), screen reader (announce.c)
+ * and USB code are in scope. */
 #include "fastmath.h"
 
 /* What to add near a sawtooth's jump so that it aliases less: the jump is rounded over ROUNDED samples each side of it, so
@@ -48,7 +48,7 @@ static float round_jump(float p, float step)
 /* ------------------------------------------------------------------ sound --- */
 static volatile int32_t held_note = -1;  /* main loop to audio interrupt: the MIDI note to play, -1 for none */
 static float phase, phase_step, fade, gain_now;   /* the audio interrupt's own */
-static float mix[APP_BLOCK];
+static float mix_left[APP_BLOCK], mix_right[APP_BLOCK];
 
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
@@ -72,15 +72,13 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         phase += phase_step;
         if (phase >= 1.0f)
             phase -= 1.0f;
-        mix[i] = (2.0f * phase - 1.0f + round_jump(phase, phase_step)) * fade * LEVEL;
+        mix_left[i] = mix_right[i] = (2.0f * phase - 1.0f + round_jump(phase, phase_step)) * fade * LEVEL;
     }
-    notes_render(mix, n);
+    notes_render(mix_left, mix_right, n);
     for (i = 0; i < n; i++) {
-        int32_t s;
         gain_now += gain_step;
-        s = (int32_t)fm_clampf(mix[i] * gain_now, -8388607.0f, 8388607.0f);
-        lr[2 * i] = s;
-        lr[2 * i + 1] = s;
+        lr[2 * i] = (int32_t)fm_clampf(mix_left[i] * gain_now, -8388607.0f, 8388607.0f);
+        lr[2 * i + 1] = (int32_t)fm_clampf(mix_right[i] * gain_now, -8388607.0f, 8388607.0f);
     }
     record(lr, n);
 }
@@ -91,7 +89,7 @@ void app_panic(void)
 {
     held_note = -1;
     fade = 0.0f;
-    notes_release();
+    notes_panic();
 }
 
 /* ------------------------------------------------------------------- keys --- */

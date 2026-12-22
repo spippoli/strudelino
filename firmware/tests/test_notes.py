@@ -31,16 +31,29 @@ def a(pitch):
 
 def play(name, sent, ms, before=()):
     """Runs a script that sends `sent`, (ms, frame) pairs, after the hello, and records `ms` milliseconds. `before`:
-    script lines at the start. Returns the recording and the counters of the last status."""
+    script lines at the start. Returns the recording, whose channels must be equal, and the counters of the last
+    status."""
+    path, counters = run(name, sent, ms, before)
+    return sound.read(path)[0], counters
+
+
+def play_stereo(name, sent, ms):
+    """As play, for sounds that are not in the centre: returns the left and the right channel."""
+    return sound.read_stereo(run(name, sent, ms)[0])[:2]
+
+
+def run(name, sent, ms, before=(), during=()):
+    """What play does: returns the recording's file and the counters. `during`: (ms, script line) pairs."""
     out = BUILD / "sim" / "notes" / name
     out.mkdir(parents=True, exist_ok=True)
     lines, now = ["wav play.wav", *before, "wait 100", sysex(HELLO)], 100
-    events = sorted([*sent, *((t, protocol.answer(SESSION, 99, 0)) for t in range(2000, ms, 2000))], key=lambda e: e[0])
-    for at, frame in events:
+    answers = ((t, protocol.answer(SESSION, 99, 0)) for t in range(2000, ms, 2000))
+    events = sorted([*((t, sysex(f)) for t, f in (*sent, *answers)), *during], key=lambda e: e[0])
+    for at, line in events:
         if at > now:
             lines.append(f"wait {at - now}")
             now = at
-        lines.append(sysex(frame))
+        lines.append(line)
     lines += [f"wait {max(1, ms - now)}", "wavstop", "wait 600", "sysex_out"]
     (out / "play.txt").write_text("\n".join(lines) + "\n")
     r = subprocess.run([SIMULATOR, out / "play.txt", out], capture_output=True, text=True, timeout=120)
@@ -49,7 +62,7 @@ def play(name, sent, ms, before=()):
     frames = [protocol.read(bytes.fromhex(line.split("<", 1)[1])) for line in r.stdout.splitlines()
               if line.strip().startswith("sysex< F0 7D 55")]
     statuses = of(frames, "status")
-    return sound.read(out / "play.wav")[0], statuses[-1]["counters"] if statuses else {}
+    return out / "play.wav", statuses[-1]["counters"] if statuses else {}
 
 
 def onsets(x, quiet=200):
@@ -203,6 +216,135 @@ class Sound(unittest.TestCase):
         self.assertEqual(counted(counters), {"refused": 1})
 
 
+LOWEST = 0                                         # a pitch of 8.2 Hz: long ramps between its jumps, where a click shows
+PERIOD = RATE / a(LOWEST)
+FULL = 0.0625                                      # a note's peak at gain 1, with the simulator's MASTER half way
+
+
+def steps(x, start, end):
+    """The largest step from one sample to the next in x[start:end]."""
+    return max(abs(q - p) for p, q in zip(x[start:end - 1], x[start + 1:end]))
+
+
+def shape(x, start, ms, pitch=100):
+    """The level (rms) around each of these moments after `start`, over 4 ms or two cycles, the longer. Not the peak,
+    which depends on where the samples fall beside the sawtooth's jump."""
+    half = round(max(0.002, 1 / a(pitch)) * RATE)
+    return [sound.rms(x[start + round(m * RATE / 1000) - half:start + round(m * RATE / 1000) + half]) for m in ms]
+
+
+class Controls(unittest.TestCase):
+    """The controls of a note reach its voice."""
+
+    def assert_shape(self, x, moments, levels, full):
+        got = [v / full for v in shape(x, onsets(x)[0], moments)]
+        for m, v, want in zip(moments, got, levels):
+            self.assertLess(abs(v - want), 0.04, f"at {m} ms: {v:.3f}, not {want}")
+
+    def one(self, name, duration=0.4, ms=1500, **controls):
+        return play(f"controls_{name}", [(START_MS, bundle(SESSION, 0, note(2000, 100, duration, 1, **controls)))], ms)[0]
+
+    def full(self):
+        """The level of this note at its full level."""
+        x = self.one("full", attack=0.01, decay=0.01, sustain=1, release=0.01)
+        return shape(x, onsets(x)[0], [200])[0]
+
+    def test_each_part_of_the_envelope_has_its_length_and_level(self):
+        x = self.one("adsr", attack=0.1, decay=0.2, sustain=0.5, release=0.4)
+        self.assert_shape(x, [25, 50, 100, 200, 300, 380, 500, 600, 700],
+                          [0.25, 0.5, 1, 0.75, 0.5, 0.5, 0.375, 0.25, 0.125], self.full())
+        self.assertLessEqual(abs((ends(x)[0] - onsets(x)[0]) / RATE - 0.8), 0.002)
+
+    def test_without_an_envelope_a_note_has_strudels(self):
+        written = self.one("written", attack=0.001, decay=0.05, sustain=0.6, release=0.01)
+        worst = max(abs(p - q) for p, q in zip(self.one("default"), written))
+        self.assertLess(worst, 4 / 32768, "the same, but for the rounding of the numbers sent")
+        self.assert_shape(self.one("default"), [51, 100, 390], [0.6, 0.6, 0.6], self.full())
+
+    def test_a_note_shorter_than_its_attack_is_released_from_where_it_got_to(self):
+        x = self.one("short", duration=0.1, attack=0.2, decay=0.1, sustain=1, release=0.2)
+        self.assert_shape(x, [50, 100, 200], [0.25, 0.5, 0.25], self.full())
+
+    def test_a_sustain_of_0_ends_with_the_decay(self):
+        x = self.one("pluck", duration=0.8, attack=0.001, decay=0.1, sustain=0, release=0.01)
+        self.assertLessEqual(abs((ends(x)[0] - onsets(x)[0]) / RATE - 0.101), 0.002)
+
+    def test_the_longest_attack_reaches_full_level_in_its_time(self):
+        x = self.one("long", duration=9, ms=10000, attack=8, decay=0.01, sustain=1, release=0.01)
+        self.assert_shape(x, [2000, 4000, 7000, 8500], [0.25, 0.5, 0.875, 1], self.full())
+
+    def test_postgain_multiplies_the_level(self):
+        plain = self.one("plain")
+        for postgain in (0.25, 1.5):
+            with self.subTest(postgain):
+                x = self.one("postgain", postgain=postgain)
+                self.assertLess(abs(sound.rms(x) / sound.rms(plain) - postgain), 0.002)
+
+    def test_pan_places_a_note_by_strudels_law_and_no_pan_is_full_on_both_sides(self):
+        plain = sound.rms(self.one("plain"))
+        for pan in (0, 0.2, 0.5, 0.75, 1):
+            with self.subTest(pan):
+                left, right = play_stereo(f"pan_{pan}", [(START_MS, bundle(SESSION, 0, note(2000, 100, 0.4, 1, pan=pan)))], 1500)
+                self.assertLess(abs(sound.rms(left) / plain - math.cos(pan * math.pi / 2)), 0.002)
+                self.assertLess(abs(sound.rms(right) / plain - math.sin(pan * math.pi / 2)), 0.002)
+
+    def test_notes_with_different_controls_do_not_change_each_other(self):
+        first = note(2000, 57, 0.4, 0.5, pan=0, attack=0.1, decay=0.1, sustain=0.3, release=0.2)
+        second = note(2300, 64, 0.3, 0.7, pan=1, postgain=0.5)
+        both = play_stereo("two", [(START_MS, bundle(SESSION, 0, first, second))], 1300)
+        one, _ = play_stereo("two_left", [(START_MS, bundle(SESSION, 0, first))], 1300)
+        _, other = play_stereo("two_right", [(START_MS, bundle(SESSION, 0, second))], 1300)
+        self.assertEqual(both[0], one)
+        self.assertEqual(both[1], other)
+
+
+class NoClicks(unittest.TestCase):
+    """The start, the end and the taking over of a voice leave no step in the sound."""
+
+    def test_the_start_and_the_end_of_a_note(self):
+        # half a cycle long, so that the sawtooth jumps only at its silent start
+        x, _ = play("edges", [(START_MS, bundle(SESSION, 0, note(2000, LOWEST, 0.05, 1, attack=0.005, decay=0.005,
+                                                                 sustain=1, release=0.01)))], ms=900)
+        # (the first sample of a sawtooth is silent, so its second is two steps of the attack away, and a little more:
+        # the rounded jump goes past the level it reaches)
+        self.assertLess(steps(x, 0, len(x)), 2.4 * FULL / (0.005 * RATE), "no step larger than the attack's own")
+
+    def test_a_voice_that_another_note_takes_fades_out(self):
+        # eight notes hold every voice; the ninth comes three quarters into their third cycle, far from their jumps
+        held = [note(2000, LOWEST, 1.5, 0.5, attack=0.001, decay=0.001, sustain=1, release=0.5) for _ in range(8)]
+        tick = 2000 + round(2.8 * PERIOD / SAMPLES_PER_TICK)
+        ninth = note(tick, LOWEST, 0.1, 0.01)
+        first = (START_MS, bundle(SESSION, 0, *held[:4]))
+        x, _ = play("taken", [first, (START_MS + 1, bundle(SESSION, 1, *held[4:], ninth))], ms=1200)
+        alone, _ = play("not_taken", [first, (START_MS + 1, bundle(SESSION, 1, *held[4:]))], ms=1200)
+        at = due(tick)
+        voice = 0.6 * 0.5 * FULL                            # what one of them plays there: 0.8 of its way from -1 to 1
+        self.assertGreater(alone[at + 300] - x[at + 300], 0.8 * voice, "one of the eight has ended")
+        self.assertLess(steps(x, at - 100, at + 300), 0.1 * voice, "but not in one step")
+
+    def test_a_panic_silences_a_long_release_within_a_few_ms_without_a_click(self):
+        long = note(2000, LOWEST, 0.05, 1, attack=0.005, decay=0.001, sustain=1, release=20)
+        path, _ = run("panic", [(START_MS, bundle(SESSION, 0, long))], ms=1200, during=[(600, "panic")])
+        x = sound.read(path)[0]
+        self.assertLessEqual(abs(ends(x)[-1] / RATE - 0.603), 0.008)
+        self.assertLess(steps(x, 0, len(x)), 0.02 * FULL)
+
+    def test_voices_taken_in_quick_succession_all_fade(self):
+        # the most that can fade at once: eight notes, eight more that take their voices, and eight more 2 ms later,
+        # while the first ones still fade; at several places in a block, so that the last ones fall in the next
+        level = 0.1
+        for offset in (0, 6, 12, 18):
+            with self.subTest(offset):
+                taking = 2000 + round(2.6 * PERIOD / SAMPLES_PER_TICK) + offset
+                notes = [note(t, LOWEST, 1.5, level, attack=0.002, decay=0.001, sustain=1, release=0.5)
+                         for t in (2000, taking, taking + 8) for _ in range(8)]
+                sent = [(START_MS + k, bundle(SESSION, k, *notes[6 * k:6 * k + 6])) for k in range(4)]
+                x, _ = play(f"burst_{offset}", sent, ms=1200)
+                at = due(taking)
+                self.assertGreater(abs(x[at - 50]), 8 * 0.1 * level * FULL, "the first eight sound")
+                self.assertLess(steps(x, at - 100, at + 1000), 0.5 * level * FULL, "less than one voice cut short")
+
+
 class Examples(unittest.TestCase):
     """The Device reads the notes of protocol/examples.json as they mean."""
 
@@ -227,7 +369,24 @@ class Examples(unittest.TestCase):
                     self.assertEqual([got[k] for k in ("part", "time", "sound")], [want[k] for k in ("part", "time", "sound")])
                     self.assertLessEqual(abs(got["pitch"] - want["pitch"]), 1 / 128)
                     self.assertLessEqual(abs(got["duration"] - want["duration"]), want["duration"] * 0.0007 + 1e-9)
-                    self.assertLessEqual(abs(got["gain"] - want.get("controls", {}).get("gain", 0.8)), 1 / 4096)
+                    controls = want.get("controls", {})
+                    self.assertEqual(list(got["controls"]), list(controls))
+                    kinds = dict(protocol.CONTROLS)
+                    for control, value in controls.items():
+                        to = protocol.KINDS[kinds[control]]
+                        self.assertLessEqual(abs(to(got["controls"][control]) - to(value)), 1, f"{control}, within a step")
+
+    def test_a_note_of_the_examples_with_envelope_pan_and_postgain_sounds_as_it_means(self):
+        frame, meaning = example("a slow start to the left, as attack, release and pan of a pattern give it")
+        n = meaning["records"][0]
+        c = n["controls"]
+        frame = bundle(SESSION, 0, [*list(frame[7:-2])])    # (the same record, from this test's page)
+        left, right = play_stereo("example", [(START_MS, frame)], ms=1800)
+        start, end = onsets(left)[0], ends(left)[-1]
+        self.assertLessEqual(abs((end - start) / RATE - (n["duration"] + c["release"])), 0.003)
+        self.assertLess(abs(sound.rms(right) / sound.rms(left) - math.tan(c["pan"] * math.pi / 2)), 0.002)
+        half, full = shape(left, start, [1000 * c["attack"] / 2, 1000 * c["attack"] + 50], n["pitch"])
+        self.assertLess(abs(half / full - 0.5), 0.1, "half way through the attack")
 
     def test_the_damaged_notes_of_the_examples_are_not_read(self):
         for name, frame, meaning in examples("to device", "damaged"):

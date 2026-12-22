@@ -1,0 +1,94 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* The controls a note carries (protocol/protocol.md, sections 3 and 8), from their three bytes to a struct with every
+ * value in its unit. The voices read that struct (notes.c). To play one more control: a row in NOTE_CONTROLS, and what
+ * it does in notes.c. Included by link.c. */
+#include <stddef.h>
+
+/* ----------------------------------------------------- section 3: units --- */
+enum { K_NONE, K_FREQ, K_TIME, K_GAIN, K_LEVEL, K_PAN, K_Q, K_OCTAVES, K_SEMITONES, K_SMALL, K_INT };
+
+static float from_kind(uint32_t kind, uint32_t v)   /* a 14-bit number, back in its unit */
+{
+    float x = (float)v;
+    switch (kind) {
+    case K_FREQ: return 20.0f * fm_exp2f(x * (10.0f / 16383.0f));
+    case K_TIME: return v ? 0.0005f * fm_exp2f((x - 1.0f) / 1024.0f) : 0.0f;
+    case K_GAIN: return x / 4096.0f;
+    case K_LEVEL: return x / 8191.0f;
+    case K_PAN: return x / 16382.0f;
+    case K_Q: return x / 256.0f;
+    case K_OCTAVES: return (x - 8192.0f) / 1024.0f;
+    case K_SEMITONES: return (x - 8192.0f) / 128.0f;
+    case K_SMALL: return x / 128.0f;
+    default: return x;
+    }
+}
+
+/* -------------------------------------------------- section 8: controls --- */
+/* the kind of every control the protocol has, in the order of their ids: 0 is none */
+static const uint8_t control_kind[] = {
+    K_NONE,
+    K_GAIN, K_GAIN, K_PAN, K_INT,                             /*  1 gain postgain pan orbit */
+    K_TIME, K_TIME, K_LEVEL, K_TIME,                          /*  5 attack decay sustain release */
+    K_FREQ, K_Q, K_OCTAVES, K_TIME, K_TIME, K_LEVEL, K_TIME,  /*  9 lpf lpq lpenv lpattack lpdecay lpsustain lprelease */
+    K_INT, K_SMALL,                                           /* 16 ftype drive */
+    K_FREQ, K_Q, K_FREQ, K_Q,                                 /* 18 hpf hpq bpf bpq */
+    K_SEMITONES, K_TIME, K_TIME, K_SMALL, K_SMALL,            /* 22 penv pattack pdecay vib vibmod */
+    K_INT, K_SMALL, K_LEVEL, K_LEVEL, K_SMALL,                /* 27 unison detune spread pw drift */
+    K_SMALL, K_SMALL, K_INT, K_TIME, K_TIME, K_LEVEL,         /* 32 fm fmh fmenv fmattack fmdecay fmsustain */
+    K_SMALL, K_LEVEL, K_LEVEL, K_LEVEL,                       /* 38 distort distortvol shape fuzz */
+    K_LEVEL, K_LEVEL,                                         /* 42 delay room */
+    K_TIME, K_LEVEL, K_TIME,                                  /* 44 delaytime delayfeedback roomsize */
+    K_INT,                                                    /* 47 kit */
+};
+#define CTL_LAST (sizeof control_kind - 1u)
+#define CTL_FOLLOW 0x7Fu                 /* not a control: this note's control follows a Binding (stage 4) */
+
+#define PAN_NONE -1.0f                   /* no pan: the sound in full on both sides */
+
+/* the controls the voices play: id, name, and the value when the note does not carry it */
+#define NOTE_CONTROLS(X) \
+    X(1, gain, 0.8f)     \
+    X(2, postgain, 1.0f) \
+    X(3, pan, PAN_NONE)  \
+    X(5, attack, 0.001f) \
+    X(6, decay, 0.05f)   \
+    X(7, sustain, 0.6f)  \
+    X(8, release, 0.01f)
+
+struct controls {
+#define X(id, name, unset) float name;
+    NOTE_CONTROLS(X)
+#undef X
+};
+
+static const struct controls controls_unset = {
+#define X(id, name, unset) .name = unset,
+    NOTE_CONTROLS(X)
+#undef X
+};
+
+/* where each played control is in the struct, in floats from its start, plus one: 0 for a control not played */
+static const uint8_t control_place[sizeof control_kind] = {
+#define X(id, name, unset) [id] = offsetof(struct controls, name) / sizeof(float) + 1u,
+    NOTE_CONTROLS(X)
+#undef X
+};
+
+/* A record's controls, three bytes each in `n` bytes, into c: those absent take their defaults. Returns how many have
+ * an id this version does not know: a newer Library's, and the others are used. */
+static uint32_t controls_read(struct controls *c, const uint8_t *p, uint32_t n)
+{
+    uint32_t k, unknown = 0;
+    *c = controls_unset;
+    for (k = 0; k + 3u <= n; k += 3u) {
+        uint32_t id = p[k], v = (uint32_t)p[k + 1u] << 7 | p[k + 2u];
+        if (id == CTL_FOLLOW)
+            continue;
+        if (!id || id > CTL_LAST)
+            unknown++;
+        else if (control_place[id])
+            ((float *)c)[control_place[id] - 1u] = from_kind(control_kind[id], v);
+    }
+    return unknown;
+}

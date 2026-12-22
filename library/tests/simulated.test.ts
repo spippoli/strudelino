@@ -56,6 +56,7 @@ const STANDIN = `<!doctype html><script type="module">
   };
   globalThis.logger = (message) => test.log.push(message);
   globalThis.strudelMirror = { repl: { scheduler: { setPattern() {}, setStarted() {}, now: () => 0 }, state: {}, async evaluate() {} } };
+  globalThis.applyGainCurve = (level) => level;
   globalThis.getClockBridge = () => ({ getPerformanceTime: (seconds) => seconds * 1000 });
   await import('${PAGE}strudelino.min.js');
   new Pattern().lino();
@@ -209,6 +210,28 @@ test('a pattern plays on the Device: each note at its time, with its pitch, leng
     await device.stopRecording();
     assert.deepEqual((await log(page)).filter((line) => /no sound|not a note|Too many/.test(line)), [], 'no note left out');
     recording.played(recording.read(file), 6);
+  } finally {
+    await device.stop();
+  }
+});
+
+test("a note's envelope and pan reach the Device's voice, and a control it does not play is named once", async () => {
+  const device = new Simulator();
+  const file = join(mkdtempSync(join(tmpdir(), 'strudelino-')), 'played.wav');
+  try {
+    const page = await open(device);
+    await connected(page);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await device.record(file);
+    // note("a2").s("sawtooth").clip(.4).attack(.1).release(.3).pan(.2).lpf(500), at a cycle a second, for three cycles
+    const haps = [[0, 0.4, { note: 'a2', s: 'sawtooth', attack: 0.1, release: 0.3, pan: 0.2, cutoff: 500 }]];
+    await page.evaluate((h) => (globalThis as any).test.play(h, 1, 3), haps);
+    await new Promise((resolve) => setTimeout(resolve, 4500));
+    await device.stopRecording();
+    assert.equal(recording.slowAndLeft(file, 400), 3);
+    assert.deepEqual((await log(page)).filter((line) => /does not play/.test(line)), [
+      '[lino] The Device does not play lpf yet: the notes play without it.',
+    ]);
   } finally {
     await device.stop();
   }

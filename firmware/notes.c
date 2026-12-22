@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Timed notes (protocol/protocol.md, section 7; docs/adr/0005): the waiting room, where the main loop leaves the notes
- * of the Library's bundles, and the voices, which the audio interrupt starts at the sample of each note's time. Stage 1
- * of docs/spec/first-release.md: every note is a plain sawtooth with Strudel's default envelope, on one pool of voices.
+ * of the Library's bundles, and the voices, which the audio interrupt starts at the sample of each note's time. Every
+ * note is a plain sawtooth for now, with its own envelope, level and pan (controls.c), on one pool of voices.
  * Included by app.c, after link.c, whose clock24 it shares.
  *
  * The waiting room has no lock. A slot with `full` 0 belongs to the main loop, which fills it, then sets `full`; one with
@@ -17,44 +17,74 @@
 #define VOICES 8u                        /* stage 1: one pool for every note, until the voice budget (stage 2) */
 #define CLOCK_PER_FRAME ((float)PLAT_TICKS_PER_US * 1000000.0f / AUDIO_RATE)   /* clock24 counts in one frame */
 #define NOTE_LEVEL (0.25f * 8388607.0f)  /* a note at gain 1, before MASTER: no limiter yet */
-#define ATTACK 0.001f                    /* Strudel's defaults for a synth: s, s, level, s */
-#define DECAY 0.05f
-#define SUSTAIN 0.6f
-#define RELEASE 0.01f
+#define SHORTEST 0.001f                  /* s: no part of an envelope is shorter, so that none clicks */
+#define FADE 128u                        /* frames, 3 ms: how a voice ends when another note takes it, or on a panic */
+/* Voices that fade after another note took theirs. Each lasts less than a block to its cut and FADE more, so one from
+ * two blocks ago has ended: at most VOICES from the last block and VOICES from this one. */
+#define FADING (2u * VOICES)
 #define SNAP_CLOCK (20u * 1000u * PLAT_TICKS_PER_US)   /* a block this far from where it was expected: start again */
 #define LOCKING_BLOCKS 64u               /* the first blocks follow clock24 fast, the rest slowly: an even timeline */
+
+/* what a voice needs of its note, worked out by the main loop */
+struct sound {
+    float step;                          /* phase a frame (pitch) */
+    float left, right;                   /* level on each side: gain, postgain and pan */
+    float attack, decay, release;        /* frames */
+    float sustain;                       /* level, 0..1 */
+    uint32_t hold;                       /* frames from the start to the release */
+};
 
 struct waiting {
     volatile uint8_t full;
     uint8_t generation;                  /* the release count when it came: an older one is forgotten */
     uint8_t at_once;                     /* late: the next block's first frame */
     uint32_t clock;                      /* clock24 at which it starts */
-    float step, gain;                    /* phase a frame (pitch), level */
-    uint32_t hold;                       /* frames from the start to the release */
+    struct sound sound;
 };
 static struct waiting room[WAITING_ROOM];
 static volatile uint8_t generation;      /* counts release records: the main loop's, read by the audio interrupt */
+static volatile uint8_t panics;          /* counts app_panic, in the same way */
 
 enum { V_FREE, V_ATTACK, V_DECAY, V_SUSTAIN, V_RELEASE };
 struct voice {
     uint8_t stage;
+    uint8_t cutting;                     /* from frame `cut` of this block on, `fade` goes to 0 and the voice ends */
     uint32_t delay;                      /* frames of this block before it starts */
+    uint32_t cut;
     uint32_t held;                       /* frames since it started */
-    uint32_t hold;
     uint32_t serial;                     /* the order it started in: the oldest is taken first */
-    float phase, step, gain, env, release_step;
+    float phase, env, fade;
+    float from, slope, to, at, length;   /* the line that env follows in this stage: at counts its frames */
+    struct sound sound;
 };
 static struct voice voices[VOICES];      /* the audio interrupt's own, as everything below */
+static struct voice fading[FADING];      /* voices that another note took, on their way out */
 static uint32_t serial;
-static uint8_t generation_seen;
+static uint8_t generation_seen, panics_seen;
 static uint32_t block_clock;             /* clock24 at the start of this block, as the timeline has it */
 static float block_frac;                 /* and the fraction of a count */
 static uint32_t blocks_locked;           /* 0: no timeline yet */
 
 /* ------------------------------------------------------------- main loop --- */
-/* A note into the waiting room. 0: the room is full, and the note is dropped. */
-static int notes_wait(uint32_t clock, int at_once, float pitch, float duration, float gain)
+static float frames_of(float seconds) { return fm_maxf(seconds, SHORTEST) * AUDIO_RATE; }
+
+/* The level on each side. Without pan both sides are at full level, as Strudel's mono sounds; with it, Web Audio's
+ * equal-power law for a mono sound, so that the centre is 3 dB down on each side (protocol.md, section 8). */
+static void place(struct sound *s, const struct controls *c)
 {
+    float level = c->gain * c->postgain * NOTE_LEVEL, turn;
+    s->left = s->right = level;
+    if (c->pan == PAN_NONE)
+        return;
+    turn = fm_minf(c->pan, 1.0f) * 0.5f * FM_PI;
+    s->left = level * fm_cosf(turn);
+    s->right = level * fm_sinf(turn);
+}
+
+/* A note into the waiting room. 0: the room is full, and the note is dropped. */
+static int notes_wait(uint32_t clock, int at_once, float pitch, float duration, const struct controls *c)
+{
+    struct sound *s;
     uint32_t k;
     for (k = 0; k < WAITING_ROOM && room[k].full; k++)
         ;
@@ -63,9 +93,14 @@ static int notes_wait(uint32_t clock, int at_once, float pitch, float duration, 
     room[k].generation = generation;
     room[k].at_once = (uint8_t)at_once;
     room[k].clock = clock;
-    room[k].step = 440.0f * fm_exp2f((pitch - 69.0f) / 12.0f) / AUDIO_RATE;
-    room[k].gain = gain;
-    room[k].hold = (uint32_t)(duration * AUDIO_RATE + 0.5f);
+    s = &room[k].sound;
+    s->step = 440.0f * fm_exp2f((pitch - 69.0f) / 12.0f) / AUDIO_RATE;
+    s->hold = (uint32_t)(duration * AUDIO_RATE + 0.5f);
+    s->attack = frames_of(c->attack);
+    s->decay = frames_of(c->decay);
+    s->sustain = fm_minf(c->sustain, 1.0f);
+    s->release = frames_of(c->release);
+    place(s, c);
     PUBLISH();
     room[k].full = 1;
     return 1;
@@ -76,6 +111,13 @@ static void notes_release(void)
 {
     PUBLISH();
     generation++;
+}
+
+/* The same, but every note ends in FADE frames, whatever its release. */
+static void notes_panic(void)
+{
+    notes_release();
+    panics++;
 }
 
 /* ------------------------------------------------------- audio interrupt --- */
@@ -123,12 +165,44 @@ static struct voice *voice_for(void)
     return best;
 }
 
+/* a stage of the envelope: a line from where it is to `to` */
+static void go(struct voice *v, uint8_t stage, float to, float frames)
+{
+    v->stage = stage;
+    v->from = v->env;
+    v->to = to;
+    v->slope = (to - v->env) / frames;
+    v->at = 0.0f;
+    v->length = frames;
+}
+
 static void release_voice(struct voice *v)
 {
-    if (v->stage == V_FREE || v->stage == V_RELEASE)
+    if (v->stage != V_FREE && v->stage != V_RELEASE)
+        go(v, V_RELEASE, 0.0f, v->sound.release);
+}
+
+/* the voice fades to its end from this frame of the block on */
+static void cut_voice(struct voice *v, uint32_t frame)
+{
+    if (v->stage == V_FREE || v->cutting)
         return;
-    v->stage = V_RELEASE;
-    v->release_step = v->env / (RELEASE * AUDIO_RATE);
+    v->cutting = 1;
+    v->cut = frame;
+}
+
+/* What another note takes away from v at this frame goes on in `fading`, so that it does not click. */
+static void fade_out(const struct voice *v, uint32_t frame)
+{
+    uint32_t k;
+    if (v->stage == V_FREE || v->env <= 0.0f)
+        return;                          /* silent, or not yet started */
+    for (k = 0; k < FADING; k++)
+        if (fading[k].stage == V_FREE) {
+            fading[k] = *v;
+            cut_voice(&fading[k], frame);
+            return;
+        }
 }
 
 /* the notes whose time falls in this block of `frames`, into voices */
@@ -141,9 +215,17 @@ static void start_notes(uint32_t frames)
         for (k = 0; k < VOICES; k++)
             release_voice(&voices[k]);
     }
+    g = panics;
+    if (g != panics_seen) {
+        panics_seen = g;
+        for (k = 0; k < VOICES; k++)
+            cut_voice(&voices[k], 0);
+    }
+    g = generation_seen;
     for (k = 0; k < WAITING_ROOM; k++) {
         struct waiting *w = &room[k];
         struct voice *v;
+        uint32_t delay;
         float at;
         if (!w->full)
             continue;
@@ -155,69 +237,77 @@ static void start_notes(uint32_t frames)
         at = w->at_once ? 0.0f : (float)(int32_t)(w->clock - block_clock) / CLOCK_PER_FRAME;
         if (at >= (float)frames)
             continue;                    /* a later block's */
+        delay = at > 0.0f ? (uint32_t)(at + 0.5f) : 0u;
+        if (delay >= frames)
+            delay = frames - 1u;
         v = voice_for();
-        v->stage = V_ATTACK;
-        v->delay = at > 0.0f ? (uint32_t)(at + 0.5f) : 0u;
-        if (v->delay >= frames)
-            v->delay = frames - 1u;
+        fade_out(v, delay);
+        v->sound = w->sound;
+        v->delay = delay;
         v->held = 0;
-        v->hold = w->hold;
         v->serial = serial++;
-        v->phase = 0.0f;
-        v->step = w->step;
-        v->gain = w->gain * NOTE_LEVEL;
-        v->env = 0.0f;
+        v->phase = v->env = 0.0f;
+        v->cutting = 0;
+        v->fade = 1.0f;
+        go(v, V_ATTACK, 1.0f, v->sound.attack);
         PUBLISH();
         w->full = 0;
     }
 }
 
-/* the envelope one frame on: linear segments, as Strudel's synths */
+/* The envelope one frame on: linear segments, as Strudel's synths. Each is worked out from its start, so that a long one
+ * does not gather rounding errors. */
 static float envelope(struct voice *v)
 {
-    switch (v->stage) {
-    case V_ATTACK:
-        v->env += 1.0f / (ATTACK * AUDIO_RATE);
-        if (v->env >= 1.0f)
-            v->env = 1.0f, v->stage = V_DECAY;
-        break;
-    case V_DECAY:
-        v->env -= (1.0f - SUSTAIN) / (DECAY * AUDIO_RATE);
-        if (v->env <= SUSTAIN)
-            v->env = SUSTAIN, v->stage = V_SUSTAIN;
-        break;
-    case V_RELEASE:
-        v->env -= v->release_step;
-        if (v->env <= 0.0f)
-            v->env = 0.0f, v->stage = V_FREE;
-        break;
-    default:
-        break;
+    if (v->stage != V_SUSTAIN) {
+        v->at += 1.0f;
+        v->env = v->from + v->slope * v->at;
+        if (v->at >= v->length) {
+            v->env = v->to;
+            if (v->stage == V_ATTACK)
+                go(v, V_DECAY, v->sound.sustain, v->sound.decay);
+            else if (v->stage == V_DECAY && v->env > 0.0f)
+                v->stage = V_SUSTAIN;
+            else
+                v->stage = V_FREE;       /* released, or decayed to nothing */
+        }
     }
-    if (v->stage != V_RELEASE && v->stage != V_FREE && ++v->held >= v->hold)
+    if (v->stage != V_RELEASE && v->stage != V_FREE && ++v->held >= v->sound.hold)
         release_voice(v);                /* (a note shorter than its attack is released from where it got to) */
     return v->env;
 }
 
-/* adds this block of the timed notes to mix, one value a frame */
-static void notes_render(float *mix, uint32_t frames)
+/* adds this block of one voice to the mix */
+static void voice_render(struct voice *v, float *left, float *right, uint32_t frames)
 {
-    uint32_t k, i;
+    uint32_t i;
+    for (i = v->delay; i < frames && v->stage != V_FREE; i++) {
+        float x = (2.0f * v->phase - 1.0f + round_jump(v->phase, v->sound.step)) * envelope(v);
+        if (v->cutting && i >= v->cut) {
+            v->fade -= 1.0f / (float)FADE;
+            if (v->fade <= 0.0f)
+                v->fade = 0.0f, v->stage = V_FREE;
+            x *= v->fade;
+        }
+        left[i] += x * v->sound.left;
+        right[i] += x * v->sound.right;
+        v->phase += v->sound.step;
+        if (v->phase >= 1.0f)
+            v->phase -= 1.0f;
+    }
+    v->delay = v->cut = 0;
+}
+
+/* adds this block of the timed notes to the mix, one value a frame on each side */
+static void notes_render(float *left, float *right, uint32_t frames)
+{
+    uint32_t k;
     timeline(frames);
     start_notes(frames);
-    for (k = 0; k < VOICES; k++) {
-        struct voice *v = &voices[k];
-        if (v->stage == V_FREE)
-            continue;
-        for (i = v->delay; i < frames && v->stage != V_FREE; i++) {
-            float e = envelope(v);
-            mix[i] += (2.0f * v->phase - 1.0f + round_jump(v->phase, v->step)) * e * v->gain;
-            v->phase += v->step;
-            if (v->phase >= 1.0f)
-                v->phase -= 1.0f;
-        }
-        v->delay = 0;
-    }
+    for (k = 0; k < VOICES; k++)
+        voice_render(&voices[k], left, right, frames);
+    for (k = 0; k < FADING; k++)
+        voice_render(&fading[k], left, right, frames);
 }
 
 /* -------------------------------------------------------- simulator only --- */

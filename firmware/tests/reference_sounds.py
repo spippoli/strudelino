@@ -26,28 +26,84 @@ class Reference(NamedTuple):
     name: str                                      # of its files too
     aliasing: str | None                           # its kind in limits.ALIASING. None: a noise, in limits.SLOPES
     lowest: int                                    # the MIDI notes it is used for, up to the limit's highest
-    phrase: tuple                                  # the approved render: (start in s, MIDI note, duration, gain)
+    phrase: tuple                                  # the approved render: (start in s, MIDI note, duration, gain), and
+                                                   # the controls of that note alone, if it has any
     controls: dict                                 # what protocol.note() needs to play it
+    held: dict = {}                                # the controls that differ in the notes measured: a filter held open
+    highest: int = 127                             # the last MIDI note it is used for, if before the limit's
 
 
 LOW_TO_HIGH = ((0, 33, 0.2, 0.8), (0.25, 45, 0.2, 0.8), (0.5, 57, 0.2, 0.8), (0.75, 69, 0.2, 0.8), (1, 88, 0.2, 0.8))
 STILL = {"drift": 0}                               # what is off the harmonics is then aliasing, not drift
 
+
+
+# ------------------------------------------------------------------ through the low-pass ---
+# The patterns of https://github.com/spippoli/strudelino/issues/7 that need the filter, as far as today's controls play
+# them, with the numbers of their prototypes in Strudel's units. Sawtooths stand in for the supersaws, and what no
+# control plays yet is left out: the stab's hpf, delay and reverb, and the garage bass's heavier drive. Measured on held
+# notes with the filter as open as the pattern opens it, where it aliases most.
+def steps(bpm, notes):
+    """A phrase from (step, MIDI note, length in steps, gain, the note's own controls): 16 steps a bar."""
+    step = 60 / bpm / 4
+    return tuple((round(at * step, 6), pitch, round(length * step, 6), gain, own) for at, pitch, length, gain, own in notes)
+
+
+def acidenv(x):
+    """What acidenv(x), of https://github.com/switchangel/strudel-scripts, asks for: only its values, as it has no licence."""
+    return {"lpf": 100, "lpenv": 9 * x, "lpsustain": 0.2, "lpdecay": 0.12, "lpq": 2, "lpattack": 0.001, "lprelease": 0.01}
+
+
+LINE = (33, 33, 45, 33, 36, 33, 33, 48, 33, 45, 33, 31, 33, 36, 43, 45)
+ACCENTS = (0, 2, 6, 9, 12, 15)
+STILL_FILTER = {**STILL, "lpenv": 0, "attack": 0.001, "decay": 0.001, "sustain": 1, "release": 0.01}
+
+
+def filtered(name, bpm, notes, controls, opened, highest=127):
+    return Reference(name, "without fuzz", 33, steps(bpm, notes), {"sound": "sawtooth", **controls},
+                     {**STILL_FILTER, "lpf": opened}, highest)
+
+
+LOW_PASS = [
+    filtered("lowpass", 120, [(2 * k, 33, 2, 0.8, {}) for k in range(8)],     # note("a1*8").lpf(800).lpq(8).lpenv(3)
+             {"lpf": 800, "lpq": 8, "lpenv": 3, "lpattack": 0.005, "lpdecay": 0.14, "lpsustain": 0, "lprelease": 0.1, **STILL},
+             6400),
+    filtered("acid", 130, [(k, p, 1, 0.8, acidenv((k + 1) / 16)) for k, p in enumerate(LINE)], STILL, 20000),
+    filtered("techno_line", 134, [(k, p, 0.6, 0.8 if k in ACCENTS else 0.5, {"lpf": 190 * 2 ** (3 * k / 15)})
+                                  for k, p in enumerate(LINE)],
+             {"lpq": 14, "lpenv": 2.6, "lpattack": 0.001, "lpdecay": 0.2, "lpsustain": 0, "lprelease": 0.05,
+              "attack": 0.002, "decay": 0.3, "sustain": 0.25, "release": 0.03}, 9216),
+    filtered("techno_stab", 134, [(at, p, 1.1, 0.3, {}) for at in (0, 3, 6, 10) for p in (45, 57, 60, 64, 69)],
+             {"lpf": 2600, "lpq": 0, "lpenv": 1.5, "lpattack": 0.001, "lpdecay": 0.22, "lpsustain": 0, "lprelease": 0.05,
+              "attack": 0.001, "decay": 0.5, "sustain": 0.5, "release": 0.05}, 7354),
+    filtered("trance_chords", 138, [(k, p, 0.75, 0.25, {"lpf": 700 * 2 ** (3.6 * k / 15)})
+                                    for k in (0, 2, 3, 5, 6, 8, 10, 11, 13, 14, 15) for p in (57, 60, 64, 69)],
+             {"lpq": 0, "lpenv": 0.8, "lpattack": 0.003, "lpdecay": 0.26, "lpsustain": 0, "lprelease": 0.1,
+              "attack": 0.003, "decay": 0.5, "sustain": 0.6, "release": 0.1}, 14776),
+    # two sawtooths 22 cents apart, and a second line with the sine an octave below
+    filtered("garage_bass", 132, [(at + (0.3 if at % 2 else 0), p + shift, length, gain, own)
+                                  for at, length, p in ((0, 2, 41), (3, 1, 41), (6, 3, 44), (11, 1.5, 39), (14, 1.5, 41))
+                                  for shift, gain, own in ((-0.11, 0.35, {}), (0.11, 0.35, {}), (-12, 0.4, {"sound": "sine"}))],
+             {"lpf": 260, "lpq": 1, "lpenv": 2, "lpattack": 0.003, "lpdecay": 0.26, "lpsustain": 0, "lprelease": 0.05,
+              "attack": 0.003, "decay": 0.6, "sustain": 0.75, "release": 0.05}, 1040, 57),
+]
+
 REFERENCES = [
     *(Reference(name, "without fuzz", 33, LOW_TO_HIGH, {"sound": name, **STILL})
       for name in ("sawtooth", "triangle", "square", "pulse", "sine")),
     *(Reference(name, None, 60, ((0, 60, 0.5, 0.8),), {"sound": name}) for name in limits.SLOPES),
+    *LOW_PASS,
 ]
 
 
 def render(path, notes, controls, seconds, bits=24):
-    """Records `seconds` of the Device playing notes, (start, MIDI note, duration, gain), into a WAV."""
+    """Records `seconds` of the Device playing notes, as in a Reference's phrase, into a WAV."""
     path.parent.mkdir(parents=True, exist_ok=True)
     now, events = 0, [(100, protocol.hello(0, 1, SESSION))]
     events += [(t, protocol.answer(SESSION, 99, 0)) for t in range(2000, int(1000 * seconds), 2000)]
-    for seq, (start, pitch, duration, gain) in enumerate(notes):
+    for seq, (start, pitch, duration, gain, *own) in enumerate(notes):
         at = round(1000 * (FIRST + start))
-        record = protocol.note(4 * at, pitch, duration, gain, **controls)
+        record = protocol.note(4 * at, pitch, duration, gain, **{**controls, **(own[0] if own else {})})
         events.append((at - 100, protocol.bundle(SESSION, seq, record)))
     lines = ["master 4096", f"{'record24' if bits == 24 else 'record'} {path.name}"]
     for at, frame in sorted(events, key=lambda e: e[0]):
@@ -67,7 +123,7 @@ def render(path, notes, controls, seconds, bits=24):
 def held(reference, pitch):
     """A steady stretch of one long note at full gain, (left, right, rate): sound.WINDOW samples, after its decay."""
     path = OUT / "measured" / reference.name / f"{pitch:.3f}.wav"
-    left, right, rate = sound.read_stereo(render(path, [(0, pitch, 0.9, 1)], reference.controls, FIRST + 1))
+    left, right, rate = sound.read_stereo(render(path, [(0, pitch, 0.9, 1)], {**reference.controls, **reference.held}, FIRST + 1))
     first = round((FIRST + 0.12) * rate)
     left, right = left[first:first + sound.WINDOW], right[first:first + sound.WINDOW]
     assert len(left) == sound.WINDOW
@@ -124,7 +180,7 @@ def misses(kind, aliasing, noise):
 
 def play_phrase(reference):
     """The render to compare with the approved one."""
-    end = max(start + duration for start, _, duration, _ in reference.phrase)
+    end = max(start + duration for start, _, duration, *_ in reference.phrase)
     return render(OUT / "sounds" / f"{reference.name}.wav", reference.phrase, reference.controls, FIRST + end + 0.1, 16)
 
 

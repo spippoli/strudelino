@@ -40,8 +40,9 @@ const number = (v: unknown, otherwise: number) => (v === undefined ? otherwise :
 
 export function sound(value: Record<string, unknown>, curve: Curve = linear): Sound | Left {
   const s = String(value.s ?? DEFAULT_SOUND);
-  const kind = SOUNDS.get(s);
-  if (!kind) return { missing: s, planned: PLANNED.has(s) };
+  const name = s.toLowerCase(); // Strudel finds a sound in capitals too
+  const kind = SOUNDS.get(name);
+  if (!kind) return { missing: s, planned: PLANNED.has(name) };
   let pitch: number | undefined;
   const { note, freq } = value;
   if (typeof note === 'string') pitch = midi(note);

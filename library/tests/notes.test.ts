@@ -52,12 +52,14 @@ test("the Synth's basic sounds, with Strudel's short aliases, and triangle witho
     assert.ok(name in SOUNDS, 'the protocol has it');
   }
   assert.deepEqual(['saw', 'tri', 'sqr', 'sin'].map((s) => kind({ s })), ['sawtooth', 'triangle', 'square', 'sine']);
+  assert.deepEqual(['Sawtooth', 'TRI'].map((s) => kind({ s })), ['sawtooth', 'triangle'], 'in capitals too, as in Strudel');
   assert.equal(kind({}), 'triangle');
   assert.deepEqual(sound({ s: 'white' }), { sound: 'white', pitch: 36, gain: 0.8 }, 'a noise needs no note');
 });
 
 test('any other sound is left out and named, and those of the first release are planned', () => {
   for (const s of ['supersaw', 'bd', 'rd']) assert.deepEqual(sound({ note: 'a2', s }), { missing: s, planned: true });
+  assert.deepEqual(sound({ note: 'a2', s: 'BD' }), { missing: 'BD', planned: true }, 'named as it was written');
   for (const s of ['gm_piano', 'crackle', 'constructor']) assert.deepEqual(sound({ note: 'a2', s }), { missing: s, planned: false });
 });
 

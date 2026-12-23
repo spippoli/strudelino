@@ -5,7 +5,7 @@ Each example in this guide was run on the live strudel.cc, with the firmware in 
 
 > **Status: early, not released.** The firmware is not published: it is built from this repository and installed with
 > the developers' tools. The Device plays Strudel's basic synth sounds and supersaws, with their own pitch, length, level,
-> envelope, pan, low-pass filter and Part. What was checked on a real FM-1 is said where it matters; the rest was tested in the
+> envelope, pan, filters and Part. What was checked on a real FM-1 is said where it matters; the rest was tested in the
 > simulator only. What is planned is in the [spec of the first release](spec/first-release.md), not here.
 
 **Contents**
@@ -346,17 +346,40 @@ Without the prebake, the same controls by hand:
 note("a1 a1 a2 a1 c2 a1 a1 g2").fast(2).s("sawtooth").lpf(100).lpenv("<3 5 7 9>").lps(.2).lpd(.12).lpq(2).lino()
 ```
 
+### High-pass and band-pass filters
+
+`hpf` takes away what is below a frequency in Hz, by 12 dB for each octave, and leaves room for the bass and the kick.
+`bpf` keeps a band around a frequency, and takes away what is on both sides by 6 dB for each octave. Both go up to 20000.
+
+```js
+note("<[a2,c3,e3] [g2,b2,d3]>*4").s("supersaw").gain(.4).hpf("<100 400 1600>").lino()
+note("a1*8").s("sawtooth").hpf(800).hpq("<0 6 12 18>").gain(.4).lino()     // hpq is the resonance, 1 when not given
+note("a1*8").s("sawtooth").bpf("<300 800 2000>").bpq(4).lino()            // bpq is how narrow the band is, 1 when not given
+note("a1*8").s("sawtooth").hpf("400:6").bpf("1200:2").lino()              // hpf and hpq, bpf and bpq in one
+note("a2*8").s("supersaw").lpf(2600).lpenv(1.5).hpf(160).gain(.5).lino()  // after the low-pass
+```
+
+The other names are `hp`, `hcutoff` and `hresonance`, `bp`, `bandf` and `bandq`. A note goes through the low-pass first, then
+the high-pass, then the band-pass, whatever the order in the code, and only through those that it has.
+
+- **They sound as in Strudel.** Unlike the Device's low-pass they do not clip, so nothing holds back a strong resonance.
+  `hpq` is in dB, from 0: at 20 what is at the cutoff becomes ten times as loud, so lower the `gain`.
+- `bpq` is not in dB. A higher one gives a narrower band, never a louder one, and at 0 everything comes through.
+- **Their envelopes are not played**: `hpenv`, `bpenv` and the others of the same families. The filter stays still, and the
+  log says so once for each name.
+- With `ftype("24db")` Strudel doubles these two filters too. The Device does not: `ftype` changes only the low-pass.
+
 ### Other controls
 
-The Device plays no other control yet, such as `hpf`, `delay` or `room`. The note plays without it, and the log says so
+The Device plays no other control yet, such as `delay` or `room`. The note plays without it, and the log says so
 once for each name at each evaluation:
 
 ```js
-note("a1*8").s("sawtooth").hpf(500).vowel("a").lino()
+note("a1*8").s("sawtooth").room(.5).vowel("a").lino()
 ```
 
 ```text
-[lino] The Device does not play hpf yet: the notes play without it.
+[lino] The Device does not play room yet: the notes play without it.
 [lino] The Device does not play vowel: the notes play without it.
 ```
 
@@ -513,10 +536,10 @@ evaluation, while a Block with `.lino()` plays.
 | `Another page has the Device ...` | Another tab took the Device. | Reload this page to take it back. |
 | `The Device speaks protocol X (firmware Y) and Strudelino Z speaks W: update ...` | Firmware and Library do not speak the same protocol. Nothing is sent. | Update the side the message names. |
 | `The Device has no sound "bd" yet: its notes are silent.` / `... no sound "gm_piano": ...` | A Block with `.lino()` uses a sound that the Device does not have, yet or at all. | Choose one of [these](#5-sounds). |
-| `The Device does not play hpf yet: the notes play without it.` / `... does not play vowel: ...` | A control that the Device does not have, yet or at all. | Nothing: see [other controls](#other-controls). |
+| `The Device does not play room yet: the notes play without it.` / `... does not play vowel: ...` | A control that the Device does not have, yet or at all. | Nothing: see [other controls](#other-controls). |
 | `The Device plays at most 7 oscillators: notes with a higher unison play with 7.` | A `unison` above 7. | Nothing, or lower it. |
 | `The Device plays unison on supersaw only: the notes of other sounds play without it.` | `unison`, `detune` or `spread` on another sound. | Nothing, or use a [supersaw](#supersaw). |
-| `pan takes a number, not "x": the notes play without it.` | `pan`, `postgain`, `pw`, `unison`, `detune`, `spread`, `drift` or a part of the envelope or of the filter is not a number. | Fix the value. |
+| `pan takes a number, not "x": the notes play without it.` | `pan`, `postgain`, `pw`, `unison`, `detune`, `spread`, `drift` or a part of the envelope or of a filter is not a number. | Fix the value. |
 | `The function given to setGainCurve() does not give a number ...` | Your gain curve fails: the levels are played without it. | Fix the function. |
 | `Strudel's gain curve cannot be read on this page ...` | strudel.cc changed, and `setGainCurve()` has no effect on the Device. The rest works. | Look for a newer version of Strudelino. |
 | `"x" is not a note: it is left out.` | A pitch, octave, gain or velocity that is not a number or a note name. | Fix the value. |
@@ -548,8 +571,8 @@ If the check fails, nothing is said.
 
 ## 16. Limits today
 
-- The basic synth sounds and supersaws only, with level, envelope, pan, the low-pass filter and the controls of
-  [sounds](#5-sounds): no drums, FM, other filters or effects yet. Supersaws are in mono.
+- The basic synth sounds and supersaws only, with level, envelope, pan, the filters and the controls of
+  [sounds](#5-sounds): no drums, FM or effects yet. Supersaws are in mono.
 - Up to eight notes at once.
 - The FM-1's knobs, buttons and screen do not act on the code yet, and its keys play only their own sawtooth.
 - No release: the firmware is installed with the developers' tools, and the only published Library is a trial.

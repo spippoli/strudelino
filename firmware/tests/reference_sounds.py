@@ -60,6 +60,7 @@ def acidenv(x):
 
 
 LINE = (33, 33, 45, 33, 36, 33, 33, 48, 33, 45, 33, 31, 33, 36, 43, 45)
+SCREAM = (57, 57, 69, 57, 60, 57, 57, 67, 57, 69, 57, 55, 57, 60, 67, 69)
 ACCENTS = (0, 2, 6, 9, 12, 15)
 STILL_FILTER = {**STILL, "lpenv": 0, "attack": 0.001, "decay": 0.001, "sustain": 1, "release": 0.01}
 
@@ -91,6 +92,11 @@ LOW_PASS = [
                                   for shift, gain, own in ((-0.11, 0.35, {}), (0.11, 0.35, {}), (-12, 0.4, {"sound": "sine"}))],
              {"lpf": 260, "lpq": 1, "lpenv": 2, "lpattack": 0.003, "lpdecay": 0.26, "lpsustain": 0, "lprelease": 0.05,
               "attack": 0.003, "decay": 0.6, "sustain": 0.75, "release": 0.05}, 1040, 57),
+    # the lead of https://github.com/spippoli/strudelino/issues/31, without its distort, delay and reverb
+    filtered("screaming_ladder", 134, [(k, p, 0.8 if k % 3 else 1.7, 0.8 if k % 16 in (0, 3, 8, 11, 14) else 0.5, {})
+                                       for k, p in enumerate(SCREAM * 2)],
+             {"ftype": 1, "drive": 0.7, "lpf": 900, "lpq": 28, "lpenv": 2.6, "lpattack": 0.001, "lpdecay": 0.13, "lpsustain": 0,
+              "lprelease": 0.05, "attack": 0.001, "decay": 0.5, "sustain": 0.7, "release": 0.05}, 5457),
 ]
 
 REFERENCES = [

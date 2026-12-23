@@ -64,6 +64,8 @@ static const uint8_t control_kind[] = {
     X(13, lpdecay, 0.14f) \
     X(14, lpsustain, 0.0f) \
     X(15, lprelease, 0.1f) \
+    X(16, ftype, 0.0f)   \
+    X(17, drive, 0.69f)  \
     X(27, unison, 5.0f)  \
     X(28, detune, 0.18f) \
     X(29, spread, 0.6f)  \

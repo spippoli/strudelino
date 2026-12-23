@@ -1,11 +1,16 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* The default low-pass: 12 dB an octave, clipping inside its resonance, at twice the audio rate. A voice's wave goes
- * through it before its envelope and level (notes.c), and a note without lpf does not. The sound was chosen in
+/* The two low-pass filters, at twice the audio rate. A voice's wave goes through one of them before its envelope and
+ * level (notes.c), and a note without lpf through none. The sounds were chosen in
  * https://github.com/spippoli/strudelino/issues/7 and the clip in https://github.com/spippoli/strudelino/issues/31.
  *
- * One low-pass pole, then a loop: the clip, a second pole, and back through a high-pass at the same frequency. The way
- * back never carries more than it was given, whatever the clip does, so the filter cannot run away: its feedback stays
- * below 2, where it would sing by itself. Included by app.c, after oscillators.c and link.c. */
+ * The default one: 12 dB an octave, clipping inside its resonance. One low-pass pole, then a loop: the clip, a second
+ * pole, and back through a high-pass at the same frequency. The way back never carries more than it was given, whatever
+ * the clip does, so the filter cannot run away: its feedback stays below 2, where it would sing by itself.
+ *
+ * The ladder (ftype 1): 24 dB an octave, four low-pass poles in a row. What comes out goes back to the input, upside down,
+ * and the two clip together: no pole ever gets more than the clip lets through. It would sing from a feedback of 4.
+ *
+ * Included by app.c, after oscillators.c and link.c. */
 
 #define LOWPASS_FRAMES DRIFT_FRAMES      /* the coefficients move in straight lines this long: 0.7 ms */
 #define LOWPASS_TOP 14.287712f           /* octaves above 1 Hz: 20 kHz, Strudel's highest cutoff */
@@ -16,9 +21,17 @@
 #define LOWPASS_LEVEL 0.91f              /* an open filter's sawtooth is as loud as without the filter, at lpq(0) and, by */
 #define LOWPASS_MAKEUP 0.6f              /* this power of the drive, nearly so at every lpq */
 
+#define LADDER_FEEDBACK 0.13f            /* for each unit of lpq, as in Strudel's ladder, and the most, from lpq(30) up: */
+#define LADDER_FEEDBACK_MOST 3.9f        /* any more and it would sing by itself */
+#define LADDER_DRIVE 1.1f                /* what goes into the clip, for each unit of Strudel's gain, exp(drive), */
+#define LADDER_DRIVE_MOST 7.6f           /* whose most is 2000, at this drive */
+#define LADDER_KEPT 0.35f                /* and more of it with more feedback, which takes away from the lows */
+#define LADDER_LEVEL 0.9f                /* an open ladder is about as loud as no filter, at every drive */
+#define LADDER_SLOPE 0.97877f            /* the clip's own at 0, as its halves differ, for even harmonics */
+
 /* what the filter needs of its note, worked out by the main loop */
 struct lowpass_note {
-    uint8_t on;
+    uint8_t on, ladder;
     uint8_t binding;                     /* whose knob moves the cutoff: NO_BINDING for none */
     uint32_t moves;                      /* knob_moves when the note came: it knows of those */
     float cutoff;                        /* octaves above 1 Hz */
@@ -29,7 +42,7 @@ struct lowpass_note {
 
 struct lowpass {
     float up[4][2], down[4][2];          /* the halfband filters' */
-    float round[2], pole[3];
+    float round[2], pole[4];
     float w, x, s, out_x, out_s;         /* the last sample at the loop's entry, and the two clips' */
     float G, k, D, dG, dk, dD;           /* the coefficients, and how they move in a sample */
     float cutoff, nearly;                /* octaves, after both smoothings and after the first */
@@ -61,19 +74,36 @@ static float lowpass_wanted(const struct lowpass_note *s)   /* the cutoff, or it
 
 /* --------------------------------------------------------------- main loop --- */
 /* level: the wave's own, which decides how hard it drives the clip */
+static void default_note(struct lowpass_note *s, const struct controls *c, float level)
+{
+    float drive = fm_maxf(LOWPASS_DRIVE * fm_exp2f(c->lpq * -0.25f), LOWPASS_DRIVE_LEAST);
+    s->feedback = 2.0f - fm_db2lin(-c->lpq);   /* lpq is the peak in dB, as Web Audio's */
+    s->drive = drive * level;
+    s->level = LOWPASS_LEVEL * fm_powf(LOWPASS_DRIVE / drive, LOWPASS_MAKEUP);
+}
+
+static void ladder_note(struct lowpass_note *s, const struct controls *c, float level)
+{
+    float k = fm_minf(LADDER_FEEDBACK * c->lpq, LADDER_FEEDBACK_MOST), through;
+    s->feedback = k;
+    s->drive = LADDER_DRIVE * fm_expf(fm_minf(c->drive, LADDER_DRIVE_MOST)) * (1.0f + LADDER_KEPT * k) * level;
+    through = s->drive / (1.0f + k);     /* of the lows, if nothing clipped */
+    s->level = LADDER_LEVEL * level * fm_sqrtf(1.0f + through * through) / through;
+}
+
 static void lowpass_note(struct lowpass_note *s, const struct controls *c, float level, float hold)
 {
-    float drive;
     s->on = c->lpf > 0.0f;
     if (!s->on)
         return;
     s->binding = c->lpf_binding;
     s->moves = knob_moves;
     s->cutoff = fm_log2f(c->lpf);
-    s->feedback = 2.0f - fm_db2lin(-c->lpq);   /* lpq is the peak in dB, as Web Audio's */
-    drive = fm_maxf(LOWPASS_DRIVE * fm_exp2f(c->lpq * -0.25f), LOWPASS_DRIVE_LEAST);
-    s->drive = drive * level;
-    s->level = LOWPASS_LEVEL * fm_powf(LOWPASS_DRIVE / drive, LOWPASS_MAKEUP);
+    s->ladder = c->ftype == 1.0f;
+    if (s->ladder)
+        ladder_note(s, c, level);
+    else
+        default_note(s, c, level);
     s->env = c->lpenv;
     s->attack = fm_maxf(c->lpattack * AUDIO_RATE, 1.0f);
     s->decay = fm_maxf(c->lpdecay * AUDIO_RATE, 1.0f);
@@ -126,7 +156,17 @@ static float lowpass_envelope(struct lowpass *f, const struct lowpass_note *s, i
  * weaker, up to 3 semitones at 5 kHz: g and k make up for it exactly, at the resonance. */
 static void lowpass_tune(const struct lowpass_note *s, float octaves, float *G, float *k, float *D)
 {
-    float t = fm_tanf(fm_exp2f(octaves) * (FM_PI / (2.0f * AUDIO_RATE))), g = t * (t + fm_sqrtf(1.0f + t * t));
+    float turn = fm_exp2f(octaves) * (FM_PI / (2.0f * AUDIO_RATE)), t = fm_tanf(turn), root = fm_sqrtf(1.0f + t * t), g;
+    if (s->ladder) {                     /* its poles share what the clip leaves of half a turn */
+        float q = fm_tanf(0.25f * (FM_PI - turn)), pole = 1.0f + q * q, G2;
+        g = t / q;
+        *G = g / (1.0f + g);
+        G2 = *G * *G;
+        *k = s->feedback * (0.25f / LADDER_SLOPE) * pole * pole * root;
+        *D = 1.0f / (1.0f + (0.5f * LADDER_SLOPE) * *k * G2 * G2);
+        return;
+    }
+    g = t * (t + root);
     *G = g / (1.0f + g);
     *k = s->feedback * (1.0f + t * t);
     *D = 1.0f / (1.0f - 0.5f * *k * *G * (1.0f - *G));
@@ -182,16 +222,26 @@ static inline float all_pass(float z[2], float a, float x)
     return y;
 }
 
-/* n frames of a wave, in place: at most what is left of the line */
-static void lowpass_run(struct lowpass *f, const struct lowpass_note *s, float *wave, uint32_t n)
+static inline void twice(struct lowpass *f, float x, float two[2])     /* a sample at the audio rate to two */
+{
+    two[0] = all_pass(f->up[2], halfband[2], all_pass(f->up[0], halfband[0], x));
+    two[1] = all_pass(f->up[3], halfband[3], all_pass(f->up[1], halfband[1], x));
+}
+
+static inline float once(struct lowpass *f, const float two[2])        /* and back, at twice the level */
+{
+    return all_pass(f->down[2], halfband[2], all_pass(f->down[0], halfband[0], two[1])) +
+           all_pass(f->down[3], halfband[3], all_pass(f->down[1], halfband[1], two[0]));
+}
+
+static void default_run(struct lowpass *f, const struct lowpass_note *s, float *wave, uint32_t n)
 {
     float p0 = f->round[0], p1 = f->round[1], z0 = f->pole[0], z1 = f->pole[1], z2 = f->pole[2];
     float w = f->w, G = f->G, k = f->k, D = f->D, level = 0.5f * s->level;
     uint32_t i, j;
     for (i = 0; i < n; i++) {
         float two[2];
-        two[0] = all_pass(f->up[2], halfband[2], all_pass(f->up[0], halfband[0], wave[i]));
-        two[1] = all_pass(f->up[3], halfband[3], all_pass(f->up[1], halfband[1], wave[i]));
+        twice(f, wave[i], two);
         for (j = 0; j < 2; j++) {
             float H = 1.0f - G, t, y;
             p0 += (two[j] - p0) * LOWPASS_ROUND;
@@ -205,9 +255,46 @@ static void lowpass_run(struct lowpass *f, const struct lowpass_note *s, float *
             two[j] = clip(1.5f * y, &f->out_x, &f->out_s);
             G += f->dG, k += f->dk, D += f->dD;
         }
-        wave[i] = level * (all_pass(f->down[2], halfband[2], all_pass(f->down[0], halfband[0], two[1])) +
-                           all_pass(f->down[3], halfband[3], all_pass(f->down[1], halfband[1], two[0])));
+        wave[i] = level * once(f, two);
     }
     f->round[0] = p0, f->round[1] = p1, f->pole[0] = z0, f->pole[1] = z1, f->pole[2] = z2;
     f->w = w, f->G = G, f->k = k, f->D = D;
+}
+
+static void ladder_run(struct lowpass *f, const struct lowpass_note *s, float *wave, uint32_t n)
+{
+    float p0 = f->round[0], p1 = f->round[1], z0 = f->pole[0], z1 = f->pole[1], z2 = f->pole[2], z3 = f->pole[3];
+    float w = f->w, G = f->G, k = f->k, D = f->D, level = 0.5f * s->level;
+    uint32_t i, j;
+    for (i = 0; i < n; i++) {
+        float two[2];
+        twice(f, wave[i], two);
+        for (j = 0; j < 2; j++) {
+            float G2 = G * G, back, t, y;
+            p0 += (two[j] - p0) * LOWPASS_ROUND;
+            p1 += (p0 - p1) * LOWPASS_ROUND;
+            /* what comes back now: the poles' own, and what the averaged clip still has of the last sample */
+            back = (1.0f - G) * (((z0 * G + z1) * G + z2) * G + z3) + (0.5f * LADDER_SLOPE) * G2 * G2 * w;
+            w = (s->drive * p1 - k * back) * D;
+            y = clip(w + 0.12f, &f->x, &f->s) - 0.1191449f;
+            t = (y - z0) * G, y = t + z0, z0 = y + t;
+            t = (y - z1) * G, y = t + z1, z1 = y + t;
+            t = (y - z2) * G, y = t + z2, z2 = y + t;
+            t = (y - z3) * G, y = t + z3, z3 = y + t;
+            two[j] = clip(1.2f * y, &f->out_x, &f->out_s);
+            G += f->dG, k += f->dk, D += f->dD;
+        }
+        wave[i] = level * once(f, two);
+    }
+    f->round[0] = p0, f->round[1] = p1, f->pole[0] = z0, f->pole[1] = z1, f->pole[2] = z2, f->pole[3] = z3;
+    f->w = w, f->G = G, f->k = k, f->D = D;
+}
+
+/* n frames of a wave, in place: at most what is left of the line */
+static void lowpass_run(struct lowpass *f, const struct lowpass_note *s, float *wave, uint32_t n)
+{
+    if (s->ladder)
+        ladder_run(f, s, wave, n);
+    else
+        default_run(f, s, wave, n);
 }

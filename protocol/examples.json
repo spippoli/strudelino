@@ -472,6 +472,79 @@
       }
     },
     {
+      "name": "a pitch envelope alone: it rises to the note from below, and its pdecay is 0",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 28 01 00 11 01 27 08 01 51 00 4F 5E 16 4C 00 17 45 14 18 00 00 45 F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 40,
+        "records": [
+          {
+            "record": "note",
+            "part": 1,
+            "time": 5000,
+            "sound": "sawtooth",
+            "pitch": 81,
+            "duration": 0.5,
+            "controls": {
+              "penv": 12,
+              "pattack": 0.2,
+              "pdecay": 0
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "a stab that slides: with pdecay the pitch starts at the note, goes to penv in 1 ms and comes back",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 29 01 00 11 02 28 50 04 45 00 47 5E 16 39 00 17 08 01 18 3D 14 1D F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 41,
+        "records": [
+          {
+            "record": "note",
+            "part": 2,
+            "time": 5200,
+            "sound": "square",
+            "pitch": 69,
+            "duration": 0.25,
+            "controls": {
+              "penv": -7,
+              "pattack": 0.001,
+              "pdecay": 0.1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "a vibrato at its default depth, which is not sent",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 2A 01 00 0B 01 2A 18 03 45 00 4F 5E 19 04 00 0D F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 42,
+        "records": [
+          {
+            "record": "note",
+            "part": 1,
+            "time": 5400,
+            "sound": "triangle",
+            "pitch": 69,
+            "duration": 0.5,
+            "controls": {
+              "vib": 4
+            }
+          }
+        ]
+      }
+    },
+    {
       "name": "a supersaw with its oscillator controls and drift; pulse width",
       "direction": "to device",
       "bytes": "F0 7D 55 10 24 34 06 01 00 14 02 03 74 02 39 00 54 35 1B 00 07 1C 00 26 1D 33 19 1F 0A 00 01 00 0B 03 03 74 05 2D 00 54 35 1E 13 19 3F F7",

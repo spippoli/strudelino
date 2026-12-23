@@ -235,7 +235,7 @@ export function load(
     if (sharing) {
       warn(`part ${sharing}`, `No Part is left for ${sharing}: the Device has ${PARTS} synth Parts. It shares Part ${part}.`);
     }
-    const c = controls(value, curve);
+    const c = controls(value, curve, s.sound);
     for (const { key, message } of c.messages) warn(key, message);
     found.play({ at: at + latency, part, sound: s.sound, pitch: s.pitch, duration: Number(hap.duration) / cps, gain: s.gain, controls: c.controls });
   };

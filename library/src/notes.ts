@@ -17,11 +17,11 @@ export type Left = { missing: string; planned: boolean } | { invalid: string };
 
 /** The names of the sounds in Strudel, its short aliases too, and in protocol.ts. To play one more: out of PLANNED. */
 const SOUNDS = new Map<string, SoundName>(Object.entries({
-  sawtooth: 'sawtooth', saw: 'sawtooth', triangle: 'triangle', tri: 'triangle', square: 'square', sqr: 'square',
-  sine: 'sine', sin: 'sine', pulse: 'pulse', white: 'white', pink: 'pink', brown: 'brown',
+  sawtooth: 'sawtooth', saw: 'sawtooth', supersaw: 'supersaw', triangle: 'triangle', tri: 'triangle',
+  square: 'square', sqr: 'square', sine: 'sine', sin: 'sine', pulse: 'pulse', white: 'white', pink: 'pink', brown: 'brown',
 }));
 /** Sounds the Device will play (docs/spec/first-release.md, section 1), but does not yet. */
-const PLANNED = new Set('supersaw bd sd hh oh cp rim lt mt ht cr rd'.split(' '));
+const PLANNED = new Set('bd sd hh oh cp rim lt mt ht cr rd'.split(' '));
 const DEFAULT_SOUND = 'triangle'; // Strudel's, when a note has no s
 const DEFAULT_NOTE = 36; // Strudel's synths, when a note has neither note nor freq
 const HIGHEST = 127.99; // a pitch travels as a small: 0 to 127.99

@@ -91,7 +91,7 @@ async function strudel(device: Simulator, downloadMs = 0) {
     evalError: () => page.evaluate(() => (globalThis as any).strudelMirror.repl.state.evalError?.message as string | undefined),
     connected: () => until('the connection', async () => (await log()).some((line) => line.startsWith('[lino] Connected'))),
     /** our messages that say something went wrong */
-    problems: async () => (await log()).filter((line) => /^\[lino\].*(no sound|not a note|does not play|takes a number|gain curve|setGainCurve|No Part|Too many|missing|Missing|never|late|damaged)/.test(line)),
+    problems: async () => (await log()).filter((line) => /^\[lino\].*(no sound|not a note|does not play|plays at most|supersaw only|takes a number|gain curve|setGainCurve|No Part|Too many|missing|Missing|never|late|damaged)/.test(line)),
   };
 }
 
@@ -191,6 +191,11 @@ const CONTROLS: [string, Record<string, number>, string[]?][] = [
   [`setGainCurve(x => x)\n${A2}.gain(.5).velocity(.5).postgain(.5).lino()`, { gain: 0.25, postgain: 0.5 }],
   [`${A2}.pw(.3).drift(12).lino()`, { pw: 0.3, drift: 12 }],
   [`${A2}.set(drift("<0>")).lino()`, { drift: 0 }],
+  [`note("a2*8").s("supersaw").lino()`, {}],
+  [`note("a2*8").s("supersaw").unison(3).det(.4).spread(.2).lino()`, { unison: 3, detune: 0.4, spread: 0.2 }],
+  [`note("a2*8").s("supersaw").unison(9).lino()`, { unison: 7 }, ['[lino] The Device plays at most 7 oscillators: notes with a higher unison play with 7.']],
+  [`${A2}.unison(3).detune(.4).spread(.2).lino()`, {}, ['unison', 'detune', 'spread'].map(
+    (name) => `[lino] The Device plays ${name} on supersaw only: the notes of other sounds play without it.`)],
   [`${A2}.lpf("500:8").vowel("a").orbit(2).color("red")._scope().lino()`, {}, [
     '[lino] The Device does not play lpf yet: the notes play without it.',
     '[lino] The Device does not play lpq yet: the notes play without it.',
@@ -238,14 +243,19 @@ test("Strudel's names and short aliases choose the sound, and a note without s i
       const names = new Map<number, string>(Object.entries(SOUNDS).map(([name, number]) => [number, name]));
       return [...new Set(sent(device, s.index, from).map((n) => names.get(n.sound)))].sort();
     };
-    const all = ['brown', 'pink', 'pulse', 'sawtooth', 'sine', 'square', 'triangle', 'white'];
-    assert.deepEqual(await heard('bass: note("a2*8").s("sawtooth triangle square sine pulse white pink brown").lino()'), all);
+    const all = ['brown', 'pink', 'pulse', 'sawtooth', 'sine', 'square', 'supersaw', 'triangle', 'white'];
+    assert.deepEqual(await heard('bass: note("a2*9").s("sawtooth supersaw triangle square sine pulse white pink brown").lino()'), all);
     assert.deepEqual(await heard('bass: note("a2*8").s("saw tri sqr sin pulse").lino()'), ['pulse', 'sawtooth', 'sine', 'square', 'triangle']);
     assert.deepEqual(await heard('note("a2*8").lino()'), ['triangle']);
     const guide = readFileSync(new URL('../../docs/usage.md', import.meta.url), 'utf8');
-    const example = [...guide.matchAll(/```js\n([^]*?)```/g)].map(([, code]) => code!).find((code) => code.includes('s("white*8")'));
+    const examples = [...guide.matchAll(/```js\n([^]*?)```/g)].map(([, code]) => code!);
+    const example = examples.find((code) => code.includes('s("white*8")'));
     const played = await heard(example!);
     assert.ok(played.includes('white') && played.length > 1, `both lines of the guide's example play: ${played}`);
+    const chords = examples.find((code) => code.includes('s("supersaw")'));
+    assert.deepEqual(await heard(chords!), ['supersaw']);
+    const pitches = new Set(sent(device, s.index, device.time - 2000).map((n) => n.pitch));
+    assert.ok(pitches.has(57) && pitches.size > 3, `the chords and the lead of the guide's supersaws play: ${[...pitches]}`);
     assert.deepEqual(await s.problems(), []);
     assert.deepEqual(s.errors, []);
   } finally {
@@ -259,8 +269,10 @@ test("each sound is as loud on the Device as in Strudel, against the sawtooth", 
   try {
     const s = await strudel(device);
     const levels: Record<string, [strudel: number, device: number]> = {};
-    for (const name of ['sawtooth', 'triangle', 'square', 'sine', 'pulse', 'white', 'pink', 'brown']) {
-      const code = `note("a2 ~").s("${name}").sustain(1).gain(.5)`;
+    for (const name of ['sawtooth', 'supersaw', 'triangle', 'square', 'sine', 'pulse', 'white', 'pink', 'brown']) {
+      // (a supersaw with fast beats, or its level would depend on the moment, and in the centre, as the page is heard in mono)
+      const own = name === 'supersaw' ? '.octave(2).detune(2).spread(0)' : '';
+      const code = `note("a2 ~").s("${name}")${own}.sustain(1).gain(.5)`;
       await s.evaluate(LOAD + code);
       await wait(1500); // (the sound before ends)
       const strudels = await s.page.evaluate(() => (globalThis as any).test.level() as Promise<number>);

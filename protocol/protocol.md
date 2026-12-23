@@ -339,7 +339,7 @@ follow ([tempo](https://github.com/spippoli/strudelino/issues/32)).
 A knob moved the slider of Binding `binding` (0 to 126, numbered by the Library) to `value`, in the kind of `control`.
 Every note, held or waiting, that has `7F control binding` takes the new value at once, smoothed. Other notes are
 unchanged, and the next notes carry the new value themselves. A knob record with a control the Device does not know is
-skipped.
+skipped. So far the Device moves only `lpf` this way: the other controls stay as the note said.
 
 The Library sends a `7F` entry only when the slider feeds the control directly, as in `.lpf(slider(500))`. It answers
 a knob at once and draws later.
@@ -509,6 +509,23 @@ each at `1 / sqrt(unison)` of the level.
 The Library sends these three controls only with a `supersaw`.
 
 The Device plays the sounds of the Synth at Strudel's own balance between them.
+
+The **low-pass** is on only when a note has `lpf`: without it the other low-pass controls do nothing. A stereo sound
+goes through it one side at a time, each with a filter of its own. As in Strudel:
+
+- `lpq` is the height of the resonance at the cutoff, in dB. The default filter also clips inside its resonance, so a
+  strong one grows less than that and stays bounded at every value. A negative `lpq` is sent as 0.
+- The cutoff goes from 20 Hz to 20 kHz. The Library clamps it, and the Device clamps it again after the envelope and a knob.
+- The envelope moves the cutoff between `lpf` and `lpenv` octaves above it. It starts at `lpf`, reaches the top after
+  `lpattack`, then the sustain after `lpdecay`, and goes back to `lpf` over `lprelease` once the note's `duration` ends. A
+  negative `lpenv` runs it backwards: it starts as many octaves above `lpf`, reaches `lpf`, and goes back up.
+- Its lines are straight in octaves. `lpsustain` is a level between the start and the top, in Hz. When `duration` ends
+  during the attack or the decay, the line is the one that reaches, at that moment, the place where a line straight in Hz
+  would be.
+- With `lpf` and any of `lpenv lpattack lpdecay lpsustain lprelease`, the envelope is on. `lpenv` is 1 if not set. If only
+  `lpenv` is set, the others are 0.005, 0.14, 0 and 0.1. Otherwise those not set follow the rule of the amplitude envelope,
+  with the same minima.
+- `lpenv` carries at most 8 octaves. From 80 Hz up, 8 octaves and more all reach 20 kHz.
 
 `fuzz` belongs to the Part: its pan, sends and ducking then come from the Part, not from each note. `delaytime`,
 `delayfeedback` and `roomsize` belong to the single delay and reverb

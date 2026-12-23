@@ -6,6 +6,11 @@
 
 #define APP_NAME "STRUDELINO"
 #define APP_BLOCK 256u                   /* frames per audio block: 5.8 ms */
+#ifdef PLAT_HOST
+#define AUDIO_RATE 44100.0f              /* the simulator renders its blocks at 44.1 kHz */
+#else
+#define AUDIO_RATE 44117.647f            /* the FM-1's own rate */
+#endif
 
 /* Nothing of ours is saved (docs/adr/0008). The panel's calibration belongs to fm1-base. */
 enum { OBJ_PANEL, OBJ_NOBJ };

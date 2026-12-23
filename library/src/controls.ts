@@ -13,6 +13,8 @@ export const linear: Curve = (level) => level;
 /** The controls that Strudel does not have: load() registers them. */
 export const OURS = ['drift'] as const;
 
+const HIGHEST_CUTOFF = 20000; // Hz: Strudel's, for a filter and for the top of its envelope
+
 interface Rule {
   /** the names in a note's value */
   from: readonly string[];
@@ -44,6 +46,17 @@ const PLAYED: readonly Rule[] = [
     to: (values) => {
       const envelope = adsr(values);
       return envelope && { attack: envelope[0], decay: envelope[1], sustain: envelope[2], release: envelope[3] };
+    },
+  },
+  {
+    from: ['cutoff', 'resonance', 'lpenv', 'lpattack', 'lpdecay', 'lpsustain', 'lprelease'], // (createFilter in helpers.mjs)
+    to: ([cutoff, resonance, lpenv, ...envelope]) => {
+      if (cutoff === undefined) return undefined; // the others alone do nothing
+      const filter = { lpf: Math.min(cutoff, HIGHEST_CUTOFF), ...(resonance !== undefined && { lpq: Math.max(0, resonance) }) };
+      const values = adsr(envelope);
+      if (lpenv === undefined && !values) return filter;
+      const [lpattack, lpdecay, lpsustain, lprelease] = values ?? [0.005, 0.14, 0, 0.1];
+      return { ...filter, lpenv: lpenv ?? 1, lpattack, lpdecay, lpsustain, lprelease };
     },
   },
   {
@@ -90,14 +103,14 @@ const names = (list: string) => new Map(list.split(/\s+/).map((entry) => {
 
 /** Controls the Device will play (docs/spec/first-release.md, section 2), but does not yet. */
 const PLANNED = names(
-  'cutoff:lpf resonance:lpq lpenv lpattack lpdecay lpsustain lprelease ftype drive ' +
+  'ftype drive ' +
     'hcutoff:hpf hresonance:hpq bandf:bpf bandq:bpq penv pattack pdecay vib vibmod ' +
     'fmi:fm fmh fmenv fmattack fmdecay fmsustain distort distortvol shape fuzz ' +
     'delay delaytime delaysync delayfeedback room roomsize size:roomsize duckorbit duckattack duckdepth',
 );
 
-/** Controls it will not play, whose name in a note's value is not the one people write. */
-const RENAMED = names('phaserrate:phaser');
+/** Other controls whose name in a note's value is not the one people write: played, or never. */
+const RENAMED = names('cutoff:lpf resonance:lpq phaserrate:phaser');
 
 /**
  * What a note's value holds besides controls of its sound: what the rest of the Library reads (note, s, gain, clip...),
@@ -133,6 +146,7 @@ export function controls(value: Record<string, unknown>, curve: Curve = linear, 
   const messages: Message[] = [];
   const read = (name: string, { only, most }: Rule) => {
     const v = number(value[name]);
+    const written = RENAMED.get(name) ?? name;
     if (v === undefined) return v;
     if (only && only !== sound) {
       messages.push({ key: `only ${name}`, message: `The Device plays ${name} on ${only} only: the notes of other sounds play without it.` });
@@ -143,7 +157,7 @@ export function controls(value: Record<string, unknown>, curve: Curve = linear, 
       return most.value;
     }
     if (Number.isFinite(v)) return v;
-    messages.push({ key: `invalid ${name}`, message: `${name} takes a number, not "${String(value[name])}": the notes play without it.` });
+    messages.push({ key: `invalid ${written}`, message: `${written} takes a number, not "${String(value[name])}": the notes play without it.` });
     return undefined;
   };
   const played: Record<string, number> = Object.assign({}, ...PLAYED.map((rule) => rule.to(rule.from.map((name) => read(name, rule)), curve)));

@@ -38,7 +38,7 @@ class References(unittest.TestCase):
         with ProcessPoolExecutor() as pool:        # (every note of every sound: a minute and more, one by one)
             for reference in (r for r in REFERENCES if r.aliasing):
                 with self.subTest(reference.name):
-                    highest = limits.ALIASING[reference.aliasing][1]
+                    highest = min(reference.highest, limits.ALIASING[reference.aliasing][1])
                     notes = range(reference.lowest, highest + 1)
                     pitches = [sound.noise_pitch(p, RATE) for p in range(reference.lowest + 2, highest - 1, 10)]
                     measured = list(pool.map(measure_held, repeat(reference), [*notes, *pitches],

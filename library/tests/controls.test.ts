@@ -38,6 +38,42 @@ test('parts of adsr() not given, which Strudel sets to undefined, are not set', 
   assert.deepEqual(played({ attack: undefined, decay: undefined, sustain: undefined, release: undefined }), {});
 });
 
+// [what is set besides the cutoff, what Strudel's createFilter makes of it: attack, decay, sustain, release and lpenv]
+const FILTER_ENVELOPES: [Record<string, number>, number[]][] = [
+  [{ lpenv: 3 }, [0.005, 0.14, 0, 0.1, 3]],
+  [{ lpenv: -2 }, [0.005, 0.14, 0, 0.1, -2]],
+  [{ lpenv: 0 }, [0.005, 0.14, 0, 0.1, 0]],
+  [{ lpdecay: 0.2 }, [0.001, 0.2, 0.001, 0.01, 1]],
+  [{ lpattack: 0.2 }, [0.2, 0.001, 1, 0.01, 1]],
+  [{ lpsustain: 0.5, lpenv: 2 }, [0.001, 0.001, 0.5, 0.01, 2]],
+  [{ lprelease: 0.3, lpenv: 2 }, [0.001, 0.001, 1, 0.3, 2]],
+  [{ lpattack: 0, lpdecay: 0, lpsustain: 1.5, lprelease: 0 }, [0.001, 0.001, 1, 0.01, 1]],
+];
+for (const [value, [lpattack, lpdecay, lpsustain, lprelease, lpenv]] of FILTER_ENVELOPES) {
+  test(`${JSON.stringify(value)} on a low-pass is the envelope that Strudel makes`, () => {
+    assert.deepEqual(played({ cutoff: 500, ...value }), { lpf: 500, lpenv, lpattack, lpdecay, lpsustain, lprelease });
+  });
+}
+
+test('the low-pass goes to 20 kHz, and without a cutoff there is none', () => {
+  assert.deepEqual(played({ cutoff: 500 }), { lpf: 500 });
+  assert.deepEqual(played({ cutoff: 500, resonance: 8 }), { lpf: 500, lpq: 8 });
+  assert.deepEqual(played({ cutoff: 22000, resonance: -3 }), { lpf: 20000, lpq: 0 });
+  assert.deepEqual(controls({ ...NOTE, resonance: 8, lpenv: 3, lpattack: 0.1, lpdecay: 0.1, lpsustain: 1, lprelease: 0.1 }), {
+    controls: {}, messages: [],
+  });
+});
+
+test('what is not a number in lpf or lpq is named as people write it', () => {
+  assert.deepEqual(controls({ ...NOTE, cutoff: 'low', resonance: 'much' }), {
+    controls: {},
+    messages: [
+      { key: 'invalid lpf', message: 'lpf takes a number, not "low": the notes play without it.' },
+      { key: 'invalid lpq', message: 'lpq takes a number, not "much": the notes play without it.' },
+    ],
+  });
+});
+
 test('pan goes as it is, also at the centre, which in Strudel is not the same as no pan', () => {
   for (const pan of [0, 0.5, 1]) assert.deepEqual(played({ pan }), { pan });
 });
@@ -94,9 +130,9 @@ test('the text of a number is a number, as in Strudel, and anything else is name
 });
 
 test('controls planned for the Device are "not yet", under the name people write; the others are not played', () => {
-  assert.deepEqual(said({ cutoff: 500, resonance: 8, fmi: 2, room: 0.5, size: 2 }), [
-    'The Device does not play lpf yet: the notes play without it.',
-    'The Device does not play lpq yet: the notes play without it.',
+  assert.deepEqual(said({ hcutoff: 500, hresonance: 8, fmi: 2, room: 0.5, size: 2 }), [
+    'The Device does not play hpf yet: the notes play without it.',
+    'The Device does not play hpq yet: the notes play without it.',
     'The Device does not play fm yet: the notes play without it.',
     'The Device does not play room yet: the notes play without it.',
     'The Device does not play roomsize yet: the notes play without it.',
@@ -119,7 +155,8 @@ test('what is not a control of the sound gives no message', () => {
 test('every planned control of the protocol says "not yet", and every one played says nothing', () => {
   // Strudel's names for the protocol's controls, where they differ; kit is bank, and orbit is only for ducking
   const strudels: Record<string, string> = { lpf: 'cutoff', lpq: 'resonance', hpf: 'hcutoff', hpq: 'hresonance', bpf: 'bandf', bpq: 'bandq', fm: 'fmi' };
-  const silent = ['gain', 'postgain', 'pan', 'orbit', 'attack', 'decay', 'sustain', 'release', 'unison', 'detune', 'spread', 'pw', 'drift', 'kit'];
+  const silent = ['gain', 'postgain', 'pan', 'orbit', 'attack', 'decay', 'sustain', 'release', 'unison', 'detune', 'spread', 'pw', 'drift', 'kit',
+    'lpf', 'lpq', 'lpenv', 'lpattack', 'lpdecay', 'lpsustain', 'lprelease'];
   for (const name of Object.keys(protocol.CONTROLS)) {
     const messages = name === 'kit' ? said({ bank: 'techno' }) : controls({ [strudels[name] ?? name]: 1 }, undefined, 'supersaw').messages.map((m) => m.message);
     assert.deepEqual(messages, silent.includes(name) ? [] : [`The Device does not play ${name} yet: the notes play without it.`]);
@@ -132,6 +169,11 @@ const EXAMPLES: [string, Record<string, unknown>][] = [
   ['postgain, and pan at the centre, which is not the same as no pan', { postgain: 0.5, pan: 0.5 }],
   ['a supersaw with its oscillator controls and drift; pulse width', { unison: 7, detune: 0.3, spread: 0.8, drift: 10 }],
   ['a pulse with its width and no drift, a triangle with more drift', { pw: 0.25, drift: 0 }],
+  ['the default low-pass alone, at 20 kHz, its highest cutoff', { cutoff: 22000 }],
+  ['the default low-pass with resonance and an envelope, as lpf, lpq and lpenv of a pattern give it', { cutoff: 800, resonance: 8, lpenv: 3 }],
+  ['a filter envelope that runs backwards', { cutoff: 300, lpenv: -2.5, lpattack: 0.1 }],
+  ['an acid note: lpenv 9 is sent as 8 octaves, the most, and both reach 20 kHz from 100 Hz',
+    { cutoff: 100, lpenv: 9, lpsustain: 0.2, lpdecay: 0.12, resonance: 2 }],
 ];
 const { examples } = JSON.parse(readFileSync(new URL('../../protocol/examples.json', import.meta.url), 'utf8'));
 for (const [name, value] of EXAMPLES) {
@@ -139,6 +181,9 @@ for (const [name, value] of EXAMPLES) {
     const example = examples.find((e: { name: string }) => e.name === name);
     assert.ok(example, 'the example exists');
     const [{ sound, controls: want }] = example.meaning.records;
-    assert.deepEqual(controls(value, undefined, sound).controls, want);
+    // (in the numbers that travel: a kind has its limits)
+    const sent = (c: Record<string, number>) => Object.fromEntries(
+      Object.entries(c).map(([name, v]) => [name, protocol.KINDS[protocol.CONTROLS[name]!.kind](v)]));
+    assert.deepEqual(sent(controls(value, undefined, sound).controls), sent(want));
   });
 }

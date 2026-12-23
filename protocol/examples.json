@@ -251,6 +251,115 @@
       }
     },
     {
+      "name": "the default low-pass alone, at 20 kHz, its highest cutoff",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 17 01 00 0B 01 19 00 01 2D 00 47 5E 09 7F 47 39 F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 23,
+        "records": [
+          {
+            "record": "note",
+            "part": 1,
+            "time": 3200,
+            "sound": "sawtooth",
+            "pitch": 45,
+            "duration": 0.25,
+            "controls": {
+              "lpf": 20000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "the default low-pass with resonance and an envelope, as lpf, lpq and lpenv of a pattern give it",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 18 01 00 1D 01 1A 48 01 21 00 47 5E 09 44 0F 0A 10 00 0B 58 00 0C 1A 4B 0D 41 05 0E 00 00 0F 3D 14 2D F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 24,
+        "records": [
+          {
+            "record": "note",
+            "part": 1,
+            "time": 3400,
+            "sound": "sawtooth",
+            "pitch": 33,
+            "duration": 0.25,
+            "controls": {
+              "lpf": 800,
+              "lpq": 8,
+              "lpenv": 3,
+              "lpattack": 0.005,
+              "lpdecay": 0.14,
+              "lpsustain": 0,
+              "lprelease": 0.1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "a filter envelope that runs backwards",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 19 01 00 1A 01 1C 10 04 2D 00 47 5E 09 32 01 0B 2C 00 0C 3D 14 0D 08 01 0E 3F 7F 0F 22 4B 33 F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 25,
+        "records": [
+          {
+            "record": "note",
+            "part": 1,
+            "time": 3600,
+            "sound": "square",
+            "pitch": 45,
+            "duration": 0.25,
+            "controls": {
+              "lpf": 300,
+              "lpenv": -2.5,
+              "lpattack": 0.1,
+              "lpdecay": 0.001,
+              "lpsustain": 1,
+              "lprelease": 0.01
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "an acid note: lpenv 9 is sent as 8 octaves, the most, and both reach 20 kHz from 100 Hz",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 1A 01 00 1D 01 1D 58 01 21 00 3F 5E 09 1D 5C 0A 04 00 0B 7F 7F 0C 08 01 0D 3F 22 0E 0C 66 0F 22 4B 13 F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 26,
+        "records": [
+          {
+            "record": "note",
+            "part": 1,
+            "time": 3800,
+            "sound": "sawtooth",
+            "pitch": 33,
+            "duration": 0.125,
+            "controls": {
+              "lpf": 100,
+              "lpq": 2,
+              "lpenv": 8,
+              "lpattack": 0.001,
+              "lpdecay": 0.12,
+              "lpsustain": 0.2,
+              "lprelease": 0.01
+            }
+          }
+        ]
+      }
+    },
+    {
       "name": "the low-pass with its envelope, the 24 dB ladder and its drive",
       "direction": "to device",
       "bytes": "F0 7D 55 10 24 34 04 01 00 23 03 02 2C 01 24 00 3F 5E 09 32 01 0A 10 00 0B 60 00 0C 1A 4B 0D 41 05 0E 00 00 0F 3D 14 10 00 01 11 02 00 66 F7",

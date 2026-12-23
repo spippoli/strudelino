@@ -5,7 +5,7 @@ Each example in this guide was run on the live strudel.cc, with the firmware in 
 
 > **Status: early, not released.** The firmware is not published: it is built from this repository and installed with
 > the developers' tools. The Device plays Strudel's basic synth sounds and supersaws, with their own pitch, length, level,
-> envelope, pan and Part. What was checked on a real FM-1 is said where it matters; the rest was tested in the
+> envelope, pan, low-pass filter and Part. What was checked on a real FM-1 is said where it matters; the rest was tested in the
 > simulator only. What is planned is in the [spec of the first release](spec/first-release.md), not here.
 
 **Contents**
@@ -15,7 +15,7 @@ Each example in this guide was run on the live strudel.cc, with the firmware in 
 3. [Load the Library](#3-load-the-library)
 4. [Play a pattern on the FM-1](#4-play-a-pattern-on-the-fm-1)
 5. [Sounds](#5-sounds)
-6. [Pitch, length, level, envelope and pan](#6-pitch-length-level-envelope-and-pan)
+6. [Pitch, length, level, envelope, pan and filter](#6-pitch-length-level-envelope-pan-and-filter)
 7. [A whole song: `all(lino)`](#7-a-whole-song-alllino)
 8. [Parts: a place for each Block](#8-parts-a-place-for-each-block)
 9. [The FM-1 and the browser together](#9-the-fm-1-and-the-browser-together)
@@ -190,7 +190,7 @@ names. None of them plays today: a Block that uses one is silent.
 | FM | two sines: any note with `fm` |
 | Drums | `bd`, `sd`, `hh`, `oh`, `cp`, `rim`, `lt`, `mt`, `ht`, `cr`, `rd`, in four Kits: `techno` (default), `trance`, `garage`, `punk` |
 
-## 6. Pitch, length, level, envelope and pan
+## 6. Pitch, length, level, envelope, pan and filter
 
 What the Library sends of each note, read as Strudel reads it.
 
@@ -281,17 +281,60 @@ note("a1 c2 e2 g2").s("sawtooth").jux(rev).lino() // jux() uses pan: one copy on
 
 As in Strudel, `pan(.5)` is a little quieter than no `pan` at all, by 3 dB on each side.
 
+### Low-pass filter
+
+`lpf` sets the cutoff in Hz, up to 20000: what is above it gets quieter, by 12 dB for each octave. `cutoff`, `ctf` and `lp`
+are the same control. Without `lpf`, a note does not go through the filter at all.
+
+```js
+note("a1*8").s("sawtooth").lpf("<300 800 2000 6000>").lino()
+note("a1*8").s("sawtooth").lpf(800).lpq("<0 4 8 14 20>").lino()  // lpq is the resonance, 1 when not given
+note("a1*8").s("sawtooth").lpf("800:8:3").lino()                 // lpf, lpq and lpenv in one
+```
+
+`lpq` is in dB, as in Strudel, from 0. The filter is Strudelino's own, not a copy of the browser's: it clips softly inside
+its resonance. So a low `lpq` sounds warm and full, a higher one gets cleaner and rings more, and a very high one stops
+growing instead of becoming deafening. It can still be much louder than the note alone when the cutoff is on the note's own
+pitch: there is no limiter yet, so lower the `gain`.
+
+**Its envelope** opens the filter at each note. `lpenv` says by how many octaves, up to 8, and never past 20000 Hz. A
+negative one runs it backwards: the note starts open and closes. `lpattack`, `lpdecay` and `lprelease` are in seconds and
+`lpsustain` is a level from 0 to 1. Their short names are `lpe`, `lpa`, `lpd`, `lpr` and `lps`.
+
+```js
+note("a1*8").s("sawtooth").lpf(800).lpq(8).lpenv(3).lino()
+note("a1*4").s("sawtooth").lpf(300).lpenv(-3).lpattack(.2).lino()  // starts 3 octaves up, and closes
+note("a1*8").s("sawtooth").lpf(200).lpenv(4).lpd(.1).lps(.2).lino()
+```
+
+With `lpenv` alone they are 0.005, 0.14, 0 and 0.1. As in Strudel, setting one of the four drops the
+defaults of the others, by the same rule as the [envelope](#envelope) of the level. `lpenv` is then 1 if you do not set
+it.
+
+**An acid line** with `acidenv`, one control that opens the filter from 0 to 1. It is not part of Strudel: it
+comes from [Switch Angel's prebake](https://github.com/switchangel/strudel-scripts), to load as that page says. Then:
+
+```js
+n("<0 0 7 0 3 0 0 10>*16").scale("a1:minor").s("sawtooth").acidenv(sine.range(.2, .8).slow(8)).lino()
+```
+
+Without the prebake, the same controls by hand:
+
+```js
+note("a1 a1 a2 a1 c2 a1 a1 g2").fast(2).s("sawtooth").lpf(100).lpenv("<3 5 7 9>").lps(.2).lpd(.12).lpq(2).lino()
+```
+
 ### Other controls
 
-The Device plays no other control yet, such as `lpf`, `delay` or `room`. The note plays without it, and the log says so
+The Device plays no other control yet, such as `hpf`, `delay` or `room`. The note plays without it, and the log says so
 once for each name at each evaluation:
 
 ```js
-note("a1*8").s("sawtooth").lpf(500).vowel("a").lino()
+note("a1*8").s("sawtooth").hpf(500).vowel("a").lino()
 ```
 
 ```text
-[lino] The Device does not play lpf yet: the notes play without it.
+[lino] The Device does not play hpf yet: the notes play without it.
 [lino] The Device does not play vowel: the notes play without it.
 ```
 
@@ -448,10 +491,10 @@ evaluation, while a Block with `.lino()` plays.
 | `Another page has the Device ...` | Another tab took the Device. | Reload this page to take it back. |
 | `The Device speaks protocol X (firmware Y) and Strudelino Z speaks W: update ...` | Firmware and Library do not speak the same protocol. Nothing is sent. | Update the side the message names. |
 | `The Device has no sound "bd" yet: its notes are silent.` / `... no sound "gm_piano": ...` | A Block with `.lino()` uses a sound that the Device does not have, yet or at all. | Choose one of [these](#5-sounds). |
-| `The Device does not play lpf yet: the notes play without it.` / `... does not play vowel: ...` | A control that the Device does not have, yet or at all. | Nothing: see [other controls](#other-controls). |
+| `The Device does not play hpf yet: the notes play without it.` / `... does not play vowel: ...` | A control that the Device does not have, yet or at all. | Nothing: see [other controls](#other-controls). |
 | `The Device plays at most 7 oscillators: notes with a higher unison play with 7.` | A `unison` above 7. | Nothing, or lower it. |
 | `The Device plays unison on supersaw only: the notes of other sounds play without it.` | `unison`, `detune` or `spread` on another sound. | Nothing, or use a [supersaw](#supersaw). |
-| `pan takes a number, not "x": the notes play without it.` | `pan`, `postgain`, `pw`, `unison`, `detune`, `spread`, `drift` or a part of the envelope is not a number. | Fix the value. |
+| `pan takes a number, not "x": the notes play without it.` | `pan`, `postgain`, `pw`, `unison`, `detune`, `spread`, `drift` or a part of the envelope or of the filter is not a number. | Fix the value. |
 | `The function given to setGainCurve() does not give a number ...` | Your gain curve fails: the levels are played without it. | Fix the function. |
 | `Strudel's gain curve cannot be read on this page ...` | strudel.cc changed, and `setGainCurve()` has no effect on the Device. The rest works. | Look for a newer version of Strudelino. |
 | `"x" is not a note: it is left out.` | A pitch, octave, gain or velocity that is not a number or a note name. | Fix the value. |
@@ -483,8 +526,8 @@ If the check fails, nothing is said.
 
 ## 16. Limits today
 
-- The basic synth sounds and supersaws only, with level, envelope, pan and the controls of [sounds](#5-sounds): no drums, FM,
-  filter or effects yet. Supersaws are in mono.
+- The basic synth sounds and supersaws only, with level, envelope, pan, the low-pass filter and the controls of
+  [sounds](#5-sounds): no drums, FM, other filters or effects yet. Supersaws are in mono.
 - Up to eight notes at once.
 - The FM-1's knobs, buttons and screen do not act on the code yet, and its keys play only their own sawtooth.
 - No release: the firmware is installed with the developers' tools, and the only published Library is a trial.

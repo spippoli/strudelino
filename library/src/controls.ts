@@ -24,6 +24,8 @@ interface Rule {
   only?: SoundName;
   /** the names that a control takes, in the order of Strudel's numbers for them, which it takes too */
   words?: Readonly<Record<string, readonly string[]>>;
+  /** a control that chooses a kind of `of`, and the values that the Device plays as they are: any other is named, if `of` is set */
+  kind?: { name: string; of: string; played: readonly unknown[] };
   /** the most the Device plays: a higher number is named, and becomes this one */
   most?: { value: number; of: string };
 }
@@ -33,6 +35,9 @@ const SAWS = 7;
 
 /** Strudel's filter types. Its 24db is two filters of 12: here it is the ladder too. */
 const FILTERS = ['12db', 'ladder', '24db'] as const;
+
+/** Strudel's limits for the volume after a distortion (worklets.mjs). */
+const volume = (level: number) => Math.min(1, Math.max(0.001, level));
 
 const PLAYED: readonly Rule[] = [
   {
@@ -66,6 +71,26 @@ const PLAYED: readonly Rule[] = [
       return { ...filter, lpenv: lpenv ?? 1, lpattack, lpdecay, lpsustain, lprelease, ...ladder };
     },
     words: { ftype: FILTERS },
+  },
+  {
+    // (shape comes first, then distort: superdough.mjs, and the two curves in worklets.mjs and helpers.mjs)
+    from: ['distort', 'distortvol', 'shape', 'shapevol', 'distorttype'],
+    to: ([distort, distortvol = 1, shape, shapevol = 1], curve) => {
+      if (distort === undefined && shape === undefined) return undefined; // the others alone do nothing
+      const after = volume(curve(distort === undefined ? shapevol : distortvol));
+      const sent: Record<string, number> = after === 1 ? {} : { distortvol: after };
+      if (distort !== undefined) sent.distort = Math.max(0, distort);
+      if (shape !== undefined) {
+        sent.shape = Math.min(0.999, Math.max(0, shape));
+        const between = distort === undefined ? 1 : volume(curve(shapevol)); // (it only changes how hard distort is driven)
+        if (between !== 1) {
+          const drive = Math.max(1, (between * (1 + sent.shape)) / (1 - sent.shape));
+          sent.shape = (drive - 1) / (drive + 1);
+        }
+      }
+      return sent;
+    },
+    kind: { name: 'distorttype', of: 'distort', played: ['scurve', 0] },
   },
   {
     from: ['pw'], // (Strudel's goes from -1 to 1, and the pulse of a negative one is the other upside down: it sounds the same)
@@ -112,7 +137,7 @@ const names = (list: string) => new Map(list.split(/\s+/).map((entry) => {
 /** Controls the Device will play (docs/spec/first-release.md, section 2), but does not yet. */
 const PLANNED = names(
   'hcutoff:hpf hresonance:hpq bandf:bpf bandq:bpq penv pattack pdecay vib vibmod ' +
-    'fmi:fm fmh fmenv fmattack fmdecay fmsustain distort distortvol shape fuzz ' +
+    'fmi:fm fmh fmenv fmattack fmdecay fmsustain fuzz ' +
     'delay delaytime delaysync delayfeedback room roomsize size:roomsize duckorbit duckattack duckdepth',
 );
 
@@ -160,7 +185,14 @@ const RULED = new Set(PLAYED.flatMap((rule) => rule.from));
  */
 export function controls(value: Record<string, unknown>, curve: Curve = linear, sound?: SoundName) {
   const messages: Message[] = [];
-  const read = (name: string, { only, most, words }: Rule) => {
+  const read = (name: string, { only, most, words, kind }: Rule) => {
+    if (name === kind?.name) {
+      const chosen = value[name] ?? kind.played[0];
+      if (number(value[kind.of]) !== undefined && !kind.played.includes(chosen)) {
+        messages.push({ key: `other ${name}`, message: `The Device has one ${kind.of} shape, its own: notes with the shape "${String(chosen)}" play with that one.` });
+      }
+      return undefined;
+    }
     const taken = words?.[name];
     const v = taken ? word(value[name], taken) : number(value[name]);
     const written = RENAMED.get(name) ?? name;

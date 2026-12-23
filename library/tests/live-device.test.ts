@@ -209,6 +209,17 @@ const CONTROLS: [string, Record<string, number>, string[]?][] = [
   [`${A2}.lpf("500:20:2").ftype('24db').lino()`, { lpf: 500, lpq: 20, ...filter(2, 0.005, 0.14, 0, 0.1), ftype: 1 }],
   [`${A2}.lpf(500).ftype("12db").drive(2).lino()`, { lpf: 500 }],
   [`${A2}.lpf(500).ftype("moog").lino()`, { lpf: 500 }, ['[lino] ftype takes 12db, ladder or 24db, not "moog": the notes play without it.']],
+  [`${A2}.distort(2).lino()`, { distort: 2 }],
+  [`${A2}.dist("3:.5").lino()`, { distortvol: 0.5, distort: 3 }],
+  [`${A2}.distort(2).distvol(.4).lino()`, { distortvol: 0.4, distort: 2 }],
+  [`${A2}.shape(.5).lino()`, { shape: 0.5 }],
+  [`${A2}.shape(".5:.8").lino()`, { distortvol: 0.8, shape: 0.5 }],
+  [`${A2}.shape(.3).distort(1).lino()`, { distort: 1, shape: 0.3 }],
+  [`${A2}.distort("2:.5:scurve").lino()`, { distortvol: 0.5, distort: 2 }],
+  [`${A2}.distort("2:.5:diode").lino()`, { distortvol: 0.5, distort: 2 }, ['[lino] The Device has one distort shape, its own: notes with the shape "diode" play with that one.']],
+  [`${A2}.fold(2).lino()`, { distort: 2 }, ['[lino] The Device has one distort shape, its own: notes with the shape "fold" play with that one.']],
+  [`setGainCurve(x => x * x)\n${A2}.distort("2:.5").lino()`, { gain: 0.64, distortvol: 0.25, distort: 2 }],
+  [`setGainCurve(x => x)\n${A2}.distort("2:.5").lino()`, { distortvol: 0.5, distort: 2 }],
   [`${A2}.hpf("500:8").vowel("a").orbit(2).color("red")._scope().lino()`, {}, [
     '[lino] The Device does not play hpf yet: the notes play without it.',
     '[lino] The Device does not play hpq yet: the notes play without it.',
@@ -278,7 +289,7 @@ test("Strudel's names and short aliases choose the sound, and a note without s i
 
 test("the guide's examples of the low-pass reach the Device with their filter", async () => {
   const guide = readFileSync(new URL('../../docs/usage.md', import.meta.url), 'utf8');
-  const section = guide.split('### Low-pass filter')[1]!.split('### Other controls')[0]!;
+  const section = guide.split('### Low-pass filter')[1]!.split('\n### ')[0]!;
   // (acidenv needs its author's script, which has no licence: the values it gives are in CONTROLS)
   const examples = [...section.matchAll(/```js\n([^]*?)```/g)].flatMap(([, code]) => code!.trim().split('\n'))
     .filter((code) => !code.includes('acidenv'));
@@ -299,6 +310,39 @@ test("the guide's examples of the low-pass reach the Device with their filter", 
       // (three bytes a control, the id first)
       const sends = (name: string) => notes.some((n) => n.controls.some((b, i) => i % 3 === 0 && b === CONTROL_IDS[name]!.id));
       for (const name of ['ftype', 'drive']) assert.equal(sends(name), code.includes(`.${name}(`), `${name}: ${code}`);
+      assert.equal(await s.evalError(), undefined, code);
+    }
+    assert.deepEqual(await s.problems(), []);
+    assert.deepEqual(s.errors, []);
+  } finally {
+    await device.stop();
+  }
+});
+
+test("the guide's examples of the distortion reach the Device with it", async () => {
+  const guide = readFileSync(new URL('../../docs/usage.md', import.meta.url), 'utf8');
+  const section = guide.split('### Distortion')[1]!.split('\n### ')[0]!;
+  const examples = [...section.matchAll(/```js\n([^]*?)```/g)].flatMap(([, code]) => code!.trim().split('\n'));
+  assert.ok(examples.length >= 5, `${examples.length} examples`);
+  const device = new Simulator();
+  const file = scratch();
+  try {
+    const s = await strudel(device);
+    await s.evaluate(`${LOAD}${A2}.lino()`);
+    await s.connected();
+    for (const code of examples) {
+      await s.evaluate(LOAD + code);
+      await wait(1000); // (notes already sent before the evaluation)
+      const from = device.time;
+      await device.record(file);
+      await wait(1500);
+      await device.stopRecording();
+      const notes = sent(device, s.index, from);
+      assert.ok(notes.length >= 2, `${code}: ${notes.length} notes`);
+      const control = CONTROL_IDS[code.includes('.shape(') ? 'shape' : 'distort']!.id;
+      // (three bytes a control, the id first)
+      for (const n of notes) assert.ok(n.controls.some((b, i) => i % 3 === 0 && b === control), code);
+      assert.ok(recording.rms(recording.read(file).x) > 0.005, `${code}: it sounds`);
       assert.equal(await s.evalError(), undefined, code);
     }
     assert.deepEqual(await s.problems(), []);

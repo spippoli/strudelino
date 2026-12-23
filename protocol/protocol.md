@@ -432,8 +432,8 @@ Only `fuzz` and `drift` are ours.
 | 13 | `lpdecay` | `time` | s | sent with `lpenv` | note | S F |
 | 14 | `lpsustain` | `level` | level 0 to 1 | sent with `lpenv` | note | S F |
 | 15 | `lprelease` | `time` | s | sent with `lpenv` | note | S F |
-| 16 | `ftype` | `int` | 0 the 12 dB filter, 1 the 24 dB ladder | 0 | note | S F |
-| 17 | `drive` | `small` | ladder drive | 0.69 | note | S F |
+| 16 | `ftype` | `int` | 0 the 12 dB filter, 1 the 24 dB ladder; any other number is 0 | 0 | note | S F |
+| 17 | `drive` | `small` | Strudel's ladder drive: a gain of `exp(drive)` | 0.69 | note | S F |
 | 18 | `hpf` | `freq` | Hz | no high-pass | note | S F D |
 | 19 | `hpq` | `q` | Strudel's resonance | 1 | note | S F |
 | 20 | `bpf` | `freq` | Hz | no band-pass | note | S F |
@@ -513,8 +513,9 @@ The Device plays the sounds of the Synth at Strudel's own balance between them.
 The **low-pass** is on only when a note has `lpf`: without it the other low-pass controls do nothing. A stereo sound
 goes through it one side at a time, each with a filter of its own. As in Strudel:
 
-- `lpq` is the height of the resonance at the cutoff, in dB. The default filter also clips inside its resonance, so a
-  strong one grows less than that and stays bounded at every value. A negative `lpq` is sent as 0.
+- On the default filter, `lpq` is the height of the resonance at the cutoff, in dB. The filter also
+  clips inside its resonance, so a strong one grows less than that and stays bounded at every value. A negative `lpq` is
+  sent as 0.
 - The cutoff goes from 20 Hz to 20 kHz. The Library clamps it, and the Device clamps it again after the envelope and a knob.
 - The envelope moves the cutoff between `lpf` and `lpenv` octaves above it. It starts at `lpf`, reaches the top after
   `lpattack`, then the sustain after `lpdecay`, and goes back to `lpf` over `lprelease` once the note's `duration` ends. A
@@ -526,6 +527,17 @@ goes through it one side at a time, each with a filter of its own. As in Strudel
   `lpenv` is set, the others are 0.005, 0.14, 0 and 0.1. Otherwise those not set follow the rule of the amplitude envelope,
   with the same minima.
 - `lpenv` carries at most 8 octaves. From 80 Hz up, 8 octaves and more all reach 20 kHz.
+
+With `ftype` 1 the filter is the **ladder**: 24 dB an octave, clipping where its feedback meets the input. The cutoff, the
+envelope and a knob work as on the default filter, and two controls have the meaning of Strudel's own ladder:
+
+- `lpq` is the feedback, 0.13 for each unit. It would sing by itself from a feedback of 4: the Device stops at 3.9, so
+  from `lpq` 30 up the resonance grows no more.
+- `drive` is how hard the input meets the clip: a gain of `exp(drive)`, and 2000 at most. The Device takes the added level
+  away again, so it changes the character more than the volume.
+
+The Library sends `ftype` only when it is 1, and `drive` only with it: the default filter has none. A negative `drive`,
+less than a gain of 1, is sent as 0.
 
 `fuzz` belongs to the Part: its pan, sends and ducking then come from the Part, not from each note. `delaytime`,
 `delayfeedback` and `roomsize` belong to the single delay and reverb
@@ -541,7 +553,7 @@ goes through it one side at a time, each with a filter of its own. As in Strudel
 | `clip` | into `duration`, as Strudel computes the event's length |
 | `s` and its aliases | the sound number. A note with `fm` takes sound `fm` |
 | `bank` | `kit`. Other bank names are ignored with a message |
-| `ftype('ladder')`, `ftype('24db')` | `ftype` 1. `ftype('12db')` is 0 |
+| `ftype('ladder')`, `ftype('24db')`, or Strudel's numbers 1 and 2 | `ftype` 1. `ftype('12db')` or 0 is the default filter. Any other value too, with a message |
 | `fmenv('lin')`, `fmenv('exp')` | 1, 0 |
 | `delaysync` and the tempo | `delaytime` in seconds |
 | `duckorbit`, `duckattack`, `duckdepth` | duck records |

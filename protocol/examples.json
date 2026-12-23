@@ -391,6 +391,56 @@
       }
     },
     {
+      "name": "the 24 dB ladder at its default drive, which is not sent",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 1B 01 00 11 01 1F 20 01 21 00 47 5E 09 3E 67 0A 28 00 10 00 01 73 F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 27,
+        "records": [
+          {
+            "record": "note",
+            "part": 1,
+            "time": 4000,
+            "sound": "sawtooth",
+            "pitch": 33,
+            "duration": 0.25,
+            "controls": {
+              "lpf": 600,
+              "lpq": 20,
+              "ftype": 1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "a ladder with the least drive: a negative one is sent as 0",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 1C 01 00 11 01 20 68 04 2D 00 47 5E 09 4B 4D 10 00 01 11 00 00 48 F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 28,
+        "records": [
+          {
+            "record": "note",
+            "part": 1,
+            "time": 4200,
+            "sound": "square",
+            "pitch": 45,
+            "duration": 0.25,
+            "controls": {
+              "lpf": 1200,
+              "ftype": 1,
+              "drive": 0
+            }
+          }
+        ]
+      }
+    },
+    {
       "name": "high-pass, band-pass, pitch envelope and vibrato",
       "direction": "to device",
       "bytes": "F0 7D 55 10 24 34 05 01 00 23 04 03 10 06 48 00 5F 5E 12 2A 42 13 04 00 14 48 1E 15 08 00 16 34 00 17 45 14 18 3D 14 19 05 00 1A 00 20 26 F7",

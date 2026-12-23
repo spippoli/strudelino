@@ -124,11 +124,11 @@ These play today, under Strudel's names:
 
 ```js
 bass: note("a1 c2 e2 g2").s("<sawtooth triangle square pulse sine>").lino()
-s("white*8").decay(.05).gain(.4).lino()      // a noise needs no note, and note does not change it
+hats: s("white*8").decay(.05).gain(.4).lino()      // a noise needs no note, and note does not change it
 ```
 
 The label `bass:` matters there: without one, a Block that plays several sounds takes a [Part](#8-parts-a-place-for-each-block)
-for each of them.
+for each of them. Once one Block has a label, Strudel plays only those that have one, so `hats:` needs its own.
 
 Each one is as loud against the others as in Strudel: the square is the loudest, brown noise by far the quietest.
 

@@ -3,7 +3,7 @@
 // firmware in the simulator as the Device on its Web MIDI (simulator.ts). What the Device plays is recorded, and what
 // the page sends it is read from the traffic. Needs the network, a build, and `make setup simulator` in firmware/.
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -242,6 +242,10 @@ test("Strudel's names and short aliases choose the sound, and a note without s i
     assert.deepEqual(await heard('bass: note("a2*8").s("sawtooth triangle square sine pulse white pink brown").lino()'), all);
     assert.deepEqual(await heard('bass: note("a2*8").s("saw tri sqr sin pulse").lino()'), ['pulse', 'sawtooth', 'sine', 'square', 'triangle']);
     assert.deepEqual(await heard('note("a2*8").lino()'), ['triangle']);
+    const guide = readFileSync(new URL('../../docs/usage.md', import.meta.url), 'utf8');
+    const example = [...guide.matchAll(/```js\n([^]*?)```/g)].map(([, code]) => code!).find((code) => code.includes('s("white*8")'));
+    const played = await heard(example!);
+    assert.ok(played.includes('white') && played.length > 1, `both lines of the guide's example play: ${played}`);
     assert.deepEqual(await s.problems(), []);
     assert.deepEqual(s.errors, []);
   } finally {

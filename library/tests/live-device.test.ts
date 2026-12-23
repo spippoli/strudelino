@@ -331,7 +331,7 @@ test("the guide's examples of the pitch envelope and the vibrato reach the Devic
       await s.evaluate(LOAD + code);
       await wait(1000); // (notes already sent before the evaluation)
       const from = device.time;
-      await wait(2300);
+      await wait(4300); // (two cycles, of 2 s: some have a note in each)
       const notes = sent(device, s.index, from);
       assert.ok(notes.length >= 2, `${code}: ${notes.length} notes`);
       // (three bytes a control, the id first)

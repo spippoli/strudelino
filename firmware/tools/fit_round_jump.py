@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Prints the table of round_jump() in app.c: what to add to a sawtooth's samples near its jump so that it aliases less.
+"""Prints the tables of oscillators.c: of round_jump(), what to add to a sawtooth's samples near its jump so that it aliases
+less, and of round_corner(), the same for a triangle's corners.
 
     uv run --with numpy python tools/fit_round_jump.py
 
@@ -7,6 +8,8 @@ A jump sampled as it is contains every frequency, and those above half the sampl
 jump is rounded: smoothed by a short pulse, up to REACH samples each side, that keeps what is heard and removes what
 would fold back below 16 kHz. The pulse is a cubic polynomial in each sample's stretch, fitted by least squares on its
 spectrum. The table holds twice its integral from t samples after the jump to REACH: 1 at the jump, 0 at REACH.
+
+A triangle is the integral of a square, so its corners take the integral of that table, again from t to REACH.
 """
 import numpy as np
 
@@ -61,6 +64,16 @@ def table(pulse):
     return np.array([[2 * areas[p:].sum(), *(-2 * pulse[p] / powers)] for p in range(REACH)])
 
 
+def corners(jump):
+    """The integral of the jump's table, from t samples after the corner to REACH."""
+    powers = np.arange(1, jump.shape[1] + 1)
+    areas = (jump / powers).sum(1)
+    return np.array([[areas[p:].sum(), *(-jump[p] / powers)] for p in range(REACH)])
+
+
 if __name__ == "__main__":
-    for row in table(fit()):
-        print("    {" + ", ".join(f"{v:.8f}f" for v in row) + "},")
+    jump = table(fit())
+    for name, rows in (("rounding", jump), ("cornering", corners(jump))):
+        print(name)
+        for row in rows:
+            print("    {" + ", ".join(f"{v:.8f}f" for v in row) + "},")

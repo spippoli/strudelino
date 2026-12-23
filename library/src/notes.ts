@@ -1,20 +1,27 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // A note's value, as Strudel's patterns give it, into the sound the Device plays: Strudel's rules for pitch and level
-// (superdough's getFrequencyFromValue, noteToMidi and its gain times velocity). For now the Device plays only sawtooth.
+// (superdough's getFrequencyFromValue, noteToMidi and its gain times velocity).
 // Its other controls are in controls.ts.
 import { type Curve, linear } from './controls.ts';
+import type { SoundName } from './protocol.ts';
 
 /** What the Device plays of a note: its sound, MIDI pitch with fractions, and level (gain times velocity, each after Strudel's gain curve). */
 export interface Sound {
-  sound: 'sawtooth';
+  sound: SoundName;
   pitch: number;
   gain: number;
 }
 
-/** A note the Device leaves out: a sound it lacks, or a value that is not a number or a note. */
-export type Left = { missing: string } | { invalid: string };
+/** A note the Device leaves out: a sound it lacks, `planned` if it will have it, or a value that is not a number or a note. */
+export type Left = { missing: string; planned: boolean } | { invalid: string };
 
-const SOUNDS: Record<string, 'sawtooth'> = { sawtooth: 'sawtooth', saw: 'sawtooth' };
+/** The names of the sounds in Strudel, its short aliases too, and in protocol.ts. To play one more: out of PLANNED. */
+const SOUNDS = new Map<string, SoundName>(Object.entries({
+  sawtooth: 'sawtooth', saw: 'sawtooth', triangle: 'triangle', tri: 'triangle', square: 'square', sqr: 'square',
+  sine: 'sine', sin: 'sine', pulse: 'pulse', white: 'white', pink: 'pink', brown: 'brown',
+}));
+/** Sounds the Device will play (docs/spec/first-release.md, section 1), but does not yet. */
+const PLANNED = new Set('supersaw bd sd hh oh cp rim lt mt ht cr rd'.split(' '));
 const DEFAULT_SOUND = 'triangle'; // Strudel's, when a note has no s
 const DEFAULT_NOTE = 36; // Strudel's synths, when a note has neither note nor freq
 const HIGHEST = 127.99; // a pitch travels as a small: 0 to 127.99
@@ -33,8 +40,9 @@ const number = (v: unknown, otherwise: number) => (v === undefined ? otherwise :
 
 export function sound(value: Record<string, unknown>, curve: Curve = linear): Sound | Left {
   const s = String(value.s ?? DEFAULT_SOUND);
-  const kind = SOUNDS[s];
-  if (!kind) return { missing: s };
+  const name = s.toLowerCase(); // Strudel finds a sound in capitals too
+  const kind = SOUNDS.get(name);
+  if (!kind) return { missing: s, planned: PLANNED.has(name) };
   let pitch: number | undefined;
   const { note, freq } = value;
   if (typeof note === 'string') pitch = midi(note);

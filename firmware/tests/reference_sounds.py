@@ -24,16 +24,19 @@ FIRST = 0.25                                       # s: when the first note star
 
 class Reference(NamedTuple):
     name: str                                      # of its files too
-    aliasing: str                                  # its kind in limits.ALIASING
+    aliasing: str | None                           # its kind in limits.ALIASING. None: a noise, in limits.SLOPES
     lowest: int                                    # the MIDI notes it is used for, up to the limit's highest
     phrase: tuple                                  # the approved render: (start in s, MIDI note, duration, gain)
     controls: dict                                 # what protocol.note() needs to play it
 
 
+LOW_TO_HIGH = ((0, 33, 0.2, 0.8), (0.25, 45, 0.2, 0.8), (0.5, 57, 0.2, 0.8), (0.75, 69, 0.2, 0.8), (1, 88, 0.2, 0.8))
+STILL = {"drift": 0}                               # what is off the harmonics is then aliasing, not drift
+
 REFERENCES = [
-    Reference("sawtooth", "without fuzz", 33,
-              ((0, 33, 0.2, 0.8), (0.25, 45, 0.2, 0.8), (0.5, 57, 0.2, 0.8), (0.75, 69, 0.2, 0.8), (1, 88, 0.2, 0.8)),
-              {"sound": "sawtooth"}),
+    *(Reference(name, "without fuzz", 33, LOW_TO_HIGH, {"sound": name, **STILL})
+      for name in ("sawtooth", "triangle", "square", "pulse", "sine")),
+    *(Reference(name, None, 60, ((0, 60, 0.5, 0.8),), {"sound": name}) for name in limits.SLOPES),
 ]
 
 
@@ -75,6 +78,33 @@ def measure(left, right, rate, pitch):
     """What a held note is judged on. Energy off the harmonics is aliasing on any note, and noise on a noise_pitch()."""
     return {"off": sound.off_harmonics(left, right, rate, sound.frequency(pitch)), "level": sound.level(left, right),
             "clipped": sound.clipped(left, right)}
+
+
+def measure_held(reference, pitch):
+    """measure() of a held note, for a pool of processes."""
+    return measure(*held(reference, pitch), pitch)
+
+
+def measure_noise(reference):
+    """What a noise sound is judged on: the slope of its spectrum, and the worst octave's distance from it."""
+    path = OUT / "measured" / reference.name / "held.wav"
+    left, right, rate = sound.read_stereo(render(path, [(0, reference.lowest, 4.7, 1)], reference.controls, FIRST + 5))
+    first = round((FIRST + 0.12) * rate)
+    left, right = left[first:first + 6 * sound.WINDOW], right[first:first + 6 * sound.WINDOW]
+    fall, off = sound.slope(sound.octaves(left, rate))
+    return {"slope": fall, "off": off, "level": sound.level(left, right), "clipped": sound.clipped(left, right)}
+
+
+def noise_misses(name, m):
+    """The limits that a noise sound misses, in words. m is its measure_noise()."""
+    found, wanted = [], limits.SLOPES[name]
+    if abs(m["slope"] - wanted) > limits.SLOPE_OFF:
+        found.append(f"{m['slope']:.2f} dB an octave, not {wanted}")
+    if m["off"] > limits.BAND_OFF:
+        found.append(f"an octave {m['off']:.1f} dB from the line, limit {limits.BAND_OFF}")
+    if m["clipped"]:
+        found.append(f"{m['clipped']} samples at full scale")
+    return found
 
 
 def misses(kind, aliasing, noise):

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { type Curve, controls } from './controls.ts';
+import { type Curve, controls, OURS } from './controls.ts';
 import { connect, type Device } from './device.ts';
 import { sound } from './notes.ts';
 import { byHand, type Line, Parts, PARTS } from './parts.ts';
@@ -7,6 +7,8 @@ import { byHand, type Line, Parts, PARTS } from './parts.ts';
 /** The parts of Strudel's page that the Library uses. They are not a versioned API: `load` checks them first. */
 interface Page {
   Pattern: { prototype: Pattern };
+  /** Adds a control: a method of every pattern, and a function in what it returns, both under its name. */
+  registerControl(name: string): Record<string, unknown>;
   logger(message: string): void;
   strudelMirror: { repl: Repl };
   /** From the audio clock's seconds, which `onSchedule` gives, to the page's clock in ms. undefined: not ready yet. */
@@ -72,7 +74,7 @@ type Lino = ((this: Pattern, part?: unknown) => Pattern) & { [VERSION]?: string 
 
 const NEEDS = [
   'Pattern.prototype.onSchedule', 'Pattern.prototype.withHap', 'Pattern.prototype.withState', 'Pattern.prototype.queryArc',
-  'Hap.prototype.setContext', 'logger', 'getClockBridge', 'strudelMirror.repl.evaluate', 'strudelMirror.repl.state',
+  'Hap.prototype.setContext', 'registerControl', 'logger', 'getClockBridge', 'strudelMirror.repl.evaluate', 'strudelMirror.repl.state',
   'strudelMirror.repl.scheduler', 'strudelMirror.repl.scheduler.setPattern', 'strudelMirror.repl.scheduler.setStarted',
   'strudelMirror.repl.scheduler.now',
 ];
@@ -135,6 +137,10 @@ export function load(
   if (page.lino !== undefined) {
     throw new Error(`[lino] Strudelino ${version} cannot start: something else on this page already uses the name lino`);
   }
+  const taken = OURS.find((name) => name in patterns || (page as unknown as Record<string, unknown>)[name] !== undefined);
+  if (taken) {
+    throw new Error(`[lino] Strudelino ${version} cannot start: something else on this page already uses the name ${taken}`);
+  }
 
   // Messages appear once for each key at each evaluation. `pattern` cannot be in NEEDS: it is not there until something
   // plays. Starting from a value of our own, each message still appears once if Strudel renames it.
@@ -164,6 +170,8 @@ export function load(
   if (!page.applyGainCurve) {
     page.logger("[lino] Strudel's gain curve cannot be read on this page: setGainCurve() does not change the Device's levels.");
   }
+
+  for (const name of OURS) Object.assign(page, page.registerControl(name)); // (Strudel's own controls are functions of the page too)
 
   const found = device(page, warn);
 
@@ -219,7 +227,7 @@ export function load(
     if (found.state !== 'connected' || typeof hap.value !== 'object' || !hap.value) return;
     const value = hap.value as Record<string, unknown>;
     const s = sound(value, curve);
-    if ('missing' in s) return warn(`sound ${s.missing}`, `The Device has no sound "${s.missing}": its notes are silent. For now it plays sawtooth only.`);
+    if ('missing' in s) return warn(`sound ${s.missing}`, `The Device has no sound "${s.missing}"${s.planned ? ' yet' : ''}: its notes are silent.`);
     if ('invalid' in s) return warn(`invalid ${s.invalid}`, `"${s.invalid}" is not a note: it is left out.`);
     const at = page.getClockBridge().getPerformanceTime(seconds);
     if (at === undefined || !Number.isFinite(at)) return; // (the page's clocks are not yet compared)
@@ -229,7 +237,7 @@ export function load(
     }
     const c = controls(value, curve);
     for (const { key, message } of c.messages) warn(key, message);
-    found.play({ at: at + latency, part, pitch: s.pitch, duration: Number(hap.duration) / cps, gain: s.gain, controls: c.controls });
+    found.play({ at: at + latency, part, sound: s.sound, pitch: s.pitch, duration: Number(hap.duration) / cps, gain: s.gain, controls: c.controls });
   };
 
   // A Part already chosen by hand stays: all(lino) comes after the Block's own .lino(2).

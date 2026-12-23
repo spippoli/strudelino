@@ -3,24 +3,24 @@
 // firmware in the simulator as the Device on its Web MIDI (simulator.ts). What the Device plays is recorded, and what
 // the page sends it is read from the traffic. Needs the network, a build, and `make setup simulator` in firmware/.
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { type Browser, chromium } from 'playwright-core';
-import { note } from '../src/protocol.ts';
+import { note, SOUNDS } from '../src/protocol.ts';
 import { readBundle } from './fake-device.ts';
 import * as recording from './recording.ts';
 import { Simulator } from './simulator.ts';
-import { published } from './strudel-page.ts';
+import { listen, published } from './strudel-page.ts';
 
 const FILE = fileURLToPath(new URL('../dist/strudelino.min.js', import.meta.url));
 // The address looks like the users' one, but the browser gets FILE: nothing is asked to jsDelivr.
 const ADDRESS = 'https://cdn.jsdelivr.net/npm/strudelino@0.0.0';
 const LOAD = `await import('${ADDRESS}')\n`;
 /** notes a second apart at Strudel's 0.5 cycles a second, each 0.5 s long */
-const PATTERN = 'note("a1 a2").s("sawtooth").clip(.5).velocity("1 .5").lino()';
+const PATTERN = 'note("a1 a2").s("sawtooth").clip(.5).velocity("1 .5").drift(0).lino()';
 /** a note every 125 ms, each up to the next: the Device always sounds, and always has a note waiting */
 const STREAM = 'note("a1*16").s("sawtooth").lino()';
 const TICKS_PER_MS = 4;
@@ -63,6 +63,7 @@ async function strudel(device: Simulator, downloadMs = 0) {
     const log: string[] = ((globalThis as any).lino_log = []);
     document.addEventListener('strudel.log', (e) => log.push((e as CustomEvent).detail.message));
   });
+  await page.addInitScript(listen);
   const index = await device.attach(page);
   await page.goto('https://strudel.cc/');
   await page.waitForFunction(() => (globalThis as any).strudelMirror && (globalThis as any).Pattern);
@@ -90,7 +91,7 @@ async function strudel(device: Simulator, downloadMs = 0) {
     evalError: () => page.evaluate(() => (globalThis as any).strudelMirror.repl.state.evalError?.message as string | undefined),
     connected: () => until('the connection', async () => (await log()).some((line) => line.startsWith('[lino] Connected'))),
     /** our messages that say something went wrong */
-    problems: async () => (await log()).filter((line) => /^\[lino\].*(no sound|not a note|does not play|takes a number|gain curve|setGainCurve|Too many|missing|Missing|never|late|damaged)/.test(line)),
+    problems: async () => (await log()).filter((line) => /^\[lino\].*(no sound|not a note|does not play|takes a number|gain curve|setGainCurve|No Part|Too many|missing|Missing|never|late|damaged)/.test(line)),
   };
 }
 
@@ -99,6 +100,8 @@ interface Sent {
   sentAt: number;
   time: number;
   pitch: number;
+  /** its number in the protocol */
+  sound: number;
   /** the bytes of its controls */
   controls: number[];
 }
@@ -108,7 +111,7 @@ function sent(device: Simulator, from: number, since = 0): Sent[] {
     .filter((t) => t.from === from && t.at >= since && t.data[0] === 0xf0 && t.data[3] === 0x10)
     .flatMap((t) => readBundle(t.data).notes.map((n) => {
       const now = t.at * TICKS_PER_MS;
-      return { sentAt: t.at, time: now + ((((n.time - now) % 16384) + 16384) % 16384), pitch: n.pitch / 128, controls: n.controls };
+      return { sentAt: t.at, time: now + ((((n.time - now) % 16384) + 16384) % 16384), pitch: n.pitch / 128, sound: n.sound, controls: n.controls };
     }));
 }
 
@@ -186,6 +189,8 @@ const CONTROLS: [string, Record<string, number>, string[]?][] = [
   [`${A2}.pan(.5).postgain(.5).gain(.6).velocity(.5).lino()`, { gain: 0.3, postgain: 0.5, pan: 0.5 }],
   [`setGainCurve(x => x * x)\n${A2}.gain(.5).velocity(.5).postgain(.5).lino()`, { gain: 0.0625, postgain: 0.25 }],
   [`setGainCurve(x => x)\n${A2}.gain(.5).velocity(.5).postgain(.5).lino()`, { gain: 0.25, postgain: 0.5 }],
+  [`${A2}.pw(.3).drift(12).lino()`, { pw: 0.3, drift: 12 }],
+  [`${A2}.set(drift("<0>")).lino()`, { drift: 0 }],
   [`${A2}.lpf("500:8").vowel("a").orbit(2).color("red")._scope().lino()`, {}, [
     '[lino] The Device does not play lpf yet: the notes play without it.',
     '[lino] The Device does not play lpq yet: the notes play without it.',
@@ -214,6 +219,70 @@ test("Strudel's names, aliases, colon forms, envelope rule and gain curve reach 
       assert.deepEqual(said.sort(), [...messages].sort(), code);
       assert.equal(await s.evalError(), undefined, code);
     }
+    assert.deepEqual(s.errors, []);
+  } finally {
+    await device.stop();
+  }
+});
+
+test("Strudel's names and short aliases choose the sound, and a note without s is a triangle", async () => {
+  const device = new Simulator();
+  try {
+    const s = await strudel(device);
+    const heard = async (code: string) => {
+      await s.evaluate(LOAD + code);
+      await s.connected();
+      await wait(1000); // (notes already sent before the evaluation)
+      const from = device.time;
+      await wait(2500);
+      const names = new Map<number, string>(Object.entries(SOUNDS).map(([name, number]) => [number, name]));
+      return [...new Set(sent(device, s.index, from).map((n) => names.get(n.sound)))].sort();
+    };
+    const all = ['brown', 'pink', 'pulse', 'sawtooth', 'sine', 'square', 'triangle', 'white'];
+    assert.deepEqual(await heard('bass: note("a2*8").s("sawtooth triangle square sine pulse white pink brown").lino()'), all);
+    assert.deepEqual(await heard('bass: note("a2*8").s("saw tri sqr sin pulse").lino()'), ['pulse', 'sawtooth', 'sine', 'square', 'triangle']);
+    assert.deepEqual(await heard('note("a2*8").lino()'), ['triangle']);
+    const guide = readFileSync(new URL('../../docs/usage.md', import.meta.url), 'utf8');
+    const example = [...guide.matchAll(/```js\n([^]*?)```/g)].map(([, code]) => code!).find((code) => code.includes('s("white*8")'));
+    const played = await heard(example!);
+    assert.ok(played.includes('white') && played.length > 1, `both lines of the guide's example play: ${played}`);
+    assert.deepEqual(await s.problems(), []);
+    assert.deepEqual(s.errors, []);
+  } finally {
+    await device.stop();
+  }
+});
+
+test("each sound is as loud on the Device as in Strudel, against the sawtooth", async () => {
+  const device = new Simulator();
+  const file = scratch();
+  try {
+    const s = await strudel(device);
+    const levels: Record<string, [strudel: number, device: number]> = {};
+    for (const name of ['sawtooth', 'triangle', 'square', 'sine', 'pulse', 'white', 'pink', 'brown']) {
+      const code = `note("a2 ~").s("${name}").sustain(1).gain(.5)`;
+      await s.evaluate(LOAD + code);
+      await wait(1500); // (the sound before ends)
+      const strudels = await s.page.evaluate(() => (globalThis as any).test.level() as Promise<number>);
+      await s.evaluate(`${LOAD}${code}.drift(0).lino()`);
+      await s.connected();
+      await wait(1200);
+      await device.record(file);
+      await wait(3200);
+      await device.stopRecording();
+      const r = recording.read(file);
+      const whole = recording.notes(r, 2000).find((n) => n.start > 0 && n.end < r.x.length - 1);
+      assert.ok(whole, `a whole note of ${name}`);
+      levels[name] = [strudels, recording.rms(r.x.subarray(whole.start + 4410, whole.end - 4410))];
+    }
+    const [strudels, devices] = levels.sawtooth!;
+    for (const [name, [there, here]] of Object.entries(levels)) {
+      const off = 20 * Math.log10(here / devices / (there / strudels));
+      // Chrome may play a noise a part of a sample off, which softens the highs: up to 3 dB less for the white
+      const [least, most] = name === 'white' ? [-1, 4] : ['pink', 'brown'].includes(name) ? [-1.5, 2.5] : [-0.5, 0.5];
+      assert.ok(off >= least && off <= most, `${name}: ${off.toFixed(2)} dB from Strudel's level`);
+    }
+    assert.deepEqual(await s.problems(), []);
     assert.deepEqual(s.errors, []);
   } finally {
     await device.stop();

@@ -3,9 +3,11 @@
 An app on [fm1-base](https://github.com/charlesvestal/fm1-base). For now each key plays a plain sawtooth, one note at a
 time, and the screen shows the name and version. It answers the Library's hello, asks its question every second, and
 sends the keys to the page as plain MIDI on channel 16 ([protocol](../protocol/protocol.md)). It plays the timed notes
-that the Library sends, each from the sample of its time stamp, as sawtooths with their own envelope, level and pan, up to
-eight at once. A note that takes another's voice fades it out in 3 ms. Checked on one FM-1: the hello, the clock, notes at their time, their release, and a key's sawtooth. The rest
-was tested in the simulator only. How to install it: [`bench/README.md`](../bench/README.md#before-installing).
+that the Library sends, each from the sample of its time stamp, with their own sound, envelope, level and pan, up to
+eight at once. The sounds are sawtooth, triangle, square, pulse, sine and white, pink and brown noise (`oscillators.c`).
+A note that takes another's voice fades it out in 3 ms. Checked on one FM-1: the hello, the clock, notes at their time,
+their release, and a key's sawtooth. The rest was tested in the simulator only. How to install it:
+[`bench/README.md`](../bench/README.md#before-installing).
 
 Needs Linux x86-64 or an Apple silicon Mac, with `git`, `curl`, `make` and a C compiler. On a Mac the package build also
 needs Docker or podman.
@@ -23,10 +25,10 @@ When a screen changes on purpose, show the old and the new one in the PR. Once t
 maintainer approves it, copy it from `build/sim/` to `tests/approved/`.
 
 `make test` also plays the reference sounds of `tests/reference_sounds.py` and measures their aliasing, noise, level and
-clipping. One past a limit of `tests/limits.py` fails: improve the sound, not the limit. One within the limits but unlike
-its render in `tests/approved/` fails too, and both WAVs are in `build/sim/changed/`, or in the CI run's `changed-sounds`.
-Once the maintainer has heard and approved the new one, `make approve-sounds` keeps it. Zipper noise has its measure in
-`tests/sound.py`, for the first filter.
+clipping, or the slope of the spectrum of the noises. One past a limit of `tests/limits.py` fails: improve the sound,
+not the limit. One within the limits but unlike its render in `tests/approved/` fails too, and both WAVs are in
+`build/sim/changed/`, or in the CI run's `changed-sounds`. Once the maintainer has heard and approved the new one, `make
+approve-sounds` keeps it. Zipper noise has its measure in `tests/sound.py`, for the first filter.
 
 ## Licence
 

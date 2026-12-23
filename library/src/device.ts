@@ -67,6 +67,7 @@ export interface Timed {
   at: number;
   /** the synth Part that plays it, 1 to 4 */
   part: number;
+  sound: protocol.SoundName;
   /** MIDI note, with fractions */
   pitch: number;
   /** seconds from the start to the release */
@@ -281,7 +282,7 @@ export function connect(options: Options): Device {
       const time = clock.ticks(n.at + FIXED_LATENCY_MS);
       if (time === undefined) continue; // (only just after a welcome, before the first round trip)
       records.push(protocol.note({
-        part: n.part, time, sound: 'sawtooth', pitch: n.pitch, duration: n.duration,
+        part: n.part, time, sound: n.sound, pitch: n.pitch, duration: n.duration,
         controls: { ...(protocol.KINDS.gain(n.gain) !== DEFAULT_GAIN && { gain: n.gain }), ...n.controls },
       }));
     }

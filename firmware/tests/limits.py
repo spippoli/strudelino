@@ -13,6 +13,9 @@ ZIPPER = -80                                       # the cutoff jumping every 10
 
 # Not in the spec
 LEVEL_SPREAD = 1.0                                 # between the notes of one sound
+SLOPES = {"white": 0, "pink": -3, "brown": -6}     # of the noises, in dB an octave
+SLOPE_OFF = 0.3                                    # how far from it a noise may be
+BAND_OFF = 1.5                                     # and one of its octaves from the straight line
 SAME = -60                                         # a render this close to the approved one has not changed
 
 

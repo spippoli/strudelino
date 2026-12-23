@@ -446,8 +446,8 @@ Only `fuzz` and `drift` are ours.
 | 27 | `unison` | `int` | oscillators | 5 | note | S, `supersaw` |
 | 28 | `detune` | `small` | semitones, total spread | 0.18 | note | S, `supersaw` |
 | 29 | `spread` | `level` | stereo width 0 to 1 | 0.6 | note | S, `supersaw` |
-| 30 | `pw` | `level` | pulse width 0 to 1 | 0.5 | note | S, `pulse` |
-| 31 | `drift` | `small` | cents of slow pitch wander | the firmware's | note | S F |
+| 30 | `pw` | `level` | Strudel's pulse width, 0 to 1 | 0.5 | note | S, `pulse` |
+| 31 | `drift` | `small` | cents of slow pitch wander | 5 | note | S F |
 | 32 | `fm` | `small` | modulation index | sent with sound `fm` | note | F |
 | 33 | `fmh` | `small` | modulator to carrier ratio | 1 | note | F |
 | 34 | `fmenv` | `int` | 0 exponential, 1 linear | 0 | note | F |
@@ -485,6 +485,16 @@ again after every effect of the note, and before its sends.
 - **A stereo sound** keeps its own sides at the centre. Towards the left, with `x = 2p`, the left gets all of the left
   plus `cos(x π/2)` of the right, and the right keeps `sin(x π/2)` of itself. Towards the right, the same with the sides
   exchanged and `x = 2 - 2p`.
+
+`pw` is not the part of the cycle that the pulse is high, which is `(1 - pw) / 2`, as Strudel's: 0 is a square, 0.5 a
+quarter of the cycle, and above 0.99 the pulse gets no narrower. The Library sends the size of a negative `pw`, whose pulse
+sounds the same.
+
+With `drift` above 0 each note of an oscillator starts at a point of its cycle and at a pitch of its own, up to `drift`
+cents either way, and wanders around that pitch by about as much (rms), at about 2 Hz. With 0 every note starts the same
+and stays in tune. The noises have no pitch, so `drift` does nothing there.
+
+The Device plays the sounds of the Synth at Strudel's own balance between them.
 
 `fuzz` belongs to the Part: its pan, sends and ducking then come from the Part, not from each note. `delaytime`,
 `delayfeedback` and `roomsize` belong to the single delay and reverb

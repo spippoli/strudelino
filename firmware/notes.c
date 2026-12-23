@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Timed notes (protocol/protocol.md, section 7; docs/adr/0005): the waiting room, where the main loop leaves the notes
  * of the Library's bundles, and the voices, which the audio interrupt starts at the sample of each note's time. Every
- * note is a plain sawtooth for now, with its own envelope, level and pan (controls.c), on one pool of voices.
+ * note has its own oscillator (oscillators.c), envelope, level and pan (controls.c), on one pool of voices.
  * Included by app.c, after link.c, whose clock24 it shares.
  *
  * The waiting room has no lock. A slot with `full` 0 belongs to the main loop, which fills it, then sets `full`; one with
@@ -27,8 +27,10 @@
 
 /* what a voice needs of its note, worked out by the main loop */
 struct sound {
+    uint8_t wave;
     float step;                          /* phase a frame (pitch) */
-    float left, right;                   /* level on each side: gain, postgain and pan */
+    float width, drift;                  /* a pulse's width, as a part of its cycle; cents */
+    float left, right;                   /* level on each side: the wave's, gain, postgain and pan */
     float attack, decay, release;        /* frames */
     float sustain;                       /* level, 0..1 */
     uint32_t hold;                       /* frames from the start to the release */
@@ -53,8 +55,9 @@ struct voice {
     uint32_t cut;
     uint32_t held;                       /* frames since it started */
     uint32_t serial;                     /* the order it started in: the oldest is taken first */
-    float phase, env, fade;
+    float env, fade;
     float from, slope, to, at, length;   /* the line that env follows in this stage: at counts its frames */
+    struct oscillator osc;
     struct sound sound;
 };
 static struct voice voices[VOICES];      /* the audio interrupt's own, as everything below */
@@ -68,11 +71,12 @@ static uint32_t blocks_locked;           /* 0: no timeline yet */
 /* ------------------------------------------------------------- main loop --- */
 static float frames_of(float seconds) { return fm_maxf(seconds, SHORTEST) * AUDIO_RATE; }
 
-/* The level on each side. Without pan both sides are at full level, as Strudel's mono sounds; with it, Web Audio's
+/* The level on each side, from the wave's own. Without pan both sides are at full level, as Strudel's mono sounds; with it, Web Audio's
  * equal-power law for a mono sound, so that the centre is 3 dB down on each side (protocol.md, section 8). */
-static void place(struct sound *s, const struct controls *c)
+static void place(struct sound *s, const struct controls *c, float level)
 {
-    float level = c->gain * c->postgain * NOTE_LEVEL, turn;
+    float turn;
+    level *= c->gain * c->postgain * NOTE_LEVEL;
     s->left = s->right = level;
     if (c->pan == PAN_NONE)
         return;
@@ -82,9 +86,10 @@ static void place(struct sound *s, const struct controls *c)
 }
 
 /* A note into the waiting room. 0: the room is full, and the note is dropped. */
-static int notes_wait(uint32_t clock, int at_once, float pitch, float duration, const struct controls *c)
+static int notes_wait(uint32_t clock, int at_once, uint8_t wave, float pitch, float duration, const struct controls *c)
 {
     struct sound *s;
+    float level = wave_level[wave];
     uint32_t k;
     for (k = 0; k < WAITING_ROOM && room[k].full; k++)
         ;
@@ -94,13 +99,18 @@ static int notes_wait(uint32_t clock, int at_once, float pitch, float duration, 
     room[k].at_once = (uint8_t)at_once;
     room[k].clock = clock;
     s = &room[k].sound;
+    s->wave = wave;
+    s->drift = c->drift;
     s->step = 440.0f * fm_exp2f((pitch - 69.0f) / 12.0f) / AUDIO_RATE;
+    s->width = 0.5f;                     /* a square's */
+    if (wave == W_PULSE)
+        s->width = pulse_width(c->pw, s->step, &level);
     s->hold = (uint32_t)(duration * AUDIO_RATE + 0.5f);
     s->attack = frames_of(c->attack);
     s->decay = frames_of(c->decay);
     s->sustain = fm_minf(c->sustain, 1.0f);
     s->release = frames_of(c->release);
-    place(s, c);
+    place(s, c, level);
     PUBLISH();
     room[k].full = 1;
     return 1;
@@ -246,7 +256,12 @@ static void start_notes(uint32_t frames)
         v->delay = delay;
         v->held = 0;
         v->serial = serial++;
-        v->phase = v->env = 0.0f;
+        v->env = 0.0f;
+        v->osc.wave = v->sound.wave;
+        v->osc.pitch = v->sound.step;
+        v->osc.width = v->sound.width;
+        v->osc.drift = v->sound.drift;
+        oscillator_start(&v->osc, v->serial);
         v->cutting = 0;
         v->fade = 1.0f;
         go(v, V_ATTACK, 1.0f, v->sound.attack);
@@ -280,20 +295,24 @@ static float envelope(struct voice *v)
 /* adds this block of one voice to the mix */
 static void voice_render(struct voice *v, float *left, float *right, uint32_t frames)
 {
-    uint32_t i;
-    for (i = v->delay; i < frames && v->stage != V_FREE; i++) {
-        float x = (2.0f * v->phase - 1.0f + round_jump(v->phase, v->sound.step)) * envelope(v);
-        if (v->cutting && i >= v->cut) {
-            v->fade -= 1.0f / (float)FADE;
-            if (v->fade <= 0.0f)
-                v->fade = 0.0f, v->stage = V_FREE;
-            x *= v->fade;
+    float wave[DRIFT_FRAMES];
+    uint32_t i = v->delay, k, n;
+    while (i < frames && v->stage != V_FREE) {
+        if (!v->osc.straight)
+            oscillator_drift(&v->osc);
+        n = frames - i < v->osc.straight ? frames - i : v->osc.straight;
+        oscillate(&v->osc, wave, n);
+        for (k = 0; k < n && v->stage != V_FREE; k++, i++) {
+            float x = wave[k] * envelope(v);
+            if (v->cutting && i >= v->cut) {
+                v->fade -= 1.0f / (float)FADE;
+                if (v->fade <= 0.0f)
+                    v->fade = 0.0f, v->stage = V_FREE;
+                x *= v->fade;
+            }
+            left[i] += x * v->sound.left;
+            right[i] += x * v->sound.right;
         }
-        left[i] += x * v->sound.left;
-        right[i] += x * v->sound.right;
-        v->phase += v->sound.step;
-        if (v->phase >= 1.0f)
-            v->phase -= 1.0f;
     }
     v->delay = v->cut = 0;
 }

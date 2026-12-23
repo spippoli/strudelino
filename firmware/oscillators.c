@@ -1,0 +1,245 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* The Synth's basic sounds: what a voice's oscillator plays before its envelope and level (notes.c). A new sound is a
+ * wave, with its number in `wave_of`, its level in `wave_level` and a case in oscillate(). Included by app.c. */
+
+/* ------------------------------------------------------- jumps and corners --- */
+/* What to add near a sawtooth's jump so that it aliases less: the jump is rounded over ROUNDED samples each side of it, so
+ * little work on low notes. From tools/fit_round_jump.py: a polynomial in each sample's stretch, 1 at the jump. */
+#define ROUNDED 4
+static const float rounding[ROUNDED][5] = {
+    {1.00000000f, -1.92678550f, 0.00000000f, 1.21807015f, -0.44739423f},
+    {-0.15610949f, -0.06215195f, 0.90843181f, -0.80746043f, 0.17796664f},
+    {0.06067656f, 0.04419693f, -0.29496295f, 0.18204581f, -0.00619596f},
+    {-0.01423960f, -0.02437536f, 0.06774914f, -0.00541382f, -0.02372037f},
+};
+
+static float after_jump(float t)         /* t samples after it; before it the same, negated */
+{
+    int32_t k = (int32_t)t;
+    const float *c;
+    if (k >= ROUNDED)
+        return 0.0f;
+    c = rounding[k];
+    t -= (float)k;
+    return c[0] + t * (c[1] + t * (c[2] + t * (c[3] + t * c[4])));
+}
+
+/* p is the phase, 0..1, and step what it moves in a sample */
+static float round_jump(float p, float step)
+{
+    float near = (float)ROUNDED * step, y = 0.0f;
+    if (p < near)
+        y = after_jump(p / step);
+    if (1.0f - p < near)                 /* (both, on the very highest notes) */
+        y -= after_jump((1.0f - p) / step);
+    return y;
+}
+
+/* The same for a corner, where the slope changes by 2 a sample: the integral of the table above, from the same tool. */
+static const float cornering[ROUNDED][6] = {
+    {0.21978385f, -1.00000000f, 0.96339275f, 0.00000000f, -0.30451754f, 0.08947885f},
+    {-0.03186209f, 0.15610949f, 0.03107597f, -0.30281060f, 0.20186511f, -0.03559333f},
+    {0.01878455f, -0.06067656f, -0.02209847f, 0.09832098f, -0.04551145f, 0.00123919f},
+    {-0.00994176f, 0.01423960f, 0.01218768f, -0.02258305f, 0.00135346f, 0.00474407f},
+};
+
+static float round_corner(float t)       /* t samples from the corner, on either side */
+{
+    int32_t k = (int32_t)t;
+    const float *c;
+    if (k >= ROUNDED)
+        return 0.0f;
+    c = cornering[k];
+    t -= (float)k;
+    return c[0] + t * (c[1] + t * (c[2] + t * (c[3] + t * (c[4] + t * c[5]))));
+}
+
+/* ------------------------------------------------------------------- waves --- */
+/* the waves at phase p. The sawtooth and the triangle go from -1 to 1, the pulse 2 from its bottom to its top */
+static float sawtooth(float p, float step) { return 2.0f * p - 1.0f + round_jump(p, step); }
+
+/* high for `width` of its cycle: two sawtooths at a fixed distance, so without a constant level at any width */
+static float pulse(float p, float step, float width)
+{
+    float q = p + width;
+    if (q >= 1.0f)
+        q -= 1.0f;
+    return sawtooth(p, step) - sawtooth(q, step);
+}
+
+static float triangle(float p, float step)
+{
+    float q = p + 0.25f, near = (float)ROUNDED * step, up, y;   /* q is 0 at the bottom, 0.5 at the top */
+    if (q >= 1.0f)
+        q -= 1.0f;
+    up = q < 0.5f ? q : 1.0f - q;                               /* 0 at the bottom, 0.5 at the top */
+    y = 4.0f * up - 1.0f;
+    if (up < near)                                              /* the corner of the bottom, then that of the top */
+        y += 4.0f * step * round_corner(up / step);
+    if (0.5f - up < near)
+        y -= 4.0f * step * round_corner((0.5f - up) / step);
+    if (near > 0.5f)                                            /* above 5.5 kHz the next ones are near too */
+        y += 4.0f * step * (round_corner((1.0f - up) / step) - round_corner((0.5f + up) / step));
+    return y;
+}
+
+/* ------------------------------------------------------------------ chance --- */
+static float chance(uint32_t *state)     /* -1 to 1, all as likely */
+{
+    *state = *state * 1664525u + 1013904223u;
+    return (float)(int32_t)*state * (1.0f / 2147483648.0f);
+}
+
+/* Where voice number n starts in the sequence of chance(): far from the others, or two noises would be the same one a
+ * moment apart. */
+static uint32_t chance_for(uint32_t n)
+{
+    n = (n + 1u) * 0x9E3779B9u;
+    n = (n ^ n >> 16) * 0x85EBCA6Bu;
+    n = (n ^ n >> 13) * 0xC2B2AE35u;
+    return n ^ n >> 16;
+}
+
+/* ------------------------------------------------------------------ noises --- */
+/* Pink: white through one-pole low-passes, added together, which falls by 3 dB an octave within 0.24 dB from 20 Hz to
+ * 18 kHz. A pole and a gain each, from tools/fit_pink.py. */
+#define PINK_POLES 6
+static const float pinks[PINK_POLES][2] = {
+    {0.9982918f, 0.0064885f},
+    {0.9935947f, 0.0065346f},
+    {0.9761377f, 0.0131745f},
+    {0.9132245f, 0.0245824f},
+    {0.7109376f, 0.0435495f},
+    {0.2774033f, 0.0895361f},
+};
+
+/* Brown falls by 6 dB an octave above this corner and is flat below it, as Strudel's: less rumble. */
+#define BROWN_POLE 0.9803922f            /* 139 Hz */
+
+/* ------------------------------------------------------------------- drift --- */
+#define DRIFT_FRAMES 32u                 /* the pitch wanders in straight lines this long */
+#define DRIFT_SPEED 0.0087f              /* how much of the way to its aim it goes in one: about 2 Hz */
+#define DRIFT_REACH 26.2f                /* how far the aims are, so that the wander has an rms of 1 */
+
+/* -------------------------------------------------------------- oscillator --- */
+enum { W_NONE, W_SAWTOOTH, W_TRIANGLE, W_SQUARE, W_PULSE, W_SINE, W_WHITE, W_PINK, W_BROWN, WAVES };
+
+/* The wave of each sound of the protocol (section 8) that plays, by number: W_NONE for the others. And each wave's level
+ * against the sawtooth's, by Strudel's balance: the numbers it comes from are STRUDELS, in tests/test_notes.py. */
+static const uint8_t wave_of[] = {
+    [1] = W_SAWTOOTH, [3] = W_TRIANGLE, [4] = W_SQUARE, [5] = W_PULSE, [6] = W_SINE, [7] = W_WHITE, [8] = W_PINK, [9] = W_BROWN,
+};
+static const float wave_level[WAVES] = {
+    [W_SAWTOOTH] = 1.0f, [W_TRIANGLE] = 1.18f, [W_SQUARE] = 1.0f, [W_PULSE] = 0.5f, [W_SINE] = 1.18f,
+    [W_WHITE] = 1.18f, [W_PINK] = 1.18f, [W_BROWN] = 1.18f,
+};
+
+static int has_pitch(uint8_t wave) { return wave < W_WHITE; }   /* the noises, last in the enum, have none */
+
+static uint8_t wave_for(uint32_t sound) { return sound < sizeof wave_of ? wave_of[sound] : W_NONE; }
+
+/* Strudel's pw: 0 is a square, and towards 1 the pulse narrows. It stops at 0.99, before the pulse is nothing. One
+ * narrower than two samples would alias: it keeps that width and loses level instead, which sounds the same. */
+static float pulse_width(float pw, float step, float *level)
+{
+    float width = 0.5f * (1.0f - fm_minf(pw, 0.99f)), least = fm_minf(2.0f * step, 0.5f);
+    if (width >= least)
+        return width;
+    *level *= width / least;
+    return least;
+}
+
+struct oscillator {
+    uint8_t wave;
+    uint32_t dice;                       /* chance()'s */
+    float width;                         /* a pulse's, as a part of its cycle: 0.5 is a square */
+    float pitch;                         /* the phase a frame, without drift */
+    float drift, tune, wander;           /* cents; where this note is in them; and where it wandered to */
+    float phase, step, bend;             /* step moves by bend a frame */
+    uint32_t straight;                   /* frames before the bend changes */
+    float low[PINK_POLES];               /* the noises' low-passes */
+};
+
+static float drifted(const struct oscillator *o)
+{
+    return o->pitch * fm_exp2f(o->drift * (o->tune + o->wander) * (1.0f / 1200.0f));
+}
+
+/* Starts it. Without drift every note is the same; with it, each has its own phase and is a little out of tune. */
+static void oscillator_start(struct oscillator *o, uint32_t number)
+{
+    uint32_t k;
+    o->dice = chance_for(number);
+    o->phase = o->tune = o->wander = o->bend = 0.0f;
+    o->step = o->pitch;
+    o->straight = 0;
+    for (k = 0; k < PINK_POLES; k++)
+        o->low[k] = 0.0f;
+    if (o->drift > 0.0f && has_pitch(o->wave)) {
+        o->phase = 0.5f + 0.4999f * chance(&o->dice);
+        o->tune = chance(&o->dice);
+        o->step = drifted(o);
+    }
+}
+
+static void oscillator_drift(struct oscillator *o)   /* the next straight line */
+{
+    o->straight = DRIFT_FRAMES;
+    if (o->drift <= 0.0f || !has_pitch(o->wave))
+        return;
+    o->wander += (chance(&o->dice) * DRIFT_REACH - o->wander) * DRIFT_SPEED;
+    o->bend = (drifted(o) - o->step) * (1.0f / (float)DRIFT_FRAMES);
+}
+
+/* its next n frames into x, n at most o->straight */
+static void oscillate(struct oscillator *o, float *x, uint32_t n)
+{
+    float p = o->phase, step = o->step, bend = o->bend, width = o->width;
+    uint32_t i, k;
+#define EACH_FRAME(value)            \
+    for (i = 0; i < n; i++) {        \
+        x[i] = (value);              \
+        p += step;                   \
+        if (p >= 1.0f)               \
+            p -= 1.0f;               \
+        step += bend;                \
+    }
+    switch (o->wave) {
+    case W_SAWTOOTH:
+        EACH_FRAME(sawtooth(p, step))
+        break;
+    case W_TRIANGLE:
+        EACH_FRAME(triangle(p, step))
+        break;
+    case W_SQUARE:
+    case W_PULSE:
+        EACH_FRAME(pulse(p, step, width))
+        break;
+    case W_SINE:
+        EACH_FRAME(fm_sin_turns(p))
+        break;
+    case W_WHITE:
+        for (i = 0; i < n; i++)
+            x[i] = chance(&o->dice);
+        break;
+    case W_PINK:
+        for (i = 0; i < n; i++) {
+            float white = chance(&o->dice), sum = 0.0f;
+            for (k = 0; k < PINK_POLES; k++)
+                sum += o->low[k] = o->low[k] * pinks[k][0] + white * pinks[k][1];
+            x[i] = sum;
+        }
+        break;
+    case W_BROWN:
+        for (i = 0; i < n; i++)
+            x[i] = o->low[0] = o->low[0] * BROWN_POLE + chance(&o->dice) * (1.0f - BROWN_POLE);
+        break;
+    default:
+        for (i = 0; i < n; i++)
+            x[i] = 0.0f;
+        break;
+    }
+#undef EACH_FRAME
+    o->phase = p, o->step = step;
+    o->straight -= n;
+}

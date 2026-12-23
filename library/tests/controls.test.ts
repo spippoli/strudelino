@@ -42,6 +42,17 @@ test('pan goes as it is, also at the centre, which in Strudel is not the same as
   for (const pan of [0, 0.5, 1]) assert.deepEqual(played({ pan }), { pan });
 });
 
+test("pw is Strudel's, from -1 to 1, and drift is ours, from 0", () => {
+  assert.deepEqual(played({ pw: 0.3, drift: 12 }), { pw: 0.3, drift: 12 });
+  assert.deepEqual(played({ pw: 0, drift: 0 }), { pw: 0, drift: 0 }, 'a square, and a still note');
+  assert.deepEqual(played({ pw: -0.3, drift: -1 }), { pw: 0.3, drift: 0 });
+  assert.deepEqual(played({ pw: 2 }), { pw: 1 });
+  assert.deepEqual(said({ pw: 0.3, pwrate: 2, pwsweep: 0.1 }), [
+    'The Device does not play pwrate: the notes play without it.',
+    'The Device does not play pwsweep: the notes play without it.',
+  ]);
+});
+
 test('the gain curve acts on postgain, also on its default, and never below 0', () => {
   assert.deepEqual(played({ postgain: 0.5 }, (x) => x * x), { postgain: 0.25 });
   assert.deepEqual(played({}, (x) => x / 2), { postgain: 0.5 });
@@ -82,7 +93,7 @@ test('what is not a control of the sound gives no message', () => {
 test('every planned control of the protocol says "not yet", and every one played says nothing', () => {
   // Strudel's names for the protocol's controls, where they differ; kit is bank, and orbit is only for ducking
   const strudels: Record<string, string> = { lpf: 'cutoff', lpq: 'resonance', hpf: 'hcutoff', hpq: 'hresonance', bpf: 'bandf', bpq: 'bandq', fm: 'fmi' };
-  const silent = ['gain', 'postgain', 'pan', 'orbit', 'attack', 'decay', 'sustain', 'release', 'kit'];
+  const silent = ['gain', 'postgain', 'pan', 'orbit', 'attack', 'decay', 'sustain', 'release', 'pw', 'drift', 'kit'];
   for (const name of Object.keys(protocol.CONTROLS)) {
     const messages = name === 'kit' ? said({ bank: 'techno' }) : said({ [strudels[name] ?? name]: 1 });
     assert.deepEqual(messages, silent.includes(name) ? [] : [`The Device does not play ${name} yet: the notes play without it.`]);
@@ -93,6 +104,7 @@ test('every planned control of the protocol says "not yet", and every one played
 const EXAMPLES: [string, Record<string, unknown>][] = [
   ['a slow start to the left, as attack, release and pan of a pattern give it', { attack: 0.1, release: 0.3, pan: 0.2 }],
   ['postgain, and pan at the centre, which is not the same as no pan', { postgain: 0.5, pan: 0.5 }],
+  ['a pulse with its width and no drift, a triangle with more drift', { pw: 0.25, drift: 0 }],
 ];
 const { examples } = JSON.parse(readFileSync(new URL('../../protocol/examples.json', import.meta.url), 'utf8'));
 for (const [name, value] of EXAMPLES) {

@@ -77,7 +77,7 @@ export async function openStrudel(
 }
 
 /** Runs in the page before Strudel: keeps its log, and listens to what reaches the speakers. */
-function listen() {
+export function listen() {
   const log: string[] = [];
   const analysers: AnalyserNode[] = [];
   document.addEventListener('strudel.log', (e) => log.push((e as CustomEvent).detail.message));
@@ -99,6 +99,21 @@ function listen() {
 
   (globalThis as any).test = {
     log,
+    /** how loud (rms) the steady part of the notes of the next three seconds is: they last longer than 0.35 s */
+    async level() {
+      const found: number[] = [];
+      const context = analysers[0]!.context;
+      const tap = new AnalyserNode(context, { fftSize: 16384 });
+      connect.call(analysers[0]!, tap);
+      const x = new Float32Array(tap.fftSize);
+      for (let i = 0; i < 75; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        tap.getFloatTimeDomainData(x);
+        found.push(Math.sqrt(x.reduce((sum, v) => sum + v * v, 0) / x.length));
+      }
+      analysers[0]!.disconnect(tap);
+      return found.sort((a, b) => b - a)[10]!; // (not the very loudest, which may hold a click)
+    },
     async levels(frequencies: number[]) {
       const loudest = frequencies.map(() => -200);
       for (let i = 0; i < 40; i++) {

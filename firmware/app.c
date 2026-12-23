@@ -1,42 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Strudelino. For now the keys play a plain sawtooth, one note at a time, the screen shows the name and version, the
- * Device says hello to the Library (link.c) and plays its timed notes as sawtooths, in stereo (notes.c). Compiled
+ * Device says hello to the Library (link.c) and plays its timed notes, in stereo (notes.c, oscillators.c). Compiled
  * after fm1-base in the same unit (device/unity.c, host/plat_host.c): its drawing (gfx.c), screen reader (announce.c)
  * and USB code are in scope. */
 #include "fastmath.h"
 
-/* What to add near a sawtooth's jump so that it aliases less: the jump is rounded over ROUNDED samples each side of it, so
- * little work on low notes. From tools/fit_round_jump.py: a polynomial in each sample's stretch, 1 at the jump. */
-#define ROUNDED 4
-static const float rounding[ROUNDED][5] = {
-    {1.00000000f, -1.92678550f, 0.00000000f, 1.21807015f, -0.44739423f},
-    {-0.15610949f, -0.06215195f, 0.90843181f, -0.80746043f, 0.17796664f},
-    {0.06067656f, 0.04419693f, -0.29496295f, 0.18204581f, -0.00619596f},
-    {-0.01423960f, -0.02437536f, 0.06774914f, -0.00541382f, -0.02372037f},
-};
-
-static float after_jump(float t)         /* t samples after it; before it the same, negated */
-{
-    int32_t k = (int32_t)t;
-    const float *c;
-    if (k >= ROUNDED)
-        return 0.0f;
-    c = rounding[k];
-    t -= (float)k;
-    return c[0] + t * (c[1] + t * (c[2] + t * (c[3] + t * c[4])));
-}
-
-/* p is the phase, 0..1, and step what it moves in a sample */
-static float round_jump(float p, float step)
-{
-    float near = (float)ROUNDED * step, y = 0.0f;
-    if (p < near)
-        y = after_jump(p / step);
-    if (1.0f - p < near)                 /* (both, on the very highest notes) */
-        y -= after_jump((1.0f - p) / step);
-    return y;
-}
-
+#include "oscillators.c"
 #include "link.c"
 #include "notes.c"
 
@@ -72,7 +41,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         phase += phase_step;
         if (phase >= 1.0f)
             phase -= 1.0f;
-        mix_left[i] = mix_right[i] = (2.0f * phase - 1.0f + round_jump(phase, phase_step)) * fade * LEVEL;
+        mix_left[i] = mix_right[i] = sawtooth(phase, phase_step) * fade * LEVEL;
     }
     notes_render(mix_left, mix_right, n);
     for (i = 0; i < n; i++) {

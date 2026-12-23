@@ -57,9 +57,9 @@ $: note("<[c4,eb4,g4,bb4] [ab3,c4,eb4,g4]>*2").s('supersaw').lpf(1200).release(.
 const PATTERNS: Record<string, string> = {
   play: `$: note("<a1 a1 c2 g1>*2 [~ a2] e2 a1").s("sawtooth").lino()`,
   // a5 every 125 ms, 62.5 ms long: silence between them, so that each start is plain in the recording
-  clicks: `setcps(1)\n$: note("a5*8").s("sawtooth").clip(.5).lino()`,
+  clicks: `setcps(1)\n$: note("a5*8").s("sawtooth").clip(.5).drift(0).lino()`,
   // one cycle a second: the browser's click on the beat, the Device's c7 a third later, both short and bright
-  delay: `setcps(1)\n$: s("white ~ ~").attack(0).decay(.006).sustain(0).hpf(3000)\n$: note("~ c7 ~").s("sawtooth").clip(.05).lino()`,
+  delay: `setcps(1)\n$: s("white ~ ~").attack(0).decay(.006).sustain(0).hpf(3000)\n$: note("~ c7 ~").s("sawtooth").clip(.05).drift(0).lino()`,
   hang: `$: note("<a2 e2>").slow(4).s("sawtooth").lino()`, // 8 s each: a release on stop is plain
 };
 const code =

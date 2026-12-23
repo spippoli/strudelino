@@ -57,6 +57,7 @@ const STANDIN = `<!doctype html><script type="module">
   globalThis.logger = (message) => test.log.push(message);
   globalThis.strudelMirror = { repl: { scheduler: { setPattern() {}, setStarted() {}, now: () => 0 }, state: {}, async evaluate() {} } };
   globalThis.applyGainCurve = (level) => level;
+  globalThis.registerControl = () => ({});
   globalThis.getClockBridge = () => ({ getPerformanceTime: (seconds) => seconds * 1000 });
   await import('${PAGE}strudelino.min.js');
   new Pattern().lino();
@@ -203,8 +204,8 @@ test('a pattern plays on the Device: each note at its time, with its pitch, leng
     await connected(page);
     await new Promise((resolve) => setTimeout(resolve, 300)); // (the question after the welcome, and its round trip)
     await device.record(file);
-    // note("a1 a2").s("sawtooth").clip(.5).velocity("1 .5"), at 0.5 cycles a second, for three cycles
-    const haps = [[0, 0.25, { note: 'a1', s: 'sawtooth', velocity: 1 }], [0.5, 0.25, { note: 'a2', s: 'sawtooth', velocity: 0.5 }]];
+    // note("a1 a2").s("sawtooth").clip(.5).velocity("1 .5").drift(0), at 0.5 cycles a second, for three cycles
+    const haps = [[0, 0.25, { note: 'a1', s: 'sawtooth', velocity: 1, drift: 0 }], [0.5, 0.25, { note: 'a2', s: 'sawtooth', velocity: 0.5, drift: 0 }]];
     await page.evaluate((h) => (globalThis as any).test.play(h, 0.5, 3), haps);
     await new Promise((resolve) => setTimeout(resolve, 7000));
     await device.stopRecording();
@@ -246,7 +247,7 @@ for (const fresh of [false, true]) {
       const errors: string[] = [];
       page.on('pageerror', (e) => errors.push(e.message));
       await connected(page);
-      const haps = [[0, 0.25, { note: 'a1', s: 'sawtooth', velocity: 1 }], [0.5, 0.25, { note: 'a2', s: 'sawtooth', velocity: 0.5 }]];
+      const haps = [[0, 0.25, { note: 'a1', s: 'sawtooth', velocity: 1, drift: 0 }], [0.5, 0.25, { note: 'a2', s: 'sawtooth', velocity: 0.5, drift: 0 }]];
       await page.evaluate((h) => (globalThis as any).test.play(h, 1, 3), haps);
       await new Promise((resolve) => setTimeout(resolve, 1000));
       await device.unplug(); // while notes go

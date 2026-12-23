@@ -318,7 +318,7 @@ resonance, the envelope and their short names work on both.
 ```js
 note("a1*8").s("sawtooth").lpf(700).lpq(20).lpenv(2).ftype("<12db ladder>").lino()
 note("a1*8").s("sawtooth").lpf(600).lpq(16).ftype("ladder").drive("<0 .7 2 4>").lino()
-note("a3 a3 a4 a3 c4 a3 a3 g4").fast(2).s("sawtooth").ftype("ladder").lpf(900).lpq(28).lpenv(2.6).lpd(.13).drive(.7).lino()
+note("a3 a3 a4 a3 c4 a3 a3 g4").fast(2).s("sawtooth").ftype("ladder").lpf(900).lpq(28).lpenv(2.6).lpd(.29).drive(.7).lino()
 ```
 
 - `drive` is how hard the note goes into it, from 0, and 0.69 when not given, as in Strudel. More of it is rougher, not much

@@ -332,7 +332,7 @@ static uint32_t get14(const uint8_t *p) { return (uint32_t)p[0] << 7 | p[1]; }
 static int records_whole(const uint8_t *p, uint32_t n)
 {
     static const uint8_t fixed[] = {[R_NOTE] = 8, [R_DUCK] = 7, [R_SETTINGS] = 2, [R_KNOB] = 4, [R_RELEASE] = 0};
-    static const uint8_t controls[] = {[R_NOTE] = 1, [R_SETTINGS] = 1};
+    static const uint8_t controls[sizeof fixed] = {[R_NOTE] = 1, [R_SETTINGS] = 1};
     uint32_t i = 0;
     while (i < n) {
         uint32_t kind, length;

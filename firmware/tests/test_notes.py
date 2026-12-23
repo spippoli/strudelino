@@ -216,6 +216,15 @@ class Sound(unittest.TestCase):
         self.assertEqual(len(onsets(x)), 1)
         self.assertLessEqual(abs(ends(x)[0] / RATE - 0.712), 0.008, "released within a block or two of the record")
 
+    def test_a_longer_release_record_from_a_newer_library_releases_too(self):
+        for extra in 1, 2, 3:
+            with self.subTest(extra=extra):
+                longer = [release()[0], 0, extra, *[0] * extra]
+                x, counters = play("longer_release", [(START_MS, bundle(SESSION, 0, note(2000, 57, 1, 0.8))),
+                                                      (700, bundle(SESSION, 1, longer))], ms=1500)
+                self.assertEqual(counted(counters), {})
+                self.assertLessEqual(abs(ends(x)[0] / RATE - 0.712), 0.008)
+
     def test_a_bundle_from_another_session_is_refused(self):
         x, counters = play("refused", [(START_MS, bundle(1111, 0, note(2000, 57, 0.3, 0.8)))], ms=1000)
         self.assertEqual(max(map(abs, x)), 0)

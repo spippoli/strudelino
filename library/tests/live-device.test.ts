@@ -292,10 +292,13 @@ test("the guide's examples of the low-pass reach the Device with their filter", 
       await s.evaluate(LOAD + code);
       await wait(1000); // (notes already sent before the evaluation)
       const from = device.time;
-      await wait(1300);
+      await wait(code.includes('.ftype("<') ? 4300 : 1300); // (one filter a cycle, of 2 s: both)
       const notes = sent(device, s.index, from);
       assert.ok(notes.length >= 2, `${code}: ${notes.length} notes`);
       for (const n of notes) assert.equal(n.controls[0], CONTROL_IDS.lpf!.id, code);
+      // (three bytes a control, the id first)
+      const sends = (name: string) => notes.some((n) => n.controls.some((b, i) => i % 3 === 0 && b === CONTROL_IDS[name]!.id));
+      for (const name of ['ftype', 'drive']) assert.equal(sends(name), code.includes(`.${name}(`), `${name}: ${code}`);
       assert.equal(await s.evalError(), undefined, code);
     }
     assert.deepEqual(await s.problems(), []);

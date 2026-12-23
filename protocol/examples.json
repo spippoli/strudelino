@@ -575,6 +575,77 @@
       }
     },
     {
+      "name": "distort with its volume, as distort(\"2:.5\") of a pattern gives them",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 28 01 00 0E 01 21 4C 01 21 00 47 5E 26 02 00 27 20 00 3D F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 40,
+        "records": [
+          {
+            "record": "note",
+            "part": 1,
+            "time": 4300,
+            "sound": "sawtooth",
+            "pitch": 33,
+            "duration": 0.25,
+            "controls": {
+              "distort": 2,
+              "distortvol": 0.5
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "distort 0, which is not the same as no distort: a negative one is sent as 0",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 29 01 00 0B 01 22 30 04 2D 00 47 5E 26 00 00 14 F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 41,
+        "records": [
+          {
+            "record": "note",
+            "part": 1,
+            "time": 4400,
+            "sound": "square",
+            "pitch": 45,
+            "duration": 0.25,
+            "controls": {
+              "distort": 0
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "shape alone, whose own volume travels as distortvol",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 2A 01 00 0E 01 23 14 03 39 00 47 5E 27 33 19 28 20 00 0B F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 42,
+        "records": [
+          {
+            "record": "note",
+            "part": 1,
+            "time": 4500,
+            "sound": "triangle",
+            "pitch": 57,
+            "duration": 0.25,
+            "controls": {
+              "distortvol": 0.8,
+              "shape": 0.5
+            }
+          }
+        ]
+      }
+    },
+    {
       "name": "the noise sounds",
       "direction": "to device",
       "bytes": "F0 7D 55 10 24 34 08 01 00 08 01 05 3C 07 00 00 3D 14 01 00 08 01 06 20 08 00 00 3D 14 01 00 08 01 07 04 09 00 00 3D 14 75 F7",

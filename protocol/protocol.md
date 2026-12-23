@@ -443,8 +443,8 @@ Only `fuzz` and `drift` are ours.
 | 24 | `pdecay` | `time` | s | sent with `penv` | note | S F |
 | 25 | `vib` | `small` | Hz | no vibrato | note | S F |
 | 26 | `vibmod` | `small` | semitones each way | 0.5 | note | S F |
-| 27 | `unison` | `int` | oscillators | 5 | note | S, `supersaw` |
-| 28 | `detune` | `small` | semitones, total spread | 0.18 | note | S, `supersaw` |
+| 27 | `unison` | `int` | sawtooths, 1 to 7 | 5 | note | S, `supersaw` |
+| 28 | `detune` | `small` | semitones from the lowest sawtooth to the highest | 0.18 | note | S, `supersaw` |
 | 29 | `spread` | `level` | stereo width 0 to 1 | 0.6 | note | S, `supersaw` |
 | 30 | `pw` | `level` | Strudel's pulse width, 0 to 1 | 0.5 | note | S, `pulse` |
 | 31 | `drift` | `small` | cents of slow pitch wander | 5 | note | S F |
@@ -493,6 +493,20 @@ sounds the same.
 With `drift` above 0 each note of an oscillator starts at a point of its cycle and at a pitch of its own, up to `drift`
 cents either way, and wanders around that pitch by about as much (rms), at about 2 Hz. With 0 every note starts the same
 and stays in tune. The noises have no pitch, so `drift` does nothing there.
+
+A `supersaw` is `unison` sawtooths, as Strudel's: from `detune / 2` below the note to `detune / 2` above it, in equal steps,
+each at `1 / sqrt(unison)` of the level.
+
+- **At most 7.** Strudel allows 100. The Library sends 7 for more, with a message, and the Device plays 7 if it gets more.
+- **In stereo**, the first sawtooth, the lowest, has `sqrt((1 - spread) / 2)` of its level on the left and
+  `sqrt((1 + spread) / 2)` on the right, the next one the opposite, and so on. One sawtooth alone is in the centre.
+- **In mono**, on a Device with one working core, it is the sum of those two sides, as loud as they are together. `pan`
+  then follows the rule for a stereo sound, and `spread` changes only how loud each side is.
+- When the number of cores changes, sounding notes move from one to the other without a click.
+- `drift` moves the whole note, so its sawtooths keep their distance. Each one starts at its own point of the cycle, also
+  with `drift` 0, where every note starts the same.
+
+The Library sends these three controls only with a `supersaw`.
 
 The Device plays the sounds of the Synth at Strudel's own balance between them.
 

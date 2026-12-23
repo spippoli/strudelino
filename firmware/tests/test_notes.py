@@ -205,7 +205,7 @@ class Sound(unittest.TestCase):
         self.assertEqual(max(map(abs, x[int(0.9 * RATE):])), 0)
 
     def test_a_sound_the_device_lacks_or_on_another_part_is_silent_and_counted(self):
-        x, counters = play("other_sound", [(START_MS, bundle(SESSION, 0, note(2000, 57, 0.3, 0.8, sound="supersaw"),
+        x, counters = play("other_sound", [(START_MS, bundle(SESSION, 0, note(2000, 57, 0.3, 0.8, sound="fm"),
                                                              note(2000, 57, 0.3, 0.8, part=0)))], ms=1000)
         self.assertEqual(max(map(abs, x)), 0)
         self.assertEqual(counted(counters), {"skipped": 2})
@@ -391,6 +391,136 @@ class Waves(unittest.TestCase):
             self.assertLess(abs(alike), 0.06, f"{late} samples apart")
 
 
+def supersaw(name, pitch=69, stereo=True, **controls):
+    """The steady part of one supersaw, sound.WINDOW samples in 24 bits: both channels."""
+    reference = Reference(f"supersaw_{name}_{'stereo' if stereo else 'mono'}", None, pitch, (),
+                          {"sound": "supersaw", "drift": 0, **controls}, (f"stereo {int(stereo)}",))
+    return reference_sounds.held(reference, pitch)[:2]
+
+
+def places(unison, detune):
+    """How far from the note Strudel puts each sawtooth, in semitones."""
+    return [detune * (k / (unison - 1) - 0.5) for k in range(unison)] if unison > 1 else [0]
+
+
+def saws_at(left, right, freqs):
+    """How loud each of these frequencies is on the two sides."""
+    return [(abs(sound.tone(left, RATE, f)), abs(sound.tone(right, RATE, f))) for f in freqs]
+
+
+class Supersaw(unittest.TestCase):
+    """Sawtooths a little apart in pitch, as Strudel's, in mono and in stereo (docs/adr/0002)."""
+
+    WIDE = {"detune": 2, "spread": 0.6}            # they beat fast: any stretch of a note has the level of the whole
+
+    def assert_saws(self, left, right, pitch, harmonic, unison, detune, spread):
+        """That there are `unison` sawtooths, as loud as Strudel's, `detune` semitones from the first to the last, one
+        towards the left and the next towards the right."""
+        one = abs(sound.tone(held("sawtooth", pitch), RATE, harmonic * a(pitch)))   # 1.18: see STRUDELS' triangle
+        sides = saws_at(left, right, [harmonic * a(pitch + p) for p in places(unison, detune)])
+        for k, side in enumerate(sides):
+            for got, towards in zip(side, (-1, 1) if k % 2 == 0 else (1, -1)):
+                want = 1.18 * math.sqrt((0.5 + towards * spread / 2) / unison)
+                self.assertLess(abs(got / one - want), 0.02, f"sawtooth {k}")
+        outside = saws_at(left, right, [harmonic * a(pitch + detune / (unison - 1) * k * (unison + 1) / 2) for k in (-1, 1)])
+        self.assertLess(max(max(side) for side in outside) / one, 0.02, "and none outside them")
+
+    def test_without_controls_it_has_strudels_5_sawtooths_over_018_semitones_with_a_spread_of_06(self):
+        self.assert_saws(*supersaw("default", 88), 88, 7, 5, 0.18, 0.6)
+
+    def test_unison_detune_and_spread_set_how_many_how_far_and_how_wide(self):
+        for unison, detune, spread in ((2, 1, 0.3), (3, 2, 1), (4, 0.5, 0), (7, 2.4, 0.8)):
+            with self.subTest(unison=unison, detune=detune, spread=spread):
+                x = supersaw(f"{unison}", 81, unison=unison, detune=detune, spread=spread)
+                self.assert_saws(*x, 81, 5, unison, detune, spread)
+
+    def test_more_than_7_sawtooths_are_7(self):
+        for stereo in (False, True):
+            self.assertEqual(supersaw("7", unison=7, stereo=stereo), supersaw("12", unison=12, stereo=stereo))
+
+    def test_a_unison_of_1_is_one_sawtooth_in_the_centre_whatever_the_detune_and_spread(self):
+        one = held("sawtooth", 69)
+        for unison in (0, 1):
+            left, right = supersaw(f"one_{unison}", unison=unison, detune=1, spread=1)
+            self.assertEqual(left, right)
+            worst = max(abs(p - 1.18 * math.sqrt(0.5) * q) for p, q in zip(left, one))
+            self.assertLess(worst, 1e-6)
+
+    def test_the_mono_one_is_the_sum_of_the_stereo_ones_sides_at_the_same_level(self):
+        for unison, spread in ((5, 0.6), (4, 1), (7, 0.2)):
+            with self.subTest(unison=unison, spread=spread):
+                controls = {"unison": unison, "detune": 2, "spread": spread}
+                left, right = supersaw(f"sum_{unison}", **controls)
+                mono, other = supersaw(f"sum_{unison}", stereo=False, **controls)
+                self.assertEqual(mono, other)
+                both = [p + q for p, q in zip(left, right)]
+                size = sound.rms(mono) / sound.rms(both)
+                self.assertLess(max(abs(m - size * b) for m, b in zip(mono, both)) / sound.peak(mono), 1e-4, "its sum")
+                self.assertLess(abs(sound.level(mono, mono) - sound.level(left, right)), 0.15, "dB")
+
+    def test_pan_is_web_audios_for_a_stereo_sound_and_the_mono_one_is_as_loud_on_each_side(self):
+        left, right = supersaw("pan", **self.WIDE)
+        for pan in (0, 0.2, 0.5, 0.9, 1):
+            with self.subTest(pan):
+                got = supersaw(f"pan_{pan}", pan=pan, **self.WIDE)
+                turn = min(pan, 1 - pan) * math.pi
+                near, far = (left, right) if pan <= 0.5 else (right, left)
+                want = [p + math.cos(turn) * q for p, q in zip(near, far)], [math.sin(turn) * q for q in far]
+                for x, y in zip(got if pan <= 0.5 else got[::-1], want):
+                    self.assertLess(max(abs(p - q) for p, q in zip(x, y)), 1e-4)
+                mono = supersaw(f"pan_{pan}", stereo=False, pan=pan, **self.WIDE)
+                whole = sound.level(*got)
+                self.assertLess(abs(sound.level(*mono) - whole), 0.15, "dB")
+                for m, x in zip(mono, got):        # (the odd sawtooth is on one side: up to 0.6 dB of it at 5)
+                    if sound.rms(x) > 1e-4:
+                        self.assertLess(abs(20 * math.log10(sound.rms(m) / sound.rms(x))), 0.8, "dB")
+
+    def test_no_number_of_them_starts_a_note_with_a_peak(self):
+        for unison in range(2, 8):
+            with self.subTest(unison):
+                x, _ = play(f"supersaw_start_{unison}", [(START_MS, bundle(SESSION, 0, note(
+                    2000, 69, 1, 0.8, sound="supersaw", unison=unison, detune=1, attack=0.001, decay=0.001, sustain=1,
+                    release=0.01)))], ms=1700)
+                start = onsets(x)[0]
+                first, whole = sound.rms(x[start + 50:start + 350]), sound.rms(x[start + 50:start + int(0.9 * RATE)])
+                self.assertLess(abs(20 * math.log10(first / whole)), 3)
+
+    def test_with_drift_each_note_starts_elsewhere(self):
+        notes = [protocol.note(2000 + 1600 * k, 57, 0.3, 0.8, sound="supersaw") for k in range(2)]
+        x, _ = play("supersaw_drift", [(START_MS, bundle(SESSION, 0, *notes))], ms=1500)
+        first, second = (x[round((t + 40) * SAMPLES_PER_TICK):][:4000] for t in (2000, 3600))
+        apart = sound.rms([p - q for p, q in zip(first, second)])
+        self.assertGreater(apart, 0.3 * sound.rms(first))
+
+    def test_the_widest_detune_on_the_highest_note_plays_what_can_be_heard(self):
+        left, right = supersaw("widest", 127, unison=7, detune=127, spread=1)
+        self.assertGreater(sound.level(left, right), -40)
+        self.assertLess(max(sound.peak(left), sound.peak(right)), 1)
+
+    def changing(self, before, after):
+        """The channels of a held supersaw, panned and very low, whose sawtooths do not jump from 1050 ms to 1095 ms.
+        before, after 1060 ms: 0 mono, 1 stereo."""
+        x = note(2000, LOWEST, 1, 1, sound="supersaw", unison=2, detune=0, spread=1, pan=0.3, attack=0.001, decay=0.001,
+                 sustain=1, release=0.01)
+        path, _ = run(f"supersaw_{before}_to_{after}", [(START_MS, bundle(SESSION, 0, x))], ms=1700,
+                      before=(f"stereo {before}",), during=[(1060, f"stereo {after}")])
+        return sound.read_stereo(path)[:2]
+
+    def test_a_change_between_mono_and_stereo_while_it_sounds_makes_no_click(self):
+        still = [self.changing(k, k) for k in (0, 1)]
+        first, last = round(1.05 * RATE), round(1.095 * RATE)
+        for old in (0, 1):
+            found = self.changing(old, 1 - old)
+            for side in (0, 1):
+                with self.subTest(old=old, side=side):
+                    x, before, after = found[side], still[old][side], still[1 - old][side]
+                    self.assertEqual(x[:first], before[:first])
+                    self.assertEqual(x[last:], after[last:])
+                    at_once = max(abs(p - q) for p, q in zip(before[first:last], after[first:last]))
+                    self.assertGreater(at_once, 0.1 * FULL, "the two are not the same")
+                    self.assertLess(steps(x, first, last), 0.03 * at_once)
+
+
 class Drift(unittest.TestCase):
     """Oscillators are never quite still, unless drift(0) asks for it."""
 
@@ -544,8 +674,8 @@ class Examples(unittest.TestCase):
         self.assertLess(abs(half / full - 0.5), 0.1, "half way through the attack")
 
     def test_the_notes_of_the_examples_with_the_basic_sounds_play(self):
-        # the pulse with its pw, whose bundle also has a supersaw, and the noises: on this test's page
-        for name, wanted in (("a supersaw with its oscillator controls and drift; pulse width", ["pulse"]),
+        # on this test's page
+        for name, wanted in (("a supersaw with its oscillator controls and drift; pulse width", ["supersaw", "pulse"]),
                              ("the noise sounds", ["white", "pink", "brown"])):
             frame, meaning = example(name)
             records = [(r["sound"], protocol.note(2000 + r["time"], r["pitch"], r["duration"], sound=r["sound"], part=r["part"],
@@ -556,6 +686,18 @@ class Examples(unittest.TestCase):
                 played += [kind] if any(x) else []
                 self.assertEqual(counted(counters), {} if any(x) else {"skipped": 1})
             self.assertEqual(played, wanted)
+
+    def test_the_supersaw_of_the_examples_has_its_sawtooths_where_it_means(self):
+        _, meaning = example("a supersaw with its oscillator controls and drift; pulse width")
+        n = meaning["records"][0]
+        c = n["controls"]
+        left, right = supersaw("example", n["pitch"], **{**c, "drift": 0})
+        # (its harmonic 40, where the seven are 25 Hz apart)
+        sides = saws_at(left, right, [40 * a(n["pitch"] + p) for p in places(c["unison"], c["detune"])])
+        far, near = (math.sqrt(0.5 + side * c["spread"] / 2) for side in (-1, 1))
+        for k, (p, q) in enumerate(sides):
+            with self.subTest(k):
+                self.assertLess(abs(p / q - (near / far if k % 2 else far / near)), 0.03)
 
     def test_the_damaged_notes_of_the_examples_are_not_read(self):
         for name, frame, meaning in examples("to device", "damaged"):

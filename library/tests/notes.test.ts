@@ -45,9 +45,9 @@ test("Strudel's gain curve acts on gain and velocity before they are multiplied,
   assert.equal(gain({ gain: 0.5, velocity: 0.5 }, (x) => x + 1), 2.25);
 });
 
-test("the Synth's basic sounds, with Strudel's short aliases, and triangle without s", () => {
+test("the Synth's sounds, with Strudel's short aliases, and triangle without s", () => {
   const kind = (value: Record<string, unknown>) => (sound({ note: 'a2', ...value }) as { sound: string }).sound;
-  for (const name of ['sawtooth', 'triangle', 'square', 'pulse', 'sine', 'white', 'pink', 'brown']) {
+  for (const name of ['sawtooth', 'supersaw', 'triangle', 'square', 'pulse', 'sine', 'white', 'pink', 'brown']) {
     assert.equal(kind({ s: name }), name);
     assert.ok(name in SOUNDS, 'the protocol has it');
   }
@@ -58,7 +58,7 @@ test("the Synth's basic sounds, with Strudel's short aliases, and triangle witho
 });
 
 test('any other sound is left out and named, and those of the first release are planned', () => {
-  for (const s of ['supersaw', 'bd', 'rd']) assert.deepEqual(sound({ note: 'a2', s }), { missing: s, planned: true });
+  for (const s of ['hh', 'bd', 'rd']) assert.deepEqual(sound({ note: 'a2', s }), { missing: s, planned: true });
   assert.deepEqual(sound({ note: 'a2', s: 'BD' }), { missing: 'BD', planned: true }, 'named as it was written');
   for (const s of ['gm_piano', 'crackle', 'constructor']) assert.deepEqual(sound({ note: 'a2', s }), { missing: s, planned: false });
 });

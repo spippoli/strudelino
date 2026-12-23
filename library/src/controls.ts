@@ -4,6 +4,8 @@
 // helpers.mjs, superdough). Aliases and colon forms need nothing here: Strudel has turned them into these names.
 // To play one more control: a rule in PLAYED, and its name out of PLANNED.
 
+import type { SoundName } from './protocol.ts';
+
 /** Strudel's gain curve, which setGainCurve() sets: it is applied to each level on its own. */
 export type Curve = (level: number) => number;
 export const linear: Curve = (level) => level;
@@ -16,7 +18,14 @@ interface Rule {
   from: readonly string[];
   /** Their numbers, undefined for those not set, into the Device's controls. undefined: the defaults, nothing to send. */
   to(values: (number | undefined)[], curve: Curve): Record<string, number> | undefined;
+  /** the one sound that has them: on another, they are named and not sent */
+  only?: SoundName;
+  /** the most the Device plays: a higher number is named, and becomes this one */
+  most?: { value: number; of: string };
 }
+
+/** The most sawtooths of one supersaw, as protocol.md says. */
+const SAWS = 7;
 
 const PLAYED: readonly Rule[] = [
   {
@@ -40,6 +49,22 @@ const PLAYED: readonly Rule[] = [
   {
     from: ['pw'], // (Strudel's goes from -1 to 1, and the pulse of a negative one is the other upside down: it sounds the same)
     to: ([pw]) => (pw === undefined ? undefined : { pw: Math.min(1, Math.abs(pw)) }),
+  },
+  {
+    from: ['unison'], // (Strudel plays a part of a sawtooth more as a whole one)
+    to: ([unison]) => (unison === undefined ? undefined : { unison: Math.max(1, Math.ceil(unison)) }),
+    only: 'supersaw',
+    most: { value: SAWS, of: 'oscillators' },
+  },
+  {
+    from: ['detune'], // (its alias det is this name already)
+    to: ([detune]) => (detune === undefined ? undefined : { detune: Math.max(0, detune) }),
+    only: 'supersaw',
+  },
+  {
+    from: ['spread'],
+    to: ([spread]) => (spread === undefined ? undefined : { spread: Math.min(1, Math.max(0, spread)) }),
+    only: 'supersaw',
   },
   {
     from: ['drift'], // ours: see OURS
@@ -66,7 +91,7 @@ const names = (list: string) => new Map(list.split(/\s+/).map((entry) => {
 /** Controls the Device will play (docs/spec/first-release.md, section 2), but does not yet. */
 const PLANNED = names(
   'cutoff:lpf resonance:lpq lpenv lpattack lpdecay lpsustain lprelease ftype drive ' +
-    'hcutoff:hpf hresonance:hpq bandf:bpf bandq:bpq penv pattack pdecay vib vibmod unison detune spread ' +
+    'hcutoff:hpf hresonance:hpq bandf:bpf bandq:bpq penv pattack pdecay vib vibmod ' +
     'fmi:fm fmh fmenv fmattack fmdecay fmsustain distort distortvol shape fuzz ' +
     'delay delaytime delaysync delayfeedback room roomsize size:roomsize duckorbit duckattack duckdepth',
 );
@@ -100,16 +125,28 @@ function number(value: unknown): number | undefined {
 
 const RULED = new Set(PLAYED.flatMap((rule) => rule.from));
 
-/** The Device's controls of a note besides its gain, and what to say of those it does not play. The note plays anyway. */
-export function controls(value: Record<string, unknown>, curve: Curve = linear) {
+/**
+ * The Device's controls of a note of this sound besides its gain, and what to say of those it does not play. The note
+ * plays anyway.
+ */
+export function controls(value: Record<string, unknown>, curve: Curve = linear, sound?: SoundName) {
   const messages: Message[] = [];
-  const read = (name: string) => {
+  const read = (name: string, { only, most }: Rule) => {
     const v = number(value[name]);
-    if (v === undefined || Number.isFinite(v)) return v;
+    if (v === undefined) return v;
+    if (only && only !== sound) {
+      messages.push({ key: `only ${name}`, message: `The Device plays ${name} on ${only} only: the notes of other sounds play without it.` });
+      return undefined;
+    }
+    if (most && v > most.value) {
+      messages.push({ key: `most ${name}`, message: `The Device plays at most ${most.value} ${most.of}: notes with a higher ${name} play with ${most.value}.` });
+      return most.value;
+    }
+    if (Number.isFinite(v)) return v;
     messages.push({ key: `invalid ${name}`, message: `${name} takes a number, not "${String(value[name])}": the notes play without it.` });
     return undefined;
   };
-  const played: Record<string, number> = Object.assign({}, ...PLAYED.map((rule) => rule.to(rule.from.map(read), curve)));
+  const played: Record<string, number> = Object.assign({}, ...PLAYED.map((rule) => rule.to(rule.from.map((name) => read(name, rule)), curve)));
   for (const [key, v] of Object.entries(value)) {
     if (v === undefined || v === null || RULED.has(key) || NOT_SOUND.has(key) || /^[_^]/.test(key)) continue;
     if (key === 'n' && !Number(v)) continue; // (n is a number of harmonics here, and 0 is none: scale() takes its own n away)

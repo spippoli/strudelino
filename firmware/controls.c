@@ -55,6 +55,9 @@ static const uint8_t control_kind[] = {
     X(6, decay, 0.05f)   \
     X(7, sustain, 0.6f)  \
     X(8, release, 0.01f) \
+    X(27, unison, 5.0f)  \
+    X(28, detune, 0.18f) \
+    X(29, spread, 0.6f)  \
     X(30, pw, 0.5f)      \
     X(31, drift, 5.0f)
 

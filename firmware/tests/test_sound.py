@@ -41,14 +41,15 @@ class References(unittest.TestCase):
                     highest = limits.ALIASING[reference.aliasing][1]
                     notes = range(reference.lowest, highest + 1)
                     pitches = [sound.noise_pitch(p, RATE) for p in range(reference.lowest + 2, highest - 1, 10)]
-                    measured = list(pool.map(measure_held, repeat(reference), [*notes, *pitches]))
+                    measured = list(pool.map(measure_held, repeat(reference), [*notes, *pitches],
+                                             [False] * len(notes) + [True] * len(pitches)))
                     aliasing, noise = dict(zip(notes, measured)), dict(zip(pitches, measured[len(notes):]))
                     worst = max(aliasing, key=lambda p: aliasing[p]["off"])
-                    levels = [m["level"] for m in measured]
+                    levels = [m["level"] for m in (noise.values() if reference.detuned else measured)]
                     report.append(f"| {reference.name} | {aliasing[worst]['off']:.1f} dB, note {worst} "
                                   f"| {max(m['off'] for m in noise.values()):.1f} dB "
                                   f"| {min(levels):.1f} to {max(levels):.1f} dB | {sum(m['clipped'] for m in measured)} |")
-                    self.assertEqual(misses(reference.aliasing, aliasing, noise), [])
+                    self.assertEqual(misses(reference.aliasing, aliasing, noise, reference.detuned), [])
             report += ["", "| Noise | Slope | Worst octave | Level | Samples at full scale |", "|---|--:|--:|--:|--:|"]
             noises = [r for r in REFERENCES if not r.aliasing]
             for reference, m in zip(noises, pool.map(measure_noise, noises)):

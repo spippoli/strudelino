@@ -121,18 +121,33 @@ static const float pinks[PINK_POLES][2] = {
 #define DRIFT_SPEED 0.0087f              /* how much of the way to its aim it goes in one: about 2 Hz */
 #define DRIFT_REACH 26.2f                /* how far the aims are, so that the wander has an rms of 1 */
 
+/* ---------------------------------------------------------------- supersaw --- */
+#define SAWS 7u                          /* the most in one supersaw (protocol.md, section 8): a higher unison plays these */
+#define WIDENING 32u                     /* the straight lines, of DRIFT_FRAMES each, from mono to stereo or back: 23 ms */
+
+/* Where each sawtooth starts in its cycle when nothing drifts. Not together, which would start every note with a peak:
+ * the first n of them, for any n, have about n times the power of one in each of the lowest harmonics. */
+static const float saw_starts[SAWS] = {0.0f, 0.68f, 0.02f, 0.05f, 0.63f, 0.19f, 0.22f};
+
+/* Supersaws in stereo (1) with two working cores, in mono (0) with one (docs/adr/0002): 0 until the second core renders.
+ * Read by the audio interrupt, and notes already sounding follow a change without a click. */
+static volatile uint8_t supersaws_wide;
+
 /* -------------------------------------------------------------- oscillator --- */
-enum { W_NONE, W_SAWTOOTH, W_TRIANGLE, W_SQUARE, W_PULSE, W_SINE, W_WHITE, W_PINK, W_BROWN, WAVES };
+enum { W_NONE, W_SAWTOOTH, W_SUPERSAW, W_TRIANGLE, W_SQUARE, W_PULSE, W_SINE, W_WHITE, W_PINK, W_BROWN, WAVES };
 
 /* The wave of each sound of the protocol (section 8) that plays, by number: W_NONE for the others. And each wave's level
  * against the sawtooth's, by Strudel's balance: the numbers it comes from are STRUDELS, in tests/test_notes.py. */
 static const uint8_t wave_of[] = {
-    [1] = W_SAWTOOTH, [3] = W_TRIANGLE, [4] = W_SQUARE, [5] = W_PULSE, [6] = W_SINE, [7] = W_WHITE, [8] = W_PINK, [9] = W_BROWN,
+    [1] = W_SAWTOOTH, [2] = W_SUPERSAW, [3] = W_TRIANGLE, [4] = W_SQUARE, [5] = W_PULSE, [6] = W_SINE, [7] = W_WHITE,
+    [8] = W_PINK, [9] = W_BROWN,
 };
 static const float wave_level[WAVES] = {
-    [W_SAWTOOTH] = 1.0f, [W_TRIANGLE] = 1.18f, [W_SQUARE] = 1.0f, [W_PULSE] = 0.5f, [W_SINE] = 1.18f,
-    [W_WHITE] = 1.18f, [W_PINK] = 1.18f, [W_BROWN] = 1.18f,
+    [W_SAWTOOTH] = 1.0f, [W_SUPERSAW] = 1.18f, [W_TRIANGLE] = 1.18f, [W_SQUARE] = 1.0f, [W_PULSE] = 0.5f,
+    [W_SINE] = 1.18f, [W_WHITE] = 1.18f, [W_PINK] = 1.18f, [W_BROWN] = 1.18f,
 };
+
+static int has_sides(uint8_t wave) { return wave == W_SUPERSAW; }   /* can be stereo by itself */
 
 static int has_pitch(uint8_t wave) { return wave < W_WHITE; }   /* the noises, last in the enum, have none */
 
@@ -158,7 +173,44 @@ struct oscillator {
     float phase, step, bend;             /* step moves by bend a frame */
     uint32_t straight;                   /* frames before the bend changes */
     float low[PINK_POLES];               /* the noises' low-passes */
+    /* a supersaw's: */
+    uint32_t saws;
+    float detune, spread;                /* semitones from the lowest sawtooth to the highest; 0..1 */
+    float ratio[SAWS], turn[SAWS];       /* each one's pitch against the note's, and its phase */
+    float level, near, far;              /* how loud each one is: in mono, on the side it is near to, on the other one */
+    uint32_t widened;                    /* 0 mono .. WIDENING stereo, at the end of this straight line */
+    float wide, widen;                   /* the same now, 0..1, and what it moves by a frame */
 };
+
+/* A supersaw's sawtooths, as Strudel's: `detune` apart in equal steps, at 1 / sqrt(n) each, one towards the left and the
+ * next towards the right. In mono they are the sum of the two sides, at the level that keeps the energy of both. */
+static void supersaw_start(struct oscillator *o)
+{
+    uint32_t k;
+    float apart = o->saws > 1u ? o->detune / (float)(o->saws - 1u) : 0.0f;
+    float ratio = o->saws > 1u ? fm_exp2f(o->detune * (-0.5f / 12.0f)) : 1.0f, next = fm_exp2f(apart * (1.0f / 12.0f));
+    float spread = o->saws > 1u ? o->spread : 0.0f, each = 1.0f / fm_sqrtf((float)o->saws);
+    o->level = each * fm_sqrtf(0.5f);
+    o->near = each * fm_sqrtf(0.5f + 0.5f * spread);
+    o->far = each * fm_sqrtf(0.5f - 0.5f * spread);
+    for (k = 0; k < o->saws; k++) {
+        o->ratio[k] = ratio;
+        o->turn[k] = o->drift > 0.0f ? 0.5f + 0.4999f * chance(&o->dice) : saw_starts[k];
+        ratio *= next;
+    }
+    while (o->saws > 1u && o->pitch * o->ratio[o->saws - 1u] >= 0.5f)
+        o->saws--;                       /* above half the sample rate there is nothing to hear */
+    o->widened = supersaws_wide ? WIDENING : 0u;
+}
+
+static void supersaw_widen(struct oscillator *o)   /* its next straight line towards stereo or mono */
+{
+    uint32_t aim = supersaws_wide ? WIDENING : 0u, from = o->widened;
+    if (from != aim)
+        o->widened += from < aim ? 1u : -1u;
+    o->wide = (float)from * (1.0f / (float)WIDENING);
+    o->widen = ((float)o->widened - (float)from) * (1.0f / (float)(WIDENING * DRIFT_FRAMES));
+}
 
 static float drifted(const struct oscillator *o)
 {
@@ -170,7 +222,7 @@ static void oscillator_start(struct oscillator *o, uint32_t number)
 {
     uint32_t k;
     o->dice = chance_for(number);
-    o->phase = o->tune = o->wander = o->bend = 0.0f;
+    o->phase = o->tune = o->wander = o->bend = o->wide = o->widen = 0.0f;
     o->step = o->pitch;
     o->straight = 0;
     for (k = 0; k < PINK_POLES; k++)
@@ -180,20 +232,56 @@ static void oscillator_start(struct oscillator *o, uint32_t number)
         o->tune = chance(&o->dice);
         o->step = drifted(o);
     }
+    if (o->wave == W_SUPERSAW)
+        supersaw_start(o);
 }
 
 static void oscillator_drift(struct oscillator *o)   /* the next straight line */
 {
     o->straight = DRIFT_FRAMES;
+    if (o->wave == W_SUPERSAW)
+        supersaw_widen(o);
     if (o->drift <= 0.0f || !has_pitch(o->wave))
         return;
     o->wander += (chance(&o->dice) * DRIFT_REACH - o->wander) * DRIFT_SPEED;
     o->bend = (drifted(o) - o->step) * (1.0f / (float)DRIFT_FRAMES);
 }
 
-/* its next n frames into x, n at most o->straight */
-static void oscillate(struct oscillator *o, float *x, uint32_t n)
+/* The next n frames of a supersaw: into x if it is mono, else its left side into x and its right one into y. */
+static void supersaw(struct oscillator *o, float *x, float *y, uint32_t n)
 {
+    int stereo = o->wide > 0.0f || o->widen > 0.0f;
+    uint32_t i, k;
+    for (i = 0; i < n; i++)
+        x[i] = y[i] = 0.0f;
+    for (k = 0; k < o->saws; k++) {
+        float p = o->turn[k], step = o->step * o->ratio[k], bend = o->bend * o->ratio[k];
+        float *to = stereo && k & 1u ? y : x;   /* (in stereo: the even ones, then the odd ones) */
+        for (i = 0; i < n; i++) {
+            to[i] += sawtooth(p, step);
+            p += step;
+            if (p >= 1.0f)
+                p -= 1.0f;
+            step += bend;
+        }
+        o->turn[k] = p;
+    }
+    for (i = 0; i < n; i++) {
+        float wide = o->wide + o->widen * (float)i, even = x[i], odd = y[i];
+        float near = o->level + (o->near - o->level) * wide, far = o->level + (o->far - o->level) * wide;
+        if (stereo)
+            x[i] = far * even + near * odd, y[i] = near * even + far * odd;
+        else
+            x[i] = o->level * even;
+    }
+    o->wide += o->widen * (float)n;
+}
+
+/* Its next n frames, n at most o->straight: a mono sound into x, and 0. A stereo one, into x and y, its sides, and 1: at
+ * frame i it is then wide + widen * i of the way from mono to stereo, as o has them before the call. */
+static int oscillate(struct oscillator *o, float *x, float *y, uint32_t n)
+{
+    int stereo = has_sides(o->wave) && (o->wide > 0.0f || o->widen > 0.0f);
     float p = o->phase, step = o->step, bend = o->bend, width = o->width;
     uint32_t i, k;
 #define EACH_FRAME(value)            \
@@ -207,6 +295,10 @@ static void oscillate(struct oscillator *o, float *x, uint32_t n)
     switch (o->wave) {
     case W_SAWTOOTH:
         EACH_FRAME(sawtooth(p, step))
+        break;
+    case W_SUPERSAW:
+        supersaw(o, x, y, n);
+        step += bend * (float)n;
         break;
     case W_TRIANGLE:
         EACH_FRAME(triangle(p, step))
@@ -242,4 +334,5 @@ static void oscillate(struct oscillator *o, float *x, uint32_t n)
 #undef EACH_FRAME
     o->phase = p, o->step = step;
     o->straight -= n;
+    return stereo;
 }

@@ -8,6 +8,7 @@ eight at once. The sounds are sawtooth, supersaw, triangle, square, pulse, sine 
 Supersaws play in mono until the second core renders; in the simulator, the script command `stereo 1` asks for stereo.
 A note with `lpf` goes through a low-pass (`lowpass.c`), at 2x: 12 dB an octave, clipping inside its resonance, or with
 `ftype` 1 the ladder, 24 dB an octave, with its `drive`.
+One with `distort` or `shape` is saturated by itself (`distort.c`), at 2x too, and keeps its volume.
 A note that takes another's voice fades it out in 3 ms. Checked on one FM-1: the hello, the clock, notes at their time,
 their release, and a key's sawtooth. The rest was tested in the simulator only. How to install it:
 [`bench/README.md`](../bench/README.md#before-installing).

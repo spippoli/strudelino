@@ -8,6 +8,7 @@
 #include "oscillators.c"
 #include "link.c"
 #include "lowpass.c"
+#include "distort.c"
 #include "notes.c"
 
 #define LOWEST_KEY 53                    /* key 0 is F3 */

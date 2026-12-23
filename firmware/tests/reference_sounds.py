@@ -66,9 +66,9 @@ ACCENTS = (0, 2, 6, 9, 12, 15)
 STILL_FILTER = {**STILL, "lpenv": 0, "attack": 0.001, "decay": 0.001, "sustain": 1, "release": 0.01}
 
 
-def filtered(name, bpm, notes, controls, opened, highest=127):
+def filtered(name, bpm, notes, controls, opened, highest=127, **held):
     return Reference(name, "without fuzz", 33, steps(bpm, notes), {"sound": "sawtooth", **controls},
-                     held={**STILL_FILTER, "lpf": opened}, highest=highest)
+                     held={**STILL_FILTER, "lpf": opened, **held}, highest=highest)
 
 
 LOW_PASS = [
@@ -100,6 +100,15 @@ LOW_PASS = [
                                        for k, p in enumerate(SCREAM * 2)],
              {"ftype": 1, "drive": 0.7, "lpf": 900, "lpq": 28, "lpenv": 2.6, "lpattack": 0.001, "lpdecay": 0.286, "lpsustain": 0,
               "lprelease": 0.05, "attack": 0.001, "decay": 0.5, "sustain": 0.7, "release": 0.05}, 5457),
+    # the Hoover of the same issue, without its distort, delay and reverb. Its prototype falls towards the note as an
+    # exponential, of 45 ms: this line, 2.2 times as long, stays closest to it, as those of the filters do. Measured with
+    # detune 0, after the slide: the clip of the filter mixes detuned sawtooths into tones between their harmonics, which
+    # belong to the sound but would count as aliasing
+    filtered("hoover", 134, [(at, p - (2 if at >= 22 else 0), 2.6, 0.35 if k % 2 == 0 else 0.2625, {})
+                             for k, at in enumerate((0, 6, 10, 16, 22, 27)) for p in (45, 57, 64)],
+             {"sound": "supersaw", "lpf": 2200, "lpq": 1, "lpenv": 1, "lpattack": 0.001, "lpdecay": 0.66, "lpsustain": 0,
+              "lprelease": 0.05, "attack": 0.002, "decay": 0.6, "sustain": 0.8, "release": 0.12,
+              "penv": -7, "pattack": 0.001, "pdecay": 0.099}, 4400, detune=0)._replace(before=("stereo 1",)),
 ]
 
 REFERENCES = [

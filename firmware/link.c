@@ -30,6 +30,7 @@ enum { R_NOTE = 0x01, R_DUCK = 0x02, R_SETTINGS = 0x03, R_KNOB = 0x04, R_RELEASE
 /* notes.c's, after this file */
 static int notes_wait(uint32_t clock, int at_once, uint8_t wave, float pitch, float duration, const struct controls *c);
 static void notes_release(void);
+static void lowpass_knob(uint32_t binding, float hz);   /* lowpass.c's */
 #ifdef PLAT_HOST
 static void note_read(uint32_t part, uint32_t time, uint32_t sound, uint32_t pitch, uint32_t duration,
                       const uint8_t *controls, uint32_t n);
@@ -380,6 +381,15 @@ static void note(const uint8_t *p, uint32_t length)
         counters[C_FULL]++;
 }
 
+/* A knob record (section 7): only lpf follows one yet, and the others play as their notes said. */
+static void knob(const uint8_t *p)
+{
+    if (!p[1] || p[1] > CTL_LAST)
+        counters[C_SKIPPED]++;           /* a newer Library's */
+    else if (p[1] == CTL_LPF)
+        lowpass_knob(p[0], from_kind(K_FREQ, get14(p + 2)));
+}
+
 /* A bundle (section 7), already checked to come from the page in control. `p` is its type, `n` the bytes to the check. */
 static void bundle(const uint8_t *p, uint32_t n)
 {
@@ -403,9 +413,11 @@ static void bundle(const uint8_t *p, uint32_t n)
         case R_RELEASE:
             notes_release();
             break;
+        case R_KNOB:
+            knob(r);
+            break;
         case R_DUCK:
         case R_SETTINGS:
-        case R_KNOB:
             break;                       /* known, and acted on from later stages */
         default:
             counters[C_SKIPPED]++;

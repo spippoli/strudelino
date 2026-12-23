@@ -1,18 +1,13 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Timed notes (protocol/protocol.md, section 7; docs/adr/0005): the waiting room, where the main loop leaves the notes
  * of the Library's bundles, and the voices, which the audio interrupt starts at the sample of each note's time. Every
- * note has its own oscillator (oscillators.c), envelope, level and pan (controls.c), on one pool of voices.
- * Included by app.c, after link.c, whose clock24 it shares.
+ * note has its own oscillator (oscillators.c), low-pass (lowpass.c), envelope, level and pan (controls.c), on one pool of
+ * voices. Included by app.c, after link.c, whose clock24 it shares.
  *
  * The waiting room has no lock. A slot with `full` 0 belongs to the main loop, which fills it, then sets `full`; one with
  * `full` 1 belongs to the audio interrupt, which reads it, then clears `full`. The audio interrupt never waits for the
  * main loop, and on the FM-1 the main loop never runs inside it. */
 
-#ifdef PLAT_HOST
-#define AUDIO_RATE 44100.0f              /* the simulator renders its blocks at 44.1 kHz */
-#else
-#define AUDIO_RATE 44117.647f            /* the FM-1's own rate */
-#endif
 #define WAITING_ROOM 64u                 /* timed records waiting for their time: at least 64 (protocol.md, section 10) */
 #define VOICES 8u                        /* stage 1: one pool for every note, until the voice budget (stage 2) */
 #define CLOCK_PER_FRAME ((float)PLAT_TICKS_PER_US * 1000000.0f / AUDIO_RATE)   /* clock24 counts in one frame */
@@ -34,6 +29,7 @@ struct sound {
     float attack, decay, release;        /* frames */
     float sustain;                       /* level, 0..1 */
     uint32_t hold;                       /* frames from the start to the release */
+    struct lowpass_note lowpass;
 };
 
 struct waiting {
@@ -58,6 +54,7 @@ struct voice {
     float env, fade;
     float from, slope, to, at, length;   /* the line that env follows in this stage: at counts its frames */
     struct oscillator osc;
+    struct lowpass lowpass;
     struct sound sound;
 };
 static struct voice voices[VOICES];      /* the audio interrupt's own, as everything below */
@@ -110,7 +107,8 @@ static int notes_wait(uint32_t clock, int at_once, uint8_t wave, float pitch, fl
     s->decay = frames_of(c->decay);
     s->sustain = fm_minf(c->sustain, 1.0f);
     s->release = frames_of(c->release);
-    place(s, c, level);
+    lowpass_note(&s->lowpass, c, level, (float)s->hold);
+    place(s, c, s->lowpass.on ? 1.0f : level);   /* (the filter has the wave's level already) */
     PUBLISH();
     room[k].full = 1;
     return 1;
@@ -262,6 +260,8 @@ static void start_notes(uint32_t frames)
         v->osc.width = v->sound.width;
         v->osc.drift = v->sound.drift;
         oscillator_start(&v->osc, v->serial);
+        if (v->sound.lowpass.on)
+            lowpass_start(&v->lowpass, &v->sound.lowpass);
         v->cutting = 0;
         v->fade = 1.0f;
         go(v, V_ATTACK, 1.0f, v->sound.attack);
@@ -298,10 +298,15 @@ static void voice_render(struct voice *v, float *left, float *right, uint32_t fr
     float wave[DRIFT_FRAMES];
     uint32_t i = v->delay, k, n;
     while (i < frames && v->stage != V_FREE) {
-        if (!v->osc.straight)
+        if (!v->osc.straight) {
             oscillator_drift(&v->osc);
+            if (v->sound.lowpass.on)
+                lowpass_aim(&v->lowpass, &v->sound.lowpass, v->stage == V_RELEASE);
+        }
         n = frames - i < v->osc.straight ? frames - i : v->osc.straight;
         oscillate(&v->osc, wave, n);
+        if (v->sound.lowpass.on)
+            lowpass_run(&v->lowpass, &v->sound.lowpass, wave, n);
         for (k = 0; k < n && v->stage != V_FREE; k++, i++) {
             float x = wave[k] * envelope(v);
             if (v->cutting && i >= v->cut) {

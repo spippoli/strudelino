@@ -13,7 +13,7 @@ ID = bytes([0xF0, 0x7D, 0x55])
 NONE = 16383
 COUNTERS = ["damaged", "lost", "late", "too late", "full", "refused", "skipped", "dropped voices", "late blocks", "queued"]
 HELLO, GOODBYE, ANSWER, BUNDLE, WELCOME, QUESTION, STATUS = 0x01, 0x02, 0x03, 0x10, 0x41, 0x42, 0x43
-NOTE, RELEASE = 0x01, 0x05
+NOTE, KNOB, RELEASE = 0x01, 0x04, 0x05
 SOUNDS = {"sawtooth": 1, "supersaw": 2, "triangle": 3, "square": 4, "pulse": 5, "sine": 6, "white": 7, "pink": 8,
           "brown": 9, "fm": 16, "bd": 32, "sd": 33, "hh": 34, "oh": 35, "cp": 36, "rim": 37, "lt": 38, "mt": 39,
           "ht": 40, "cr": 41, "rd": 42}
@@ -90,14 +90,21 @@ def controls_bytes(controls):
     return [b for name, x in controls.items() for b in (ids[name][0], *u14(KINDS[ids[name][1]](x)))]
 
 
-def note(time, pitch, duration, gain=None, part=1, sound="sawtooth", **controls):
+def note(time, pitch, duration, gain=None, part=1, sound="sawtooth", follow=None, **controls):
     """A note record: time is the low 14 bits of its Device time, pitch a MIDI note, duration in seconds. Controls by
-    name, in their units."""
+    name, in their units. follow: {control: the Binding whose knob moves it}."""
     if gain is not None:
         controls = {"gain": gain, **controls}
     payload = [part, *u14(time & 16383), SOUNDS[sound], *u14(KINDS["small"](pitch)), *u14(KINDS["time"](duration)),
                *controls_bytes(controls)]
+    ids = [name for name, _ in CONTROLS]
+    payload += [b for name, binding in (follow or {}).items() for b in (0x7F, ids.index(name) + 1, binding)]
     return [NOTE, *u14(len(payload)), *payload]
+
+
+def knob(binding, control, value):
+    """A knob record: that Binding's slider moved to a value of the control, in its unit."""
+    return [KNOB, 0, 4, binding, *controls_bytes({control: value})]
 
 
 def release():

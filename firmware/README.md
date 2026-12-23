@@ -5,6 +5,7 @@ time, and the screen shows the name and version. It answers the Library's hello,
 sends the keys to the page as plain MIDI on channel 16 ([protocol](../protocol/protocol.md)). It plays the timed notes
 that the Library sends, each from the sample of its time stamp, with their own sound, envelope, level and pan, up to
 eight at once. The sounds are sawtooth, triangle, square, pulse, sine and white, pink and brown noise (`oscillators.c`).
+A note with `lpf` goes through the low-pass (`lowpass.c`): 12 dB an octave, clipping inside its resonance, at 2x.
 A note that takes another's voice fades it out in 3 ms. Checked on one FM-1: the hello, the clock, notes at their time,
 their release, and a key's sawtooth. The rest was tested in the simulator only. How to install it:
 [`bench/README.md`](../bench/README.md#before-installing).
@@ -28,7 +29,8 @@ maintainer approves it, copy it from `build/sim/` to `tests/approved/`.
 clipping, or the slope of the spectrum of the noises. One past a limit of `tests/limits.py` fails: improve the sound,
 not the limit. One within the limits but unlike its render in `tests/approved/` fails too, and both WAVs are in
 `build/sim/changed/`, or in the CI run's `changed-sounds`. Once the maintainer has heard and approved the new one, `make
-approve-sounds` keeps it. Zipper noise has its measure in `tests/sound.py`, for the first filter.
+approve-sounds` keeps it. Zipper noise is measured in
+`tests/test_lowpass.py`, on a cutoff that a knob moves every 10 ms.
 
 ## Licence
 

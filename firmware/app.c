@@ -1,12 +1,13 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Strudelino. For now the keys play a plain sawtooth, one note at a time, the screen shows the name and version, the
- * Device says hello to the Library (link.c) and plays its timed notes, in stereo (notes.c, oscillators.c). Compiled
- * after fm1-base in the same unit (device/unity.c, host/plat_host.c): its drawing (gfx.c), screen reader (announce.c)
- * and USB code are in scope. */
+ * Device says hello to the Library (link.c) and plays its timed notes, in stereo (notes.c, oscillators.c, lowpass.c).
+ * Compiled after fm1-base in the same unit (device/unity.c, host/plat_host.c): its drawing (gfx.c), screen reader
+ * (announce.c) and USB code are in scope. */
 #include "fastmath.h"
 
 #include "oscillators.c"
 #include "link.c"
+#include "lowpass.c"
 #include "notes.c"
 
 #define LOWEST_KEY 53                    /* key 0 is F3 */

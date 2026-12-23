@@ -42,7 +42,9 @@ static const uint8_t control_kind[] = {
     K_INT,                                                    /* 47 kit */
 };
 #define CTL_LAST (sizeof control_kind - 1u)
-#define CTL_FOLLOW 0x7Fu                 /* not a control: this note's control follows a Binding (stage 4) */
+#define CTL_FOLLOW 0x7Fu                 /* not a control: this note's control follows a Binding (the knob record) */
+#define CTL_LPF 9u                       /* the one control that a knob moves yet (lowpass.c) */
+#define NO_BINDING 127u                  /* Bindings go from 0 to 126 */
 
 #define PAN_NONE -1.0f                   /* no pan: the sound in full on both sides */
 
@@ -55,6 +57,13 @@ static const uint8_t control_kind[] = {
     X(6, decay, 0.05f)   \
     X(7, sustain, 0.6f)  \
     X(8, release, 0.01f) \
+    X(9, lpf, 0.0f)      \
+    X(10, lpq, 1.0f)     \
+    X(11, lpenv, 0.0f)   \
+    X(12, lpattack, 0.005f) \
+    X(13, lpdecay, 0.14f) \
+    X(14, lpsustain, 0.0f) \
+    X(15, lprelease, 0.1f) \
     X(30, pw, 0.5f)      \
     X(31, drift, 5.0f)
 
@@ -62,12 +71,14 @@ struct controls {
 #define X(id, name, unset) float name;
     NOTE_CONTROLS(X)
 #undef X
+    uint8_t lpf_binding;                 /* whose knob moves lpf: NO_BINDING for none */
 };
 
 static const struct controls controls_unset = {
 #define X(id, name, unset) .name = unset,
     NOTE_CONTROLS(X)
 #undef X
+    .lpf_binding = NO_BINDING,
 };
 
 /* where each played control is in the struct, in floats from its start, plus one: 0 for a control not played */
@@ -85,8 +96,11 @@ static uint32_t controls_read(struct controls *c, const uint8_t *p, uint32_t n)
     *c = controls_unset;
     for (k = 0; k + 3u <= n; k += 3u) {
         uint32_t id = p[k], v = (uint32_t)p[k + 1u] << 7 | p[k + 2u];
-        if (id == CTL_FOLLOW)
+        if (id == CTL_FOLLOW) {
+            if (p[k + 1u] == CTL_LPF)
+                c->lpf_binding = p[k + 2u];
             continue;
+        }
         if (!id || id > CTL_LAST)
             unknown++;
         else if (control_place[id])

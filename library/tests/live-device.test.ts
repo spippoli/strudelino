@@ -205,6 +205,10 @@ const CONTROLS: [string, Record<string, number>, string[]?][] = [
   [`${A2}.lpf(500).lpdecay(.1).lino()`, { lpf: 500, ...filter(1, 0.001, 0.1, 0.001, 0.01) }],
   [`${A2}.lpf(100).lpenv(9).lps(.2).lpd(.12).lpq(2).lino()`, { lpf: 100, lpq: 2, ...filter(8, 0.001, 0.12, 0.2, 0.01) }],
   [`${A2}.lpq(8).lpenv(3).lino()`, {}],
+  [`${A2}.lpf(500).ftype("ladder").drive(2).lino()`, { lpf: 500, ftype: 1, drive: 2 }],
+  [`${A2}.lpf("500:20:2").ftype('24db').lino()`, { lpf: 500, lpq: 20, ...filter(2, 0.005, 0.14, 0, 0.1), ftype: 1 }],
+  [`${A2}.lpf(500).ftype("12db").drive(2).lino()`, { lpf: 500 }],
+  [`${A2}.lpf(500).ftype("moog").lino()`, { lpf: 500 }, ['[lino] ftype takes 12db, ladder or 24db, not "moog": the notes play without it.']],
   [`${A2}.hpf("500:8").vowel("a").orbit(2).color("red")._scope().lino()`, {}, [
     '[lino] The Device does not play hpf yet: the notes play without it.',
     '[lino] The Device does not play hpq yet: the notes play without it.',
@@ -288,10 +292,13 @@ test("the guide's examples of the low-pass reach the Device with their filter", 
       await s.evaluate(LOAD + code);
       await wait(1000); // (notes already sent before the evaluation)
       const from = device.time;
-      await wait(1300);
+      await wait(code.includes('.ftype("<') ? 4300 : 1300); // (one filter a cycle, of 2 s: both)
       const notes = sent(device, s.index, from);
       assert.ok(notes.length >= 2, `${code}: ${notes.length} notes`);
       for (const n of notes) assert.equal(n.controls[0], CONTROL_IDS.lpf!.id, code);
+      // (three bytes a control, the id first)
+      const sends = (name: string) => notes.some((n) => n.controls.some((b, i) => i % 3 === 0 && b === CONTROL_IDS[name]!.id));
+      for (const name of ['ftype', 'drive']) assert.equal(sends(name), code.includes(`.${name}(`), `${name}: ${code}`);
       assert.equal(await s.evalError(), undefined, code);
     }
     assert.deepEqual(await s.problems(), []);

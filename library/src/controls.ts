@@ -22,12 +22,17 @@ interface Rule {
   to(values: (number | undefined)[], curve: Curve): Record<string, number> | undefined;
   /** the one sound that has them: on another, they are named and not sent */
   only?: SoundName;
+  /** the names that a control takes, in the order of Strudel's numbers for them, which it takes too */
+  words?: Readonly<Record<string, readonly string[]>>;
   /** the most the Device plays: a higher number is named, and becomes this one */
   most?: { value: number; of: string };
 }
 
 /** The most sawtooths of one supersaw, as protocol.md says. */
 const SAWS = 7;
+
+/** Strudel's filter types. Its 24db is two filters of 12: here it is the ladder too. */
+const FILTERS = ['12db', 'ladder', '24db'] as const;
 
 const PLAYED: readonly Rule[] = [
   {
@@ -49,15 +54,18 @@ const PLAYED: readonly Rule[] = [
     },
   },
   {
-    from: ['cutoff', 'resonance', 'lpenv', 'lpattack', 'lpdecay', 'lpsustain', 'lprelease'], // (createFilter in helpers.mjs)
-    to: ([cutoff, resonance, lpenv, ...envelope]) => {
+    // (createFilter in helpers.mjs, and getFilterType in superdough.mjs)
+    from: ['cutoff', 'resonance', 'ftype', 'drive', 'lpenv', 'lpattack', 'lpdecay', 'lpsustain', 'lprelease'],
+    to: ([cutoff, resonance, ftype, drive, lpenv, ...envelope]) => {
       if (cutoff === undefined) return undefined; // the others alone do nothing
       const filter = { lpf: Math.min(cutoff, HIGHEST_CUTOFF), ...(resonance !== undefined && { lpq: Math.max(0, resonance) }) };
+      const ladder = ftype ? { ftype: 1, ...(drive !== undefined && { drive: Math.max(0, drive) }) } : {}; // (only it has a drive)
       const values = adsr(envelope);
-      if (lpenv === undefined && !values) return filter;
+      if (lpenv === undefined && !values) return { ...filter, ...ladder };
       const [lpattack, lpdecay, lpsustain, lprelease] = values ?? [0.005, 0.14, 0, 0.1];
-      return { ...filter, lpenv: lpenv ?? 1, lpattack, lpdecay, lpsustain, lprelease };
+      return { ...filter, lpenv: lpenv ?? 1, lpattack, lpdecay, lpsustain, lprelease, ...ladder };
     },
+    words: { ftype: FILTERS },
   },
   {
     from: ['pw'], // (Strudel's goes from -1 to 1, and the pulse of a negative one is the other upside down: it sounds the same)
@@ -103,8 +111,7 @@ const names = (list: string) => new Map(list.split(/\s+/).map((entry) => {
 
 /** Controls the Device will play (docs/spec/first-release.md, section 2), but does not yet. */
 const PLANNED = names(
-  'ftype drive ' +
-    'hcutoff:hpf hresonance:hpq bandf:bpf bandq:bpq penv pattack pdecay vib vibmod ' +
+  'hcutoff:hpf hresonance:hpq bandf:bpf bandq:bpq penv pattack pdecay vib vibmod ' +
     'fmi:fm fmh fmenv fmattack fmdecay fmsustain distort distortvol shape fuzz ' +
     'delay delaytime delaysync delayfeedback room roomsize size:roomsize duckorbit duckattack duckdepth',
 );
@@ -136,6 +143,15 @@ function number(value: unknown): number | undefined {
   return typeof value === 'number' || (typeof value === 'string' && value.trim()) ? Number(value) : NaN;
 }
 
+/** The place of a name among those a control takes, from the name or, as in Strudel, from its number. NaN: neither. */
+function word(value: unknown, words: readonly string[]): number | undefined {
+  const at = words.indexOf(value as string);
+  const v = at >= 0 ? at : number(value);
+  return v === undefined ? v : words[Math.floor(v)] === undefined ? NaN : Math.floor(v);
+}
+
+const list = (words: readonly string[]) => `${words.slice(0, -1).join(', ')} or ${words.at(-1)}`;
+
 const RULED = new Set(PLAYED.flatMap((rule) => rule.from));
 
 /**
@@ -144,8 +160,9 @@ const RULED = new Set(PLAYED.flatMap((rule) => rule.from));
  */
 export function controls(value: Record<string, unknown>, curve: Curve = linear, sound?: SoundName) {
   const messages: Message[] = [];
-  const read = (name: string, { only, most }: Rule) => {
-    const v = number(value[name]);
+  const read = (name: string, { only, most, words }: Rule) => {
+    const taken = words?.[name];
+    const v = taken ? word(value[name], taken) : number(value[name]);
     const written = RENAMED.get(name) ?? name;
     if (v === undefined) return v;
     if (only && only !== sound) {
@@ -157,7 +174,7 @@ export function controls(value: Record<string, unknown>, curve: Curve = linear, 
       return most.value;
     }
     if (Number.isFinite(v)) return v;
-    messages.push({ key: `invalid ${written}`, message: `${written} takes a number, not "${String(value[name])}": the notes play without it.` });
+    messages.push({ key: `invalid ${written}`, message: `${written} takes ${taken ? list(taken) : 'a number'}, not "${String(value[name])}": the notes play without it.` });
     return undefined;
   };
   const played: Record<string, number> = Object.assign({}, ...PLAYED.map((rule) => rule.to(rule.from.map((name) => read(name, rule)), curve)));

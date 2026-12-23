@@ -74,6 +74,30 @@ test('what is not a number in lpf or lpq is named as people write it', () => {
   });
 });
 
+test('ftype chooses the ladder by name or by number, and drive goes with it only', () => {
+  const ladder = { lpf: 500, ftype: 1 };
+  for (const ftype of ['ladder', '24db', 1, 2, 1.5]) assert.deepEqual(played({ cutoff: 500, ftype }), ladder, `${ftype}`);
+  for (const ftype of ['12db', 0, 0.9]) assert.deepEqual(played({ cutoff: 500, ftype }), { lpf: 500 }, `${ftype}`);
+  assert.deepEqual(played({ cutoff: 500, ftype: 'ladder', drive: 2 }), { ...ladder, drive: 2 });
+  assert.deepEqual(played({ cutoff: 500, ftype: 'ladder', drive: -1 }), { ...ladder, drive: 0 });
+  assert.deepEqual(played({ cutoff: 500, resonance: 20, lpenv: 2, ftype: '24db' }), {
+    ...ladder, lpq: 20, lpenv: 2, lpattack: 0.005, lpdecay: 0.14, lpsustain: 0, lprelease: 0.1,
+  });
+  for (const value of [{ cutoff: 500, drive: 2 }, { cutoff: 500, ftype: '12db', drive: 2 }]) {
+    assert.deepEqual(controls({ ...NOTE, ...value }), { controls: { lpf: 500 }, messages: [] }, 'as in Strudel, only the ladder has a drive');
+  }
+  assert.deepEqual(controls({ ...NOTE, ftype: 'ladder', drive: 2 }), { controls: {}, messages: [] }, 'without a cutoff there is no filter');
+});
+
+test('any other ftype is named, and gives the default filter', () => {
+  for (const ftype of ['moog', 'Ladder', 'toString', '', 3, -1, NaN, true]) {
+    assert.deepEqual(controls({ ...NOTE, cutoff: 500, ftype, drive: 2 }), {
+      controls: { lpf: 500 },
+      messages: [{ key: 'invalid ftype', message: `ftype takes 12db, ladder or 24db, not "${ftype}": the notes play without it.` }],
+    });
+  }
+});
+
 test('pan goes as it is, also at the centre, which in Strudel is not the same as no pan', () => {
   for (const pan of [0, 0.5, 1]) assert.deepEqual(played({ pan }), { pan });
 });
@@ -156,7 +180,7 @@ test('every planned control of the protocol says "not yet", and every one played
   // Strudel's names for the protocol's controls, where they differ; kit is bank, and orbit is only for ducking
   const strudels: Record<string, string> = { lpf: 'cutoff', lpq: 'resonance', hpf: 'hcutoff', hpq: 'hresonance', bpf: 'bandf', bpq: 'bandq', fm: 'fmi' };
   const silent = ['gain', 'postgain', 'pan', 'orbit', 'attack', 'decay', 'sustain', 'release', 'unison', 'detune', 'spread', 'pw', 'drift', 'kit',
-    'lpf', 'lpq', 'lpenv', 'lpattack', 'lpdecay', 'lpsustain', 'lprelease'];
+    'lpf', 'lpq', 'lpenv', 'lpattack', 'lpdecay', 'lpsustain', 'lprelease', 'ftype', 'drive'];
   for (const name of Object.keys(protocol.CONTROLS)) {
     const messages = name === 'kit' ? said({ bank: 'techno' }) : controls({ [strudels[name] ?? name]: 1 }, undefined, 'supersaw').messages.map((m) => m.message);
     assert.deepEqual(messages, silent.includes(name) ? [] : [`The Device does not play ${name} yet: the notes play without it.`]);
@@ -174,6 +198,9 @@ const EXAMPLES: [string, Record<string, unknown>][] = [
   ['a filter envelope that runs backwards', { cutoff: 300, lpenv: -2.5, lpattack: 0.1 }],
   ['an acid note: lpenv 9 is sent as 8 octaves, the most, and both reach 20 kHz from 100 Hz',
     { cutoff: 100, lpenv: 9, lpsustain: 0.2, lpdecay: 0.12, resonance: 2 }],
+  ['the low-pass with its envelope, the 24 dB ladder and its drive', { cutoff: 300, resonance: 8, lpenv: 4, ftype: 'ladder', drive: 2 }],
+  ['the 24 dB ladder at its default drive, which is not sent', { cutoff: 600, resonance: 20, ftype: '24db' }],
+  ['a ladder with the least drive: a negative one is sent as 0', { cutoff: 1200, ftype: 'ladder', drive: -1 }],
 ];
 const { examples } = JSON.parse(readFileSync(new URL('../../protocol/examples.json', import.meta.url), 'utf8'));
 for (const [name, value] of EXAMPLES) {

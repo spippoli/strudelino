@@ -311,6 +311,28 @@ With `lpenv` alone they are 0.005, 0.14, 0 and 0.1. As in Strudel, setting one o
 defaults of the others, by the same rule as the [envelope](#envelope) of the level. `lpenv` is then 1 if you do not set
 it.
 
+**The ladder** is a second filter: 24 dB for each octave, so darker, and it saturates where the resonance meets the note.
+Choose it with `ftype`, either `ladder` or `24db`. `12db` is the filter above, which you also get without `ftype`. The
+resonance, the envelope and their short names work on both.
+
+```js
+note("a1*8").s("sawtooth").lpf(700).lpq(20).lpenv(2).ftype("<12db ladder>").lino()
+note("a1*8").s("sawtooth").lpf(600).lpq(16).ftype("ladder").drive("<0 .7 2 4>").lino()
+note("a3 a3 a4 a3 c4 a3 a3 g4").fast(2).s("sawtooth").ftype("ladder").lpf(900).lpq(28).lpenv(2.6).lpd(.29).drive(.7).lino()
+```
+
+- `drive` is how hard the note goes into it, from 0, and 0.69 when not given, as in Strudel. More of it is rougher, not much
+  louder, and leaves less of the resonance. It does nothing on the default filter.
+- `lpq` is the strength of the feedback here, not dB, as in Strudel's ladder. It takes higher numbers: 20 is a clear
+  resonance, 28 screams, and from 30 up it changes no more. It never sings without a note.
+- In Strudel `24db` is two plain filters in a row. Here it is the same ladder.
+
+Any other `ftype` plays the default filter, and the log says so:
+
+```text
+[lino] ftype takes 12db, ladder or 24db, not "moog": the notes play without it.
+```
+
 **An acid line** with `acidenv`, one control that opens the filter from 0 to 1. It is not part of Strudel: it
 comes from [Switch Angel's prebake](https://github.com/switchangel/strudel-scripts), to load as that page says. Then:
 

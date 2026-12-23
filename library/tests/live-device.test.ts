@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { type Browser, chromium } from 'playwright-core';
-import { note, SOUNDS } from '../src/protocol.ts';
+import { CONTROLS as CONTROL_IDS, note, SOUNDS } from '../src/protocol.ts';
 import { readBundle } from './fake-device.ts';
 import * as recording from './recording.ts';
 import { Simulator } from './simulator.ts';
@@ -175,6 +175,8 @@ test(`${SLOW} on strudel.cc sounds on the Device as written`, async () => {
 const bytes = (controls: Record<string, number>) =>
   note({ part: 1, time: 0, sound: 'sawtooth', pitch: 0, duration: 0, controls }).slice(3 + 8);
 const envelope = (attack: number, decay: number, sustain: number, release: number) => ({ attack, decay, sustain, release });
+const filter = (lpenv: number, lpattack: number, lpdecay: number, lpsustain: number, lprelease: number) =>
+  ({ lpenv, lpattack, lpdecay, lpsustain, lprelease });
 const A2 = 'note("a2*8").s("sawtooth")';
 // [the code after the import line, the controls that every note carries, the messages of one evaluation]
 const CONTROLS: [string, Record<string, number>, string[]?][] = [
@@ -191,12 +193,19 @@ const CONTROLS: [string, Record<string, number>, string[]?][] = [
   [`setGainCurve(x => x)\n${A2}.gain(.5).velocity(.5).postgain(.5).lino()`, { gain: 0.25, postgain: 0.5 }],
   [`${A2}.pw(.3).drift(12).lino()`, { pw: 0.3, drift: 12 }],
   [`${A2}.set(drift("<0>")).lino()`, { drift: 0 }],
-  [`${A2}.lpf("500:8").vowel("a").orbit(2).color("red")._scope().lino()`, {}, [
-    '[lino] The Device does not play lpf yet: the notes play without it.',
-    '[lino] The Device does not play lpq yet: the notes play without it.',
+  [`${A2}.lpf(800).lpq(8).lpenv(3).lino()`, { lpf: 800, lpq: 8, ...filter(3, 0.005, 0.14, 0, 0.1) }],
+  [`${A2}.cutoff("500:8").lino()`, { lpf: 500, lpq: 8 }],
+  [`${A2}.lp("500:8:-2").lino()`, { lpf: 500, lpq: 8, ...filter(-2, 0.005, 0.14, 0, 0.1) }],
+  [`${A2}.ctf(500).resonance(4).lpe(2).lpa(.02).lpd(.1).lps(.3).lpr(.2).lino()`, { lpf: 500, lpq: 4, ...filter(2, 0.02, 0.1, 0.3, 0.2) }],
+  [`${A2}.lpf(500).lpdecay(.1).lino()`, { lpf: 500, ...filter(1, 0.001, 0.1, 0.001, 0.01) }],
+  [`${A2}.lpf(100).lpenv(9).lps(.2).lpd(.12).lpq(2).lino()`, { lpf: 100, lpq: 2, ...filter(8, 0.001, 0.12, 0.2, 0.01) }],
+  [`${A2}.lpq(8).lpenv(3).lino()`, {}],
+  [`${A2}.hpf("500:8").vowel("a").orbit(2).color("red")._scope().lino()`, {}, [
+    '[lino] The Device does not play hpf yet: the notes play without it.',
+    '[lino] The Device does not play hpq yet: the notes play without it.',
     '[lino] The Device does not play vowel: the notes play without it.',
   ]],
-  [`n("0 2 4 7").scale("A1:minor").s("sawtooth").lpf(500).lino()`, {}, ['[lino] The Device does not play lpf yet: the notes play without it.']],
+  [`n("0 2 4 7").scale("A1:minor").s("sawtooth").room(.5).lino()`, {}, ['[lino] The Device does not play room yet: the notes play without it.']],
 ];
 
 test("Strudel's names, aliases, colon forms, envelope rule and gain curve reach the Device, and the rest is named once", async () => {
@@ -246,6 +255,35 @@ test("Strudel's names and short aliases choose the sound, and a note without s i
     const example = [...guide.matchAll(/```js\n([^]*?)```/g)].map(([, code]) => code!).find((code) => code.includes('s("white*8")'));
     const played = await heard(example!);
     assert.ok(played.includes('white') && played.length > 1, `both lines of the guide's example play: ${played}`);
+    assert.deepEqual(await s.problems(), []);
+    assert.deepEqual(s.errors, []);
+  } finally {
+    await device.stop();
+  }
+});
+
+test("the guide's examples of the low-pass reach the Device with their filter", async () => {
+  const guide = readFileSync(new URL('../../docs/usage.md', import.meta.url), 'utf8');
+  const section = guide.split('### Low-pass filter')[1]!.split('### Other controls')[0]!;
+  // (acidenv needs its author's script, which has no licence: the values it gives are in CONTROLS)
+  const examples = [...section.matchAll(/```js\n([^]*?)```/g)].flatMap(([, code]) => code!.trim().split('\n'))
+    .filter((code) => !code.includes('acidenv'));
+  assert.ok(examples.length >= 7, `${examples.length} examples`);
+  const device = new Simulator();
+  try {
+    const s = await strudel(device);
+    await s.evaluate(`${LOAD}${A2}.lino()`);
+    await s.connected();
+    for (const code of examples) {
+      await s.evaluate(LOAD + code);
+      await wait(1000); // (notes already sent before the evaluation)
+      const from = device.time;
+      await wait(1300);
+      const notes = sent(device, s.index, from);
+      assert.ok(notes.length >= 2, `${code}: ${notes.length} notes`);
+      for (const n of notes) assert.equal(n.controls[0], CONTROL_IDS.lpf!.id, code);
+      assert.equal(await s.evalError(), undefined, code);
+    }
     assert.deepEqual(await s.problems(), []);
     assert.deepEqual(s.errors, []);
   } finally {

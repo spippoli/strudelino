@@ -360,11 +360,11 @@ test('a control the Device does not play gives one message per name at each eval
   for (const evaluation of [1, 2]) {
     evaluate();
     for (let i = 0; i < 3; i++) {
-      note(lines[0]!, { value: { note: 'a2', s: 'sawtooth', cutoff: 500 + i, vowel: 'a' }, duration: 1 });
-      note(lines[1]!, { value: { note: 'a2', s: 'sawtooth', cutoff: 900, attack: 'slow' }, duration: 1 });
+      note(lines[0]!, { value: { note: 'a2', s: 'sawtooth', room: 0.1 * i, vowel: 'a' }, duration: 1 });
+      note(lines[1]!, { value: { note: 'a2', s: 'sawtooth', room: 0.9, attack: 'slow' }, duration: 1 });
     }
     assert.deepEqual(log.splice(0), [
-      '[lino] The Device does not play lpf yet: the notes play without it.',
+      '[lino] The Device does not play room yet: the notes play without it.',
       '[lino] The Device does not play vowel: the notes play without it.',
       '[lino] attack takes a number, not "slow": the notes play without it.',
     ]);

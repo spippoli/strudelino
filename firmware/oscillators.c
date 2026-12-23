@@ -143,8 +143,8 @@ static const uint8_t wave_of[] = {
     [8] = W_PINK, [9] = W_BROWN,
 };
 static const float wave_level[WAVES] = {
-    [W_SAWTOOTH] = 1.0f, [W_SUPERSAW] = 1.18f, [W_TRIANGLE] = 1.18f, [W_SQUARE] = 1.0f, [W_PULSE] = 0.5f, [W_SINE] = 1.18f,
-    [W_WHITE] = 1.18f, [W_PINK] = 1.18f, [W_BROWN] = 1.18f,
+    [W_SAWTOOTH] = 1.0f, [W_SUPERSAW] = 1.18f, [W_TRIANGLE] = 1.18f, [W_SQUARE] = 1.0f, [W_PULSE] = 0.5f,
+    [W_SINE] = 1.18f, [W_WHITE] = 1.18f, [W_PINK] = 1.18f, [W_BROWN] = 1.18f,
 };
 
 static int has_sides(uint8_t wave) { return wave == W_SUPERSAW; }   /* can be stereo by itself */
@@ -177,7 +177,7 @@ struct oscillator {
     uint32_t saws;
     float detune, spread;                /* semitones from the lowest sawtooth to the highest; 0..1 */
     float ratio[SAWS], turn[SAWS];       /* each one's pitch against the note's, and its phase */
-    float level, near, far;              /* of a sawtooth in mono, on the side it is far from, on the one it is near to */
+    float level, near, far;              /* how loud each one is: in mono, on the side it is near to, on the other one */
     uint32_t widened;                    /* 0 mono .. WIDENING stereo, at the end of this straight line */
     float wide, widen;                   /* the same now, 0..1, and what it moves by a frame */
 };

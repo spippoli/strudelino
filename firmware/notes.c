@@ -75,8 +75,8 @@ static uint32_t blocks_locked;           /* 0: no timeline yet */
 /* ------------------------------------------------------------- main loop --- */
 static float frames_of(float seconds) { return fm_maxf(seconds, SHORTEST) * AUDIO_RATE; }
 
-/* The same for a supersaw, which has sides of its own: Web Audio's law for a stereo sound, whose centre is as loud as no
- * pan (protocol.md, section 8). While it plays in mono, each side is as loud as it would be in stereo. */
+/* The level on each side of a supersaw, which has sides of its own: Web Audio's law for a stereo sound, whose centre is
+ * as loud as no pan (protocol.md, section 8). While it plays in mono, each side is as loud as it would be in stereo. */
 static void place_sides(struct sound *s, const struct controls *c, float level)
 {
     float pan = c->pan == PAN_NONE ? 0.5f : fm_minf(c->pan, 1.0f), alike = fm_sqrtf(1.0f - s->spread * s->spread);

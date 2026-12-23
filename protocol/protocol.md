@@ -435,9 +435,9 @@ Only `fuzz` and `drift` are ours.
 | 16 | `ftype` | `int` | 0 the 12 dB filter, 1 the 24 dB ladder; any other number is 0 | 0 | note | S F |
 | 17 | `drive` | `small` | Strudel's ladder drive: a gain of `exp(drive)` | 0.69 | note | S F |
 | 18 | `hpf` | `freq` | Hz | no high-pass | note | S F D |
-| 19 | `hpq` | `q` | Strudel's resonance | 1 | note | S F |
+| 19 | `hpq` | `q` | dB of resonance | 1 | note | S F |
 | 20 | `bpf` | `freq` | Hz | no band-pass | note | S F |
-| 21 | `bpq` | `q` | Strudel's band-pass Q | 1 | note | S F |
+| 21 | `bpq` | `q` | Strudel's band-pass Q, a ratio | 1 | note | S F |
 | 22 | `penv` | `semitones` | semitones | no envelope | note | S F |
 | 23 | `pattack` | `time` | s | sent with `penv` | note | S F |
 | 24 | `pdecay` | `time` | s | sent with `penv` | note | S F |
@@ -539,6 +539,17 @@ envelope and a knob work as on the default filter, and two controls have the mea
 
 The Library sends `ftype` only when it is 1, and `drive` only with it: the default filter has none. A negative `drive`,
 less than a gain of 1, is sent as 0.
+
+The **high-pass** is on only when a note has `hpf`, and the **band-pass** only when it has `bpf`: without them `hpq` and `bpq`
+do nothing. They come after the low-pass, the high-pass first, and a stereo sound has its own on each side. They are
+Strudel's, which are Web Audio's biquad filters, and they do not clip:
+
+- `hpq` is the height of the resonance at the cutoff, in dB. Nothing holds back a strong one. A negative one is sent as 0.
+- `bpq` is the band's middle frequency over its width, a plain ratio. The middle comes through at its own level at every
+  `bpq`. At 0 everything comes through, and a negative one is sent as 0.
+- Both frequencies go from 20 Hz to 20 kHz, and the Library clamps them. With an `hpf` of 0 or less, which lets everything
+  through in Strudel, it sends neither `hpf` nor `hpq`.
+- `ftype` changes only the low-pass. In Strudel `24db` also doubles these two filters.
 
 `fuzz` belongs to the Part: its pan, sends and ducking then come from the Part, not from each note. `delaytime`,
 `delayfeedback` and `roomsize` belong to the single delay and reverb

@@ -27,7 +27,9 @@
 #define LADDER_DRIVE_MOST 7.6f           /* whose most is 2000, at this drive */
 #define LADDER_KEPT 0.35f                /* and more of it with more feedback, which takes away from the lows */
 #define LADDER_LEVEL 0.9f                /* an open ladder is about as loud as no filter, at every drive */
-#define LADDER_SLOPE 0.97877f            /* the clip's own at 0, as its halves differ, for even harmonics */
+#define LADDER_OFFSET 0.12f              /* into the clip, so that its halves differ, for even harmonics. What the clip */
+#define LADDER_REST 0.1191449f           /* makes of it alone, x / sqrt(1 + x*x), and its slope there, */
+#define LADDER_SLOPE 0.97877f            /* 1 / (1 + x*x)^1.5: both follow from the offset */
 
 /* what the filter needs of its note, worked out by the main loop */
 struct lowpass_note {
@@ -152,24 +154,33 @@ static float lowpass_envelope(struct lowpass *f, const struct lowpass_note *s, i
     return end;
 }
 
-/* The coefficients at a cutoff. The averaged clip comes half a sample late, which would make the resonance flat and
- * weaker, up to 3 semitones at 5 kHz: g and k make up for it exactly, at the resonance. */
-static void lowpass_tune(const struct lowpass_note *s, float octaves, float *G, float *k, float *D)
+/* The coefficients at a cutoff, whose turn in half a sample is `turn`. The averaged clip comes half a sample late, which
+ * would make the resonance flat and weaker, up to 3 semitones at 5 kHz: g and k make up for it exactly, at the resonance. */
+static void default_tune(const struct lowpass_note *s, float turn, float *G, float *k, float *D)
 {
-    float turn = fm_exp2f(octaves) * (FM_PI / (2.0f * AUDIO_RATE)), t = fm_tanf(turn), root = fm_sqrtf(1.0f + t * t), g;
-    if (s->ladder) {                     /* its poles share what the clip leaves of half a turn */
-        float q = fm_tanf(0.25f * (FM_PI - turn)), pole = 1.0f + q * q, G2;
-        g = t / q;
-        *G = g / (1.0f + g);
-        G2 = *G * *G;
-        *k = s->feedback * (0.25f / LADDER_SLOPE) * pole * pole * root;
-        *D = 1.0f / (1.0f + (0.5f * LADDER_SLOPE) * *k * G2 * G2);
-        return;
-    }
-    g = t * (t + root);
+    float t = fm_tanf(turn), g = t * (t + fm_sqrtf(1.0f + t * t));
     *G = g / (1.0f + g);
     *k = s->feedback * (1.0f + t * t);
     *D = 1.0f / (1.0f - 0.5f * *k * *G * (1.0f - *G));
+}
+
+/* (the four poles share what the clip leaves of half a turn) */
+static void ladder_tune(const struct lowpass_note *s, float turn, float *G, float *k, float *D)
+{
+    float t = fm_tanf(turn), q = fm_tanf(0.25f * (FM_PI - turn)), g = t / q, pole = 1.0f + q * q, G2;
+    *G = g / (1.0f + g);
+    G2 = *G * *G;
+    *k = s->feedback * (0.25f / LADDER_SLOPE) * pole * pole * fm_sqrtf(1.0f + t * t);
+    *D = 1.0f / (1.0f + (0.5f * LADDER_SLOPE) * *k * G2 * G2);
+}
+
+static void lowpass_tune(const struct lowpass_note *s, float octaves, float *G, float *k, float *D)
+{
+    float turn = fm_exp2f(octaves) * (FM_PI / (2.0f * AUDIO_RATE));
+    if (s->ladder)
+        ladder_tune(s, turn, G, k, D);
+    else
+        default_tune(s, turn, G, k, D);
 }
 
 static void lowpass_start(struct lowpass *f, const struct lowpass_note *s)
@@ -276,7 +287,7 @@ static void ladder_run(struct lowpass *f, const struct lowpass_note *s, float *w
             /* what comes back now: the poles' own, and what the averaged clip still has of the last sample */
             back = (1.0f - G) * (((z0 * G + z1) * G + z2) * G + z3) + (0.5f * LADDER_SLOPE) * G2 * G2 * w;
             w = (s->drive * p1 - k * back) * D;
-            y = clip(w + 0.12f, &f->x, &f->s) - 0.1191449f;
+            y = clip(w + LADDER_OFFSET, &f->x, &f->s) - LADDER_REST;
             t = (y - z0) * G, y = t + z0, z0 = y + t;
             t = (y - z1) * G, y = t + z1, z1 = y + t;
             t = (y - z2) * G, y = t + z2, z2 = y + t;

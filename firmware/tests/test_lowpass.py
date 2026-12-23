@@ -185,7 +185,7 @@ class Supersaw(unittest.TestCase):
     """A supersaw goes through one filter in mono, and in stereo through one for each side."""
 
     FILTER = {"lpf": 900, "lpq": 6, "lpenv": 2}
-    SMALL = 0                                      # a bend that is no click, however smooth the sound around it
+    CLICK_FREE = 0                                 # a bend that is no click, however smooth the sound around it
 
     def play(self, name, pitch=57, before=1, after=None, **controls):
         """Both channels in 24 bits, from the note's start. before, and after 400 ms of it: 0 mono, 1 stereo."""
@@ -233,12 +233,12 @@ class Supersaw(unittest.TestCase):
                     self.assertEqual(found[side][:first], still[old][side][:first])
                     self.assertGreater(max(abs(p - q) for p, q in zip(found[side][first:last], still[old][side][first:last])),
                                        0.01, "it changed")
-                    self.assertLess(bend(found[side], first, last), max(1.2 * most, self.SMALL))
+                    self.assertLess(bend(found[side], first, last), max(1.2 * most, self.CLICK_FREE))
 
 
 class SupersawLadder(Supersaw):
     FILTER = {**Supersaw.FILTER, **LADDER}
-    SMALL = 2.5e-4                                 # less than the default filter's own in the same sound, 3e-4
+    CLICK_FREE = 2.5e-4                            # less than the default filter's own in the same sound, 3e-4
 
 
 class Extremes(unittest.TestCase):
@@ -423,8 +423,8 @@ class Knob(unittest.TestCase):
         early = [(-200, 1000)]                     # after the note's bundle, before its time
         still = self.held("at_1000_too", early, cutoff=1000, follow=1)   # (the same record, for another Binding)
         self.assertEqual(self.held("waiting", early)[0], still[0])
-        x, _ = play(f"{self.name}_later", [knob(0, "lpf", 1000), note(33, 0.4, 1, lpf=400, follow={"lpf": 0})], 500)
-        still, _ = play(f"{self.name}_later_still", [note(33, 0.4, 1, lpf=400)], 500)
+        x, _ = play(f"{self.name}_later", [knob(0, "lpf", 1000), note(33, 0.4, 1, lpf=400, follow={"lpf": 0}, **self.FILTER)], 500)
+        still, _ = play(f"{self.name}_later_still", [note(33, 0.4, 1, lpf=400, **self.FILTER)], 500)
         self.assertEqual(x, still, "the knob had moved before the note was sent")
 
     def test_an_envelope_goes_on_from_the_new_cutoff(self):
@@ -436,12 +436,12 @@ class Knob(unittest.TestCase):
         self.assertLess(sound.difference((x, x), (y, y), RATE), -45)
 
     def test_a_knob_of_another_control_changes_nothing_and_an_unknown_one_is_counted(self):
-        plain, _ = play(f"{self.name}_knob_none", [note(33, 0.3, 1, lpf=400, follow={"lpf": 0})], 400)
-        known, counters = play(f"{self.name}_knob_other", [note(33, 0.3, 1, lpf=400, follow={"lpf": 0})], 400,
+        plain, _ = play(f"{self.name}_knob_none", [note(33, 0.3, 1, lpf=400, follow={"lpf": 0}, **self.FILTER)], 400)
+        known, counters = play(f"{self.name}_knob_other", [note(33, 0.3, 1, lpf=400, follow={"lpf": 0}, **self.FILTER)], 400,
                                [(NOTE_MS + 50, [knob(0, "room", 1)])])
         self.assertEqual((known, counted(counters)), (plain, {}))
         unknown = bytes(example("a knob record for a control of an unknown id is skipped")[0][7:-2])
-        _, counters = play(f"{self.name}_knob_unknown", [note(33, 0.3, 1, lpf=400)], 400, [(NOTE_MS + 50, [list(unknown)])])
+        _, counters = play(f"{self.name}_knob_unknown", [note(33, 0.3, 1, lpf=400, **self.FILTER)], 400, [(NOTE_MS + 50, [list(unknown)])])
         self.assertEqual(counted(counters), {"skipped": 1})
 
 

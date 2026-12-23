@@ -153,6 +153,13 @@ static void lowpass_aim(struct lowpass *f, const struct lowpass_note *s, int rel
     f->dD = (D - f->D) * (0.5f / (float)LOWPASS_FRAMES);
 }
 
+/* f moves as `other` does, the filter of the same voice's other side */
+static void lowpass_follow(struct lowpass *f, const struct lowpass *other)
+{
+    f->G = other->G, f->k = other->k, f->D = other->D;
+    f->dG = other->dG, f->dk = other->dk, f->dD = other->dD;
+}
+
 /* x / sqrt(1 + x*x), averaged from the last sample to this one so that it aliases less: its integral is sqrt(1 + x*x), and
  * the quotient is never 0/0. */
 static inline float clip(float x, float *last_x, float *last_s)

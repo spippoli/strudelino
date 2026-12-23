@@ -25,7 +25,11 @@ struct sound {
     uint8_t wave;
     float step;                          /* phase a frame (pitch) */
     float width, drift;                  /* a pulse's width, as a part of its cycle; cents */
+    float detune, spread;                /* a supersaw's: semitones; 0..1 */
+    uint8_t saws;                        /* and how many it has */
     float left, right;                   /* level on each side: the wave's, gain, postgain and pan */
+    float own[2], other[2];              /* the same for a stereo sound: how much of its own side, left and right, and
+                                          * of the other side each one gets */
     float attack, decay, release;        /* frames */
     float sustain;                       /* level, 0..1 */
     uint32_t hold;                       /* frames from the start to the release */
@@ -54,7 +58,8 @@ struct voice {
     float env, fade;
     float from, slope, to, at, length;   /* the line that env follows in this stage: at counts its frames */
     struct oscillator osc;
-    struct lowpass lowpass;
+    struct lowpass lowpass, lowpass_right;   /* (the second, of a stereo sound only) */
+    uint8_t two_sides;                   /* lowpass_right is in use */
     struct sound sound;
 };
 static struct voice voices[VOICES];      /* the audio interrupt's own, as everything below */
@@ -68,11 +73,32 @@ static uint32_t blocks_locked;           /* 0: no timeline yet */
 /* ------------------------------------------------------------- main loop --- */
 static float frames_of(float seconds) { return fm_maxf(seconds, SHORTEST) * AUDIO_RATE; }
 
+/* The level on each side of a supersaw, which has sides of its own: Web Audio's law for a stereo sound, whose centre is
+ * as loud as no pan (protocol.md, section 8). While it plays in mono, each side is as loud as it would be in stereo. */
+static void place_sides(struct sound *s, const struct controls *c, float level)
+{
+    float pan = c->pan == PAN_NONE ? 0.5f : fm_minf(c->pan, 1.0f), alike = fm_sqrtf(1.0f - s->spread * s->spread);
+    float turn = fm_minf(pan, 1.0f - pan) * FM_PI, mono[2];
+    uint32_t to = pan > 0.5f, k;         /* the side it goes towards, which gets some of the other */
+    s->own[to] = 1.0f, s->other[to] = pan == 0.5f ? 0.0f : fm_cosf(turn);
+    s->own[!to] = pan == 0.5f ? 1.0f : fm_sinf(turn), s->other[!to] = 0.0f;
+    for (k = 0; k < 2u; k++) {
+        float a = s->own[k], b = s->other[k];
+        mono[k] = level * fm_sqrtf(a * a + b * b + 2.0f * a * b * alike);   /* (the two sides share some of their sound) */
+        s->own[k] *= level, s->other[k] *= level;
+    }
+    s->left = mono[0], s->right = mono[1];
+}
+
 /* The level on each side, from the wave's own. Without pan both sides are at full level, as Strudel's mono sounds; with it, Web Audio's
  * equal-power law for a mono sound, so that the centre is 3 dB down on each side (protocol.md, section 8). */
 static void place(struct sound *s, const struct controls *c, float level)
 {
     float turn;
+    if (has_sides(s->wave)) {
+        place_sides(s, c, level * c->gain * c->postgain * NOTE_LEVEL);
+        return;
+    }
     level *= c->gain * c->postgain * NOTE_LEVEL;
     s->left = s->right = level;
     if (c->pan == PAN_NONE)
@@ -102,6 +128,9 @@ static int notes_wait(uint32_t clock, int at_once, uint8_t wave, float pitch, fl
     s->width = 0.5f;                     /* a square's */
     if (wave == W_PULSE)
         s->width = pulse_width(c->pw, s->step, &level);
+    s->saws = (uint8_t)fm_clampf(c->unison, 1.0f, (float)SAWS);
+    s->detune = c->detune;
+    s->spread = s->saws > 1u ? fm_minf(c->spread, 1.0f) : 0.0f;
     s->hold = (uint32_t)(duration * AUDIO_RATE + 0.5f);
     s->attack = frames_of(c->attack);
     s->decay = frames_of(c->decay);
@@ -259,9 +288,13 @@ static void start_notes(uint32_t frames)
         v->osc.pitch = v->sound.step;
         v->osc.width = v->sound.width;
         v->osc.drift = v->sound.drift;
+        v->osc.saws = v->sound.saws;
+        v->osc.detune = v->sound.detune;
+        v->osc.spread = v->sound.spread;
         oscillator_start(&v->osc, v->serial);
         if (v->sound.lowpass.on)
             lowpass_start(&v->lowpass, &v->sound.lowpass);
+        v->two_sides = 0;
         v->cutting = 0;
         v->fade = 1.0f;
         go(v, V_ATTACK, 1.0f, v->sound.attack);
@@ -292,11 +325,32 @@ static float envelope(struct voice *v)
     return v->env;
 }
 
+/* The next n frames through the low-pass: in stereo each side has a filter of its own, and y is 0 in mono. The right one
+ * starts as a copy of the left one, as both sides are the same until then. On the way back to mono the two filters may
+ * still differ when the sides no longer do, so the right side also moves over to the left one's: neither way clicks. */
+static void voice_lowpass(struct voice *v, float *x, float *y, uint32_t n, float wide, float widen)
+{
+    uint32_t k;
+    if (y) {
+        if (!v->two_sides)
+            v->lowpass_right = v->lowpass;
+        lowpass_follow(&v->lowpass_right, &v->lowpass);
+        lowpass_run(&v->lowpass_right, &v->sound.lowpass, y, n);
+    }
+    v->two_sides = y != 0;
+    lowpass_run(&v->lowpass, &v->sound.lowpass, x, n);
+    if (y)
+        for (k = 0; k < n; k++)
+            y[k] += (x[k] - y[k]) * (1.0f - (wide + widen * (float)k));
+}
+
 /* adds this block of one voice to the mix */
 static void voice_render(struct voice *v, float *left, float *right, uint32_t frames)
 {
-    float wave[DRIFT_FRAMES];
+    float wave[DRIFT_FRAMES], wave_right[DRIFT_FRAMES];   /* (the second, of a stereo sound only) */
     uint32_t i = v->delay, k, n;
+    float wide, widen;                   /* how far from mono to stereo at the first of n frames, and by a frame */
+    int stereo;
     while (i < frames && v->stage != V_FREE) {
         if (!v->osc.straight) {
             oscillator_drift(&v->osc);
@@ -304,16 +358,25 @@ static void voice_render(struct voice *v, float *left, float *right, uint32_t fr
                 lowpass_aim(&v->lowpass, &v->sound.lowpass, v->stage == V_RELEASE);
         }
         n = frames - i < v->osc.straight ? frames - i : v->osc.straight;
-        oscillate(&v->osc, wave, n);
+        wide = v->osc.wide, widen = v->osc.widen;
+        stereo = oscillate(&v->osc, wave, wave_right, n);
         if (v->sound.lowpass.on)
-            lowpass_run(&v->lowpass, &v->sound.lowpass, wave, n);
+            voice_lowpass(v, wave, stereo ? wave_right : 0, n, wide, widen);
         for (k = 0; k < n && v->stage != V_FREE; k++, i++) {
-            float x = wave[k] * envelope(v);
+            float level = envelope(v), x;
             if (v->cutting && i >= v->cut) {
                 v->fade -= 1.0f / (float)FADE;
                 if (v->fade <= 0.0f)
                     v->fade = 0.0f, v->stage = V_FREE;
-                x *= v->fade;
+                level *= v->fade;
+            }
+            x = wave[k] * level;
+            if (stereo) {                /* (between mono and stereo, also between their levels) */
+                const struct sound *s = &v->sound;
+                float y = wave_right[k] * level, w = wide + widen * (float)k;
+                left[i] += x * (s->left + (s->own[0] - s->left) * w) + y * s->other[0] * w;
+                right[i] += y * (s->right + (s->own[1] - s->right) * w) + x * s->other[1] * w;
+                continue;
             }
             left[i] += x * v->sound.left;
             right[i] += x * v->sound.right;

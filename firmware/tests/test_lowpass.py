@@ -107,6 +107,59 @@ class Filter(unittest.TestCase):
         self.assertLess(sound.difference((x, x), (top, top), RATE), -80)
 
 
+class Supersaw(unittest.TestCase):
+    """A supersaw goes through one filter in mono, and in stereo through one for each side."""
+
+    FILTER = {"lpf": 900, "lpq": 6, "lpenv": 2}
+
+    def play(self, name, pitch=57, before=1, after=None, **controls):
+        """Both channels in 24 bits, from the note's start. before, and after 400 ms of it: 0 mono, 1 stereo."""
+        path = (BUILD / "sim" / "lowpass" / f"supersaw_{name}.wav").resolve()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        x = note(pitch, 1, 1, sound="supersaw", **{**self.FILTER, **controls})
+        during = [(NOTE_MS + 400, f"stereo {after}")] if after is not None else []
+        run(f"lowpass_supersaw_{name}", [(START_MS, bundle(SESSION, 0, x))], NOTE_MS + 900,
+            before=[f"stereo {before}", f"record24 {path}", "master 4096"], during=[*during, (NOTE_MS + 900, "record stop")])
+        left, right, _ = sound.read_stereo(path)
+        return left[RATE * NOTE_MS // 1000:], right[RATE * NOTE_MS // 1000:]
+
+    def test_each_side_has_its_own_filter(self):
+        left, right = self.play("wide", unison=2, detune=4, spread=1)
+        for side, pitch in ((left, 59), (right, 55)):   # at spread 1 each side is one sawtooth, 2 semitones from the note
+            alone, _ = self.play(f"alone_{pitch}", pitch, unison=1)
+            stretch = slice(RATE // 4, RATE // 4 + sound.WINDOW)
+            for got, want in zip(harmonics(side[stretch], pitch, 1, 2, 3, 5), harmonics(alone[stretch], pitch, 1, 2, 3, 5)):
+                self.assertLess(abs(got - want), 0.1, "dB")
+
+    def test_without_spread_stereo_is_the_same_as_mono(self):
+        stereo, mono = (self.play(f"narrow_{k}", before=k, spread=0) for k in (1, 0))
+        self.assertEqual(stereo[0], stereo[1])
+        self.assertLess(max(abs(p - q) for p, q in zip(stereo[0], mono[0])), 1e-5)
+
+    def test_mono_is_as_loud_as_stereo(self):
+        stereo, mono = (self.play(f"loud_{k}", before=k, detune=2) for k in (1, 0))
+        levels = [sound.level(*(side[RATE // 10:RATE * 9 // 10] for side in x)) for x in (stereo, mono)]
+        self.assertLess(abs(levels[0] - levels[1]), 0.5, "dB")
+
+    def test_a_change_between_mono_and_stereo_while_it_sounds_makes_no_click(self):
+        # a smooth, resonant sound, whose own steps are small: a click would stand out in how its slope changes
+        controls = {"pitch": 33, "unison": 2, "detune": 0, "spread": 1, "lpf": 200, "lpq": 14, "lpenv": 0, "pan": 0.3}
+
+        def bend(x, first, last):
+            return max(abs(x[i - 1] - 2 * x[i] + x[i + 1]) for i in range(first, last))
+        still = [self.play(f"still_{k}", before=k, **controls) for k in (0, 1)]
+        first, last = RATE * 380 // 1000, RATE * 500 // 1000
+        most = max(bend(x, first, last) for sides in still for x in sides)
+        for old in (0, 1):
+            found = self.play(f"{old}_to_{1 - old}", before=old, after=1 - old, **controls)
+            for side in (0, 1):
+                with self.subTest(old=old, side=side):
+                    self.assertEqual(found[side][:first], still[old][side][:first])
+                    self.assertGreater(max(abs(p - q) for p, q in zip(found[side][first:last], still[old][side][first:last])),
+                                       0.01, "it changed")
+                    self.assertLess(bend(found[side], first, last), 1.2 * most)
+
+
 class Extremes(unittest.TestCase):
     """Whatever the controls, the sound stays within bounds, and dies away."""
 

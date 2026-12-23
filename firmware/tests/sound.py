@@ -125,18 +125,18 @@ def _weights(n, rate):
     return [hearing(i * rate / n) ** 2 for i in range(n // 2)]
 
 
-def off_harmonics(left, right, rate, freq):
+def off_harmonics(left, right, rate, *freqs):
     """A held note's energy off its harmonics against the energy on them, in dB, weighted for hearing. The worse channel,
-    against the louder one's harmonics: a channel almost silent is not judged on its own."""
+    against the louder one's harmonics: a channel almost silent is not judged on its own. Several oscillators have a
+    frequency each, and what is near a harmonic of any of them is on it."""
     n = len(left)
     on, off = [], []
     for spectrum in spectra(left, right):
         tone = wrong = 0.0
         for i, (energy, weight) in enumerate(zip(spectrum, _weights(n, rate))):
             f = i * rate / n
-            harmonic = round(f / freq)
-            if abs(f - harmonic * freq) < NEAR:
-                tone += energy * weight if harmonic else 0.0
+            if any(abs(f - round(f / freq) * freq) < NEAR for freq in freqs):
+                tone += energy * weight if f > min(freqs) / 2 else 0.0
             elif LOWEST < f < HIGHEST:
                 wrong += energy * weight
         on.append(tone)

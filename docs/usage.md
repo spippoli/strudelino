@@ -4,8 +4,8 @@ How to play an M-VAVE FM-1 from [strudel.cc](https://strudel.cc) with Strudelino
 Each example in this guide was run on the live strudel.cc, with the firmware in the simulator standing in for the FM-1.
 
 > **Status: early, not released.** The firmware is not published: it is built from this repository and installed with
-> the developers' tools. The Device plays Strudel's basic synth sounds, with their own pitch, length, level, envelope,
-> pan, low-pass filter and Part. What was checked on a real FM-1 is said where it matters; the rest was tested in the
+> the developers' tools. The Device plays Strudel's basic synth sounds and supersaws, with their own pitch, length, level,
+> envelope, pan, low-pass filter and Part. What was checked on a real FM-1 is said where it matters; the rest was tested in the
 > simulator only. What is planned is in the [spec of the first release](spec/first-release.md), not here.
 
 **Contents**
@@ -96,13 +96,13 @@ note("a1 a1 c2 g1").s("sawtooth").lino()
 `.lino()` goes last, after every function that changes the notes. Each note goes to the Device ahead of time, stamped
 with the moment at which Strudel means it to play, and the Device plays it at that moment.
 
-The Device has Strudel's basic synth sounds. A note with another one is silent, and the log names the missing sound once
-per evaluation.
+The Device has Strudel's basic synth sounds and supersaws. A note with another one is silent, and the log names the
+missing sound once per evaluation.
 
 ```js
 note("c3 eb3 g3").s("saw").lino()            // plays
 note("c3 eb3 g3").lino()                     // plays a triangle, Strudel's default sound
-note("c3 eb3 g3").s("supersaw").lino()       // silent: the log says the Device has no sound "supersaw" yet
+note("c3 eb3 g3").s("gm_piano").lino()       // silent: the log says the Device has no sound "gm_piano"
 ```
 
 Up to eight notes sound at once. Which sounds exist: [sounds](#5-sounds).
@@ -114,6 +114,7 @@ These play today, under Strudel's names:
 | Sound | Name in `s` | Notes |
 |---|---|---|
 | Sawtooth | `sawtooth`, or `saw` | |
+| Supersaw | `supersaw` | several sawtooths a little out of tune: see [below](#supersaw) |
 | Triangle | `triangle`, or `tri` | also the sound of a note without `s` |
 | Square | `square`, or `sqr` | |
 | Pulse | `pulse` | its width is `pw` |
@@ -133,6 +134,30 @@ for each of them. Once one Block has a label, Strudel plays only those that have
 Each one is as loud against the others as in Strudel: the square is the loudest, brown noise by far the quietest.
 
 A sound the Device lacks, such as `gm_piano`, is silent, and the log names it once per evaluation.
+
+### Supersaw
+
+A supersaw is several sawtooths at once, a little apart in pitch. Three controls shape it, as in Strudel, with Strudel's
+defaults:
+
+| Control | What it sets | Without it |
+|---|---|--:|
+| `unison` | how many sawtooths, from 1 to 7 | 5 |
+| `detune`, or `det` | the semitones from the lowest one to the highest | 0.18 |
+| `spread` | how far apart they are between left and right, from 0 to 1 | 0.6 |
+
+```js
+chords: note("<[a3,c4,e4] [f3,a3,c4]>").s("supersaw").attack(.05).release(.3).gain(.4).lino()
+lead: note("a4 c5 e5 g4").s("supersaw").unison(7).detune("<.1 .3 .6>").gain(.4).lino()
+```
+
+- **More than 7** play as 7, and the log says so. The level does not depend on how many there are.
+- **It sounds in mono for now**, as it always will on an FM-1 with one working core: the two sides added together, at the
+  same level. So `spread` changes almost nothing yet. Stereo comes when the firmware renders on both cores.
+- `detune` is the only way to set it: Strudel also takes `n` for that, and the Device does not.
+- `drift` moves the whole supersaw, and leaves the distance between its sawtooths as it is.
+
+On any other sound these three do nothing, as in Strudel. The notes play, and the log says so.
 
 ### Pulse width
 
@@ -162,7 +187,6 @@ names. None of them plays today: a Block that uses one is silent.
 
 | Kind | Planned sounds |
 |---|---|
-| Synth | `supersaw` |
 | FM | two sines: any note with `fm` |
 | Drums | `bd`, `sd`, `hh`, `oh`, `cp`, `rim`, `lt`, `mt`, `ht`, `cr`, `rd`, in four Kits: `techno` (default), `trance`, `garage`, `punk` |
 
@@ -466,9 +490,11 @@ evaluation, while a Block with `.lino()` plays.
 | `No Device is connected: MIDI could not be opened ...` | MIDI failed otherwise, or the FM-1's port is busy. | Close other programs that use the FM-1, plug it in again or reload. |
 | `Another page has the Device ...` | Another tab took the Device. | Reload this page to take it back. |
 | `The Device speaks protocol X (firmware Y) and Strudelino Z speaks W: update ...` | Firmware and Library do not speak the same protocol. Nothing is sent. | Update the side the message names. |
-| `The Device has no sound "supersaw" yet: its notes are silent.` / `... no sound "gm_piano": ...` | A Block with `.lino()` uses a sound that the Device does not have, yet or at all. | Choose one of [these](#5-sounds). |
+| `The Device has no sound "bd" yet: its notes are silent.` / `... no sound "gm_piano": ...` | A Block with `.lino()` uses a sound that the Device does not have, yet or at all. | Choose one of [these](#5-sounds). |
 | `The Device does not play hpf yet: the notes play without it.` / `... does not play vowel: ...` | A control that the Device does not have, yet or at all. | Nothing: see [other controls](#other-controls). |
-| `pan takes a number, not "x": the notes play without it.` | `pan`, `postgain`, `pw`, `drift` or a part of the envelope or of the filter is not a number. | Fix the value. |
+| `The Device plays at most 7 oscillators: notes with a higher unison play with 7.` | A `unison` above 7. | Nothing, or lower it. |
+| `The Device plays unison on supersaw only: the notes of other sounds play without it.` | `unison`, `detune` or `spread` on another sound. | Nothing, or use a [supersaw](#supersaw). |
+| `pan takes a number, not "x": the notes play without it.` | `pan`, `postgain`, `pw`, `unison`, `detune`, `spread`, `drift` or a part of the envelope or of the filter is not a number. | Fix the value. |
 | `The function given to setGainCurve() does not give a number ...` | Your gain curve fails: the levels are played without it. | Fix the function. |
 | `Strudel's gain curve cannot be read on this page ...` | strudel.cc changed, and `setGainCurve()` has no effect on the Device. The rest works. | Look for a newer version of Strudelino. |
 | `"x" is not a note: it is left out.` | A pitch, octave, gain or velocity that is not a number or a note name. | Fix the value. |
@@ -500,8 +526,8 @@ If the check fails, nothing is said.
 
 ## 16. Limits today
 
-- The basic synth sounds only, with level, envelope, pan, `pw`, `drift` and the low-pass filter: no supersaw, drums, FM,
-  other filters or effects yet.
+- The basic synth sounds and supersaws only, with level, envelope, pan, the low-pass filter and the controls of
+  [sounds](#5-sounds): no drums, FM, other filters or effects yet. Supersaws are in mono.
 - Up to eight notes at once.
 - The FM-1's knobs, buttons and screen do not act on the code yet, and its keys play only their own sawtooth.
 - No release: the firmware is installed with the developers' tools, and the only published Library is a trial.

@@ -532,6 +532,7 @@ static void note_read(uint32_t part, uint32_t time, uint32_t sound, uint32_t pit
  *   device_time TICKS  Device time from now on, as if the Device had been on that long, then "ok"
  *   record FILE        what the app plays into FILE (notes.c), "record stop" to end it, then "ok"
  *   record24 FILE      the same with the app's own 24 bits, for measurements
+ *   stereo 0|1         supersaws in mono, as with one working core, or in stereo, as with two, then "ok"
  *   panic              app_panic, as before an update writes the flash, then "ok"
  *   queue HEX          a frame, F0 to F7 in hex without spaces, as the platform's own SysEx queue would hand it to the
  *                      app on the FM-1 (from_queue), then "ok" */
@@ -554,6 +555,8 @@ int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, c
     } else if (!strcmp(what, "device_time")) {
         time_update();
         time_now = (uint32_t)strtoul(value, 0, 10) & TICKS_28;
+    } else if (!strcmp(what, "stereo")) {
+        supersaws_wide = value[0] == '1';
     } else if (!strcmp(what, "panic")) {
         app_panic();
     } else if (!strcmp(what, "queue")) {

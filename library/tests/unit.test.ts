@@ -330,16 +330,33 @@ test('a sound the Device lacks is silent, with one message per name at each eval
   for (const evaluation of [1, 2]) {
     evaluate();
     for (let i = 0; i < 3; i++) {
-      note(lines[0]!, { value: { note: 'a2', s: 'supersaw' }, duration: 1 });
+      note(lines[0]!, { value: { note: 'a2', s: 'bd' }, duration: 1 });
       note(lines[1]!, { value: { note: 'a2', s: 'gm_piano' }, duration: 1 });
     }
     assert.equal(log.length, 2 * evaluation, log.join('\n'));
   }
   assert.deepEqual(log.slice(0, 2), [
-    '[lino] The Device has no sound "supersaw" yet: its notes are silent.',
+    '[lino] The Device has no sound "bd" yet: its notes are silent.',
     '[lino] The Device has no sound "gm_piano": its notes are silent.',
   ]);
   assert.deepEqual(played, []);
+});
+
+test("a supersaw's own controls go with it, and on another sound they are named once at each evaluation", () => {
+  const { page, Pattern, log, evaluate, note } = fakePage();
+  const played: Timed[] = [];
+  loadOn(page, '1.0.0', () => device('connected', undefined, played));
+  const own = line(Pattern);
+  for (const evaluation of [1, 2]) {
+    evaluate();
+    for (const s of ['supersaw', 'saw', 'square']) note(own, { value: { note: 'a2', s, unison: 9, spread: 1 }, duration: 1 });
+    assert.deepEqual(played.splice(0).map((n) => n.controls), [{ unison: 7, spread: 1 }, {}, {}]);
+    assert.deepEqual(log.splice(0), [
+      '[lino] The Device plays at most 7 oscillators: notes with a higher unison play with 7.',
+      '[lino] The Device plays unison on supersaw only: the notes of other sounds play without it.',
+      '[lino] The Device plays spread on supersaw only: the notes of other sounds play without it.',
+    ], `evaluation ${evaluation}`);
+  }
 });
 
 test("a note's envelope, pan and postgain go with it", () => {

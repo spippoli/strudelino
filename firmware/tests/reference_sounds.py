@@ -29,6 +29,10 @@ class Reference(NamedTuple):
     phrase: tuple                                  # the approved render: (start in s, MIDI note, duration, gain), and
                                                    # the controls of that note alone, if it has any
     controls: dict                                 # what protocol.note() needs to play it
+    before: tuple = ()                             # script lines at the start
+    # The semitones of each oscillator from the note, when there are several. They beat, so the level of a short stretch
+    # says little, and their aliases do not fall on each other's harmonics: noise and level are measured with detune 0.
+    detuned: tuple = ()
     held: dict = {}                                # the controls that differ in the notes measured: a filter held open
     highest: int = 127                             # the last MIDI note it is used for, if before the limit's
 
@@ -36,6 +40,7 @@ class Reference(NamedTuple):
 LOW_TO_HIGH = ((0, 33, 0.2, 0.8), (0.25, 45, 0.2, 0.8), (0.5, 57, 0.2, 0.8), (0.75, 69, 0.2, 0.8), (1, 88, 0.2, 0.8))
 STILL = {"drift": 0}                               # what is off the harmonics is then aliasing, not drift
 
+SUPERSAW = tuple(0.18 * (k / 4 - 0.5) for k in range(5))   # Strudel's 5 sawtooths over 0.18 semitones
 
 
 # ------------------------------------------------------------------ through the low-pass ---
@@ -61,7 +66,7 @@ STILL_FILTER = {**STILL, "lpenv": 0, "attack": 0.001, "decay": 0.001, "sustain":
 
 def filtered(name, bpm, notes, controls, opened, highest=127):
     return Reference(name, "without fuzz", 33, steps(bpm, notes), {"sound": "sawtooth", **controls},
-                     {**STILL_FILTER, "lpf": opened}, highest)
+                     held={**STILL_FILTER, "lpf": opened}, highest=highest)
 
 
 LOW_PASS = [
@@ -91,13 +96,16 @@ LOW_PASS = [
 REFERENCES = [
     *(Reference(name, "without fuzz", 33, LOW_TO_HIGH, {"sound": name, **STILL})
       for name in ("sawtooth", "triangle", "square", "pulse", "sine")),
+    *(Reference(name, "without fuzz", 33, LOW_TO_HIGH, {"sound": "supersaw", **STILL}, before, SUPERSAW)
+      for name, before in (("supersaw", ()), ("supersaw_stereo", ("stereo 1",)))),
     *(Reference(name, None, 60, ((0, 60, 0.5, 0.8),), {"sound": name}) for name in limits.SLOPES),
     *LOW_PASS,
 ]
 
 
-def render(path, notes, controls, seconds, bits=24):
-    """Records `seconds` of the Device playing notes, as in a Reference's phrase, into a WAV."""
+def render(path, notes, controls, seconds, bits=24, before=()):
+    """Records `seconds` of the Device playing notes, as in a Reference's phrase, into a WAV. before: script lines at the
+    start."""
     path.parent.mkdir(parents=True, exist_ok=True)
     now, events = 0, [(100, protocol.hello(0, 1, SESSION))]
     events += [(t, protocol.answer(SESSION, 99, 0)) for t in range(2000, int(1000 * seconds), 2000)]
@@ -105,7 +113,7 @@ def render(path, notes, controls, seconds, bits=24):
         at = round(1000 * (FIRST + start))
         record = protocol.note(4 * at, pitch, duration, gain, **{**controls, **(own[0] if own else {})})
         events.append((at - 100, protocol.bundle(SESSION, seq, record)))
-    lines = ["master 4096", f"{'record24' if bits == 24 else 'record'} {path.name}"]
+    lines = [*before, "master 4096", f"{'record24' if bits == 24 else 'record'} {path.name}"]
     for at, frame in sorted(events, key=lambda e: e[0]):
         if at > now:
             lines.append(f"wait {at - now}")
@@ -123,22 +131,25 @@ def render(path, notes, controls, seconds, bits=24):
 def held(reference, pitch):
     """A steady stretch of one long note at full gain, (left, right, rate): sound.WINDOW samples, after its decay."""
     path = OUT / "measured" / reference.name / f"{pitch:.3f}.wav"
-    left, right, rate = sound.read_stereo(render(path, [(0, pitch, 0.9, 1)], {**reference.controls, **reference.held}, FIRST + 1))
+    left, right, rate = sound.read_stereo(render(path, [(0, pitch, 0.9, 1)], {**reference.controls, **reference.held},
+                                                 FIRST + 1, before=reference.before))
     first = round((FIRST + 0.12) * rate)
     left, right = left[first:first + sound.WINDOW], right[first:first + sound.WINDOW]
     assert len(left) == sound.WINDOW
     return left, right, rate
 
 
-def measure(left, right, rate, pitch):
+def measure(left, right, rate, pitch, detuned=(0,)):
     """What a held note is judged on. Energy off the harmonics is aliasing on any note, and noise on a noise_pitch()."""
-    return {"off": sound.off_harmonics(left, right, rate, sound.frequency(pitch)), "level": sound.level(left, right),
-            "clipped": sound.clipped(left, right)}
+    return {"off": sound.off_harmonics(left, right, rate, *(sound.frequency(pitch + d) for d in detuned)),
+            "level": sound.level(left, right), "clipped": sound.clipped(left, right)}
 
 
-def measure_held(reference, pitch):
-    """measure() of a held note, for a pool of processes."""
-    return measure(*held(reference, pitch), pitch)
+def measure_held(reference, pitch, noise=False):
+    """measure() of a held note, for a pool of processes. noise: at a noise_pitch(), so with every oscillator on it."""
+    if reference.detuned and noise:
+        reference = reference._replace(controls={**reference.controls, "detune": 0}, detuned=())
+    return measure(*held(reference, pitch), pitch, reference.detuned or (0,))
 
 
 def measure_noise(reference):
@@ -163,8 +174,8 @@ def noise_misses(name, m):
     return found
 
 
-def misses(kind, aliasing, noise):
-    """The limits that a sound misses, in words. aliasing and noise are {MIDI note: measure()}."""
+def misses(kind, aliasing, noise, detuned=()):
+    """The limits that a sound misses, in words. aliasing and noise are {MIDI note: measure()}, detuned the reference's."""
     limit, highest = limits.ALIASING[kind]
     both = [*aliasing.items(), *noise.items()]
     found = [f"aliasing {m['off']:.1f} dB on note {pitch}, limit {limit}" for pitch, m in aliasing.items()
@@ -172,7 +183,7 @@ def misses(kind, aliasing, noise):
     found += [f"noise {m['off']:.1f} dB on note {pitch:.2f}, limit {limits.NOISE}" for pitch, m in noise.items()
               if m["off"] > limits.NOISE]
     found += [f"{m['clipped']} samples at full scale on note {pitch:.2f}" for pitch, m in both if m["clipped"]]
-    levels = [m["level"] for _, m in both]
+    levels = [m["level"] for _, m in (noise.items() if detuned else both)]
     if levels and max(levels) - min(levels) > limits.LEVEL_SPREAD:
         found.append(f"levels from {min(levels):.1f} to {max(levels):.1f} dB, limit {limits.LEVEL_SPREAD} dB apart")
     return found
@@ -181,7 +192,8 @@ def misses(kind, aliasing, noise):
 def play_phrase(reference):
     """The render to compare with the approved one."""
     end = max(start + duration for start, _, duration, *_ in reference.phrase)
-    return render(OUT / "sounds" / f"{reference.name}.wav", reference.phrase, reference.controls, FIRST + end + 0.1, 16)
+    return render(OUT / "sounds" / f"{reference.name}.wav", reference.phrase, reference.controls, FIRST + end + 0.1, 16,
+                  reference.before)
 
 
 def change(reference):

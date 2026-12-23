@@ -533,8 +533,9 @@ envelope and a knob work as on the default filter, and two controls have the mea
 
 - `lpq` is the feedback, 0.13 for each unit. It would sing by itself from a feedback of 4: the Device stops at 3.9, so
   from `lpq` 30 up the resonance grows no more.
-- `drive` is how hard the input meets the clip: a gain of `exp(drive)`, and 2000 at most. The Device takes the added level
-  away again, so it changes the character more than the volume.
+- `drive` is how hard the input meets the clip: a gain of `exp(drive)`, and 2000 at most. The Device adds a little more
+  with more `lpq`, as the feedback takes away from the lows. It takes the added level away again after the clip, so `drive`
+  changes the character more than the volume.
 
 The Library sends `ftype` only when it is 1, and `drive` only with it: the default filter has none. A negative `drive`,
 less than a gain of 1, is sent as 0.

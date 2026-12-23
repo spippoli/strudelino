@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Timed notes (protocol/protocol.md, section 7; docs/adr/0005): the waiting room, where the main loop leaves the notes
  * of the Library's bundles, and the voices, which the audio interrupt starts at the sample of each note's time. Every
- * note has its own oscillator (oscillators.c), filters (lowpass.c, highband.c), envelope, level and pan (controls.c), on one pool of
- * voices. Included by app.c, after link.c, whose clock24 it shares.
+ * note has its own oscillator (oscillators.c), filters (lowpass.c, highband.c), envelope, level and pan (controls.c),
+ * on one pool of voices. Included by app.c, after link.c, whose clock24 it shares.
  *
  * The waiting room has no lock. A slot with `full` 0 belongs to the main loop, which fills it, then sets `full`; one with
  * `full` 1 belongs to the audio interrupt, which reads it, then clears `full`. The audio interrupt never waits for the

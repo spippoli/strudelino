@@ -221,6 +221,36 @@ Names follow Strudel: `#` or `s` for sharp, `b` or `f` for flat, as in `c#3`, `c
 `note` nor `freq` plays C2, as in Strudel's own synths. The Device plays MIDI notes 0 to 127.99: higher or lower ones
 are held at the edge. A value that is not a note, such as `note("x")`, is left out, and the log says so.
 
+### Slides and vibrato
+
+`penv` slides into each note, over that many semitones. Alone, it starts below the note and rises to it in 0.2 seconds. With
+a negative number it starts above and falls. `pattack` sets the time in seconds.
+
+With `pdecay` the slide is on the other side: the pitch jumps to `penv` semitones above the note, and falls back to it in
+`pdecay` seconds. With a negative `penv` it jumps below and rises. If `pattack` is there too, the jump becomes a slide.
+
+```js
+note("<a2 c3 e3 g3>*2").s("sawtooth").penv("<12 -12>").lino()                // from an octave below, then from above
+note("<a2 c3 e3 g3>*2").s("sawtooth").penv(5).pattack(.05).lino()            // short and quick
+note("a1*4").s("sine").penv(24).pdecay(.08).lino()                           // a drop, like a drum
+note("[a2,a3,e4]*2").s("supersaw").lpf(2200).lpenv(1).penv(-7).pdecay(.1).gain(.4).lino()   // a hoover stab
+```
+
+As in Strudel, `pattack` or `pdecay` without `penv` slide by 1 semitone, and once the note ends the pitch goes back to where
+its slide started: you hear it with `penv` and a long `release`. `penv` goes from -64 to 64. `patt` and `pdec` are the short
+names. `pcurve`, `panchor`, `psustain` and `prelease` are not played: the log says so, and the slide goes on without them.
+
+`vib` makes the pitch waver, that many times a second. `vibmod` says by how many semitones each way, 0.5 when not given.
+`vib` can carry both, with a colon:
+
+```js
+note("<a3 c4 e4 g4>").s("triangle").vib(5).lino()
+note("<a3 c4 e4 g4>").s("sawtooth").vib("6:.2").lino()                       // the same as vib(6).vibmod(.2)
+note("<a3 c4 e4 g4>").s("sawtooth").vib("<4:.25 8:12>").lino()               // gentle, then a siren
+```
+
+The noises have no pitch, so none of these does anything there.
+
 ### Length
 
 A note lasts as long as Strudel says, `clip` included, and is released then.

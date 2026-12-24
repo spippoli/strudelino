@@ -17,6 +17,9 @@ Needs Node 24 with `npm ci` and `npm run build` in `library/`, `make setup packa
 | `frames.py` | that every frame of ours is read in the USB interrupt and none reaches the platform's SysEx queue |
 | `analyse.py` | the recordings of `strudel.ts`: `clicks` (evenness and shared clock) and `delay` (against the browser's sound) |
 
+`analyse.py` needs NumPy and SciPy: `uv run --with numpy --with scipy python bench/analyse.py ...`. Keep OUT outside the
+repo.
+
 ## Before installing
 
 1. **Full backup**, then check it: `m-flasher backup ~/fm1-backups`. It reads the whole flash (1 MiB) and checks it
@@ -46,8 +49,7 @@ The recordings of `delay` are of a room: they are not published.
 ## The first seconds after play
 
 Issue [#81](https://github.com/spippoli/strudelino/issues/81). No install: the Library only, on whatever Strudelino
-firmware the FM-1 has. Written and not yet run on an FM-1. What it does with the clocks (`library/tests/clocks.ts`) ran
-against the simulator.
+firmware the FM-1 has. Run on 2026-12-24, with the results in the issue.
 
 | Question | How |
 |---|---|
@@ -75,15 +77,16 @@ log, which `strudel.ts` prints with times in UTC, and listens to the bass line.
 
 ## Stops
 
-Issue [#82](https://github.com/spippoli/strudelino/issues/82): once, the session was lost after a stop.
+Issue [#82](https://github.com/spippoli/strudelino/issues/82): once, the session was lost after a stop. Run on 2026-12-24
+with the firmware of stage 1: 293 stops, none lost.
 
 `node bench/strudel.ts stops OUT --secs 1800` plays and stops the bass line by itself, with stops of 1, 5 and 7 s and of
 random lengths, and prints how many it made. The log should say `Connected to the Device` once, and never `The Device let
 this page go` or `Nothing comes from the Device`. If it does, keep the whole output: the line says where the messages
 stopped, and its time tells which stop it was.
 
-Run it first with the firmware that is on the FM-1, without an install. There, `its messages came through, but no answer
-reached it` would be the fault fixed in that issue, at work. Then again with the fixed firmware, after its go-ahead.
+With the firmware of stage 1, `its messages came through, but no answer reached it` would be the fault fixed in that
+issue, at work. Run it again with the fixed firmware when it is installed for another check.
 
 ## Reading the figures
 

@@ -281,7 +281,11 @@ the trial version `0.0.1-trial.1` from jsDelivr and from unpkg.com, both identic
 - In the first 40 seconds after play, notes are up to 11 ms off, and up to 19 ms with a heavy page. After that they
   stay within 0.5 ms (2 ms with the heavy page). Whether this comes from Strudel's own estimate or from our clock.
 - Once, after a stop of about 7 seconds, nothing reached the page from the Device for 10 seconds, so the Device ended
-  the session and the notes after play were silent. Not seen again, on the FM-1 or in a test.
+  the session and the notes after play were silent. The cause is not known, and over 2,000 stops with the simulated
+  Device did not show it ([findings](https://github.com/spippoli/strudelino/issues/82)). A fault found on the way, which
+  could end the session of a page that had just answered, is fixed: it does not explain 10 seconds without a message.
+  After such a silence the Library connects again by itself, and the log says where the messages stopped. In the
+  simulator only: on the FM-1, the fix and the new message are still to be checked (`bench/README.md`, "Stops").
 
 **Stage 2**
 - Cost, load and sound on the FM-1 of the new clip, and of `vib`, `penv` and extra envelopes.

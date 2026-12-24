@@ -39,6 +39,9 @@ export class Simulator {
   private readonly cut = new Set<number>();
   /** The Device's cable is out: nothing goes either way. */
   private unplugged = false;
+  /** What the Device sends the pages does not arrive: it is lost, or waits (`held`) until the silence ends. */
+  private silence?: 'lost' | 'held';
+  private readonly held: number[][] = [];
   private readonly process: ChildProcessWithoutNullStreams;
   private readonly lines: string[] = [];
   private waiting?: () => void;
@@ -101,6 +104,18 @@ export class Simulator {
     await Promise.all(this.pages.map((page) => page.evaluate((f) => (globalThis as any).strudelinoPlug(true, f), fresh)));
   }
 
+  /**
+   * From now on nothing the Device sends reaches the pages, while what they send still reaches it: lost on the way, or
+   * held, as when the computer stops reading USB. undefined ends it, and what was held arrives all at once.
+   */
+  silent(how?: 'lost' | 'held') {
+    return this.queue(async () => {
+      this.silence = how;
+      if (how) return;
+      for (const data of this.held.splice(0)) for (const page of this.pages) this.deliver(page, data);
+    });
+  }
+
   /** Starts recording what the Device plays into a 16-bit stereo WAV at `file`, until stopRecording. */
   record(file: string) {
     return this.queue(() => {
@@ -143,6 +158,8 @@ export class Simulator {
         for (const data of messages) {
           if (this.unplugged) break;
           this.traffic.push({ from: 'device', data, at: this.time });
+          if (this.silence === 'held') this.held.push(data);
+          if (this.silence) continue;
           for (const page of this.pages) this.deliver(page, data);
         }
       });

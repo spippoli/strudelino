@@ -286,7 +286,11 @@ the trial version `0.0.1-trial.1` from jsDelivr and from unpkg.com, both identic
   ([issue 81](https://github.com/spippoli/strudelino/issues/81)). Still open: the same measurement on the FM-1 with
   real sound (`bench/start.ts`), and whether the Library should use a conversion of its own.
 - Once, after a stop of about 7 seconds, nothing reached the page from the Device for 10 seconds, so the Device ended
-  the session and the notes after play were silent. Not seen again, on the FM-1 or in a test.
+  the session and the notes after play were silent. The cause is not known, and over 2,000 stops with the simulated
+  Device did not show it ([findings](https://github.com/spippoli/strudelino/issues/82)). A fault found on the way, which
+  could end the session of a page that had just answered, is fixed: it does not explain 10 seconds without a message.
+  After such a silence the Library connects again by itself, and the log says where the messages stopped. In the
+  simulator only: on the FM-1, the fix and the new message are still to be checked (`bench/README.md`, "Stops").
 
 **Stage 2**
 - Cost, load and sound on the FM-1 of the new clip, and of `vib`, `penv` and extra envelopes.

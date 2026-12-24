@@ -27,6 +27,7 @@ A new simulator script goes in `firmware/tests/*.txt`, with its check in `test_s
 - `npm run build`: builds `dist/strudelino.min.js` with its source map, and fails if it contains or loads code that is not ours.
 - `npm run test:live`: the built file on the live strudel.cc, in a muted Chrome. Needs the network and a build first.
 - `npm run test:device`: the built file in Chrome, on a stand-in for Strudel's page, talking to the firmware in the simulator. Needs a build first, and `make setup simulator` in `firmware/`.
+  It also runs `stops.test.ts`: many stops on one simulated clock, without a browser. `STOPS=600 SEED=1` for more.
 - `npm run test:live-device`: the built file on the live strudel.cc, playing a pattern on the firmware in the simulator, which records it. Needs the network, a build and the simulator.
 - `npm run test:published`: after a publication, the live strudel.cc loads this version from jsDelivr and unpkg.com, and both give the local build. Needs the network. How to publish: `library/PUBLISHING.md`.
 

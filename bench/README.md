@@ -12,7 +12,7 @@ Needs Node 24 with `npm ci` and `npm run build` in `library/`, `make setup packa
 
 | Script | What it checks |
 |---|---|
-| `strudel.ts` | the built Library on the live strudel.cc, in a Chrome window, playing the FM-1: `play`, `clicks`, `delay`, `hang`, and `--tabs 2` for two pages |
+| `strudel.ts` | the built Library on the live strudel.cc, in a Chrome window, playing the FM-1: `play`, `clicks`, `delay`, `hang`, `stops`, and `--tabs 2` for two pages |
 | `start.ts` | the first seconds after play: every clock logged, and which side each error comes from |
 | `frames.py` | that every frame of ours is read in the USB interrupt and none reaches the platform's SysEx queue |
 | `analyse.py` | the recordings of `strudel.ts`: `clicks` (evenness and shared clock) and `delay` (against the browser's sound) |
@@ -72,6 +72,20 @@ log, which `strudel.ts` prints with times in UTC, and listens to the bass line.
 | A question with session 0 while the port stays leads to a new hello | the same, then stop the Chrome that `strudel.ts` started for 8 s: `kill -STOP` and `kill -CONT` on its processes (`pgrep -f playwright_chromiumdev_profile`, from a shell whose command line does not contain that name). The Device gives up after 5 s, and the page connects again with no notice |
 | A Device plugged in after the page loaded connects | pull the cable, start `node bench/strudel.ts play OUT`, plug it in |
 | A replaced page stays replaced; the page in control connects again | `node bench/strudel.ts play OUT --tabs 2`: tab 2 takes the Device 15 s after tab 1. Then pull the cable for 6 s or more, plug it back: only tab 2 connects |
+
+## Stops
+
+Issue [#82](https://github.com/spippoli/strudelino/issues/82): once, the session was lost after a stop.
+
+`node bench/strudel.ts stops OUT --secs 1800` plays and stops the bass line by itself, with stops of 1, 5 and 7 s and of
+random lengths, and prints how many it made. The log should say `Connected to the Device` once, and never `The Device let
+this page go` or `Nothing comes from the Device`. If it does, keep the whole output: the line says where the messages
+stopped, and its time tells which stop it was.
+
+Run it first with the firmware that is on the FM-1, without an install. There, `its messages came through, but no answer
+reached it` would be the fault fixed in that issue, at work. Then again with the fixed firmware, after its go-ahead.
+
+## Reading the figures
 
 `analyse.py` takes the FM-1's audio clock as 44,117.647 Hz, the rate its USB recording really runs at. Read the
 `clicks` figures as follows. `worst` against the line is the worst error of a note's time over the whole recording,

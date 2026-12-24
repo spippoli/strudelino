@@ -283,8 +283,9 @@ the trial version `0.0.1-trial.1` from jsDelivr and from unpkg.com, both identic
   Strudel's conversion of audio time, not from our clock: Chrome's first readings of its output are up to about 20 ms
   off, and Strudel starts from the first one and forgets it with a time constant of 10 s. With nothing playing in the
   browser, Chrome's audio clock also steps by about 10 ms after 30 s of silence, and Strudel follows as slowly
-  ([issue 81](https://github.com/spippoli/strudelino/issues/81)). Still open: the same measurement on the FM-1 with
-  real sound (`bench/start.ts`), and whether the Library should use a conversion of its own.
+  ([issue 81](https://github.com/spippoli/strudelino/issues/81)). The Library keeps Strudel's
+  conversion for now. Still open: the same measurement on the FM-1 with real sound (`bench/start.ts`), after which a
+  conversion of the Library's own may be considered again.
 - Once, after a stop of about 7 seconds, nothing reached the page from the Device for 10 seconds, so the Device ended
   the session and the notes after play were silent. The cause is not known, and over 2,000 stops with the simulated
   Device did not show it ([findings](https://github.com/spippoli/strudelino/issues/82)). A fault found on the way, which

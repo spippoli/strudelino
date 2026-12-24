@@ -5,7 +5,7 @@ Each example in this guide was run on the live strudel.cc, with the firmware in 
 
 > **Status: early, not released.** The firmware is not published: it is built from this repository and installed with
 > the developers' tools. The Device plays Strudel's basic synth sounds and supersaws, with their own pitch, length, level,
-> envelope, pan, low-pass filter, distortion and Part. What was checked on a real FM-1 is said where it matters; the rest was tested in the
+> envelope, pan, filters, distortion and Part. What was checked on a real FM-1 is said where it matters; the rest was tested in the
 > simulator only. What is planned is in the [spec of the first release](spec/first-release.md), not here.
 
 **Contents**
@@ -221,6 +221,36 @@ Names follow Strudel: `#` or `s` for sharp, `b` or `f` for flat, as in `c#3`, `c
 `note` nor `freq` plays C2, as in Strudel's own synths. The Device plays MIDI notes 0 to 127.99: higher or lower ones
 are held at the edge. A value that is not a note, such as `note("x")`, is left out, and the log says so.
 
+### Slides and vibrato
+
+`penv` slides into each note, over that many semitones. Alone, it starts below the note and rises to it in 0.2 seconds. With
+a negative number it starts above and falls. `pattack` sets the time in seconds.
+
+With `pdecay` the slide is on the other side: the pitch jumps to `penv` semitones above the note, and falls back to it in
+`pdecay` seconds. With a negative `penv` it jumps below and rises. If `pattack` is there too, the jump becomes a slide.
+
+```js
+note("<a2 c3 e3 g3>*2").s("sawtooth").penv("<12 -12>").lino()                // from an octave below, then from above
+note("<a2 c3 e3 g3>*2").s("sawtooth").penv(5).pattack(.05).lino()            // short and quick
+note("a1*4").s("sine").penv(24).pdecay(.08).lino()                           // a drop, like a drum
+note("[a2,a3,e4]*2").s("supersaw").lpf(2200).lpenv(1).penv(-7).pdecay(.1).gain(.4).lino()   // a hoover stab
+```
+
+As in Strudel, `pattack` or `pdecay` without `penv` slide by 1 semitone, and once the note ends the pitch goes back to where
+its slide started: you hear it with `penv` and a long `release`. `penv` goes from -64 to 64. `patt` and `pdec` are the short
+names. `pcurve`, `panchor`, `psustain` and `prelease` are not played: the log says so, and the slide goes on without them.
+
+`vib` makes the pitch waver, that many times a second. `vibmod` says by how many semitones each way, 0.5 when not given.
+`vib` can carry both, with a colon:
+
+```js
+note("<a3 c4 e4 g4>").s("triangle").vib(5).lino()
+note("<a3 c4 e4 g4>").s("sawtooth").vib("6:.2").lino()                       // the same as vib(6).vibmod(.2)
+note("<a3 c4 e4 g4>").s("sawtooth").vib("<4:.25 8:12>").lino()               // gentle, then a siren
+```
+
+The noises have no pitch, so none of these does anything there.
+
 ### Length
 
 A note lasts as long as Strudel says, `clip` included, and is released then.
@@ -346,6 +376,29 @@ Without the prebake, the same controls by hand:
 note("a1 a1 a2 a1 c2 a1 a1 g2").fast(2).s("sawtooth").lpf(100).lpenv("<3 5 7 9>").lps(.2).lpd(.12).lpq(2).lino()
 ```
 
+### High-pass and band-pass filters
+
+`hpf` takes away what is below a frequency in Hz, by 12 dB for each octave, and leaves room for the bass and the kick.
+`bpf` keeps a band around a frequency, and takes away what is on both sides by 6 dB for each octave. Both go up to 20000.
+
+```js
+note("<[a2,c3,e3] [g2,b2,d3]>*4").s("supersaw").gain(.4).hpf("<100 400 1600>").lino()
+note("a1*8").s("sawtooth").hpf(800).hpq("<0 6 12 18>").gain(.4).lino()     // hpq is the resonance, 1 when not given
+note("a1*8").s("sawtooth").bpf("<300 800 2000>").bpq(4).lino()            // bpq is how narrow the band is, 1 when not given
+note("a1*8").s("sawtooth").hpf("400:6").bpf("1200:2").lino()              // hpf and hpq, bpf and bpq in one
+note("a2*8").s("supersaw").lpf(2600).lpenv(1.5).hpf(160).gain(.5).lino()  // after the low-pass
+```
+
+The other names are `hp`, `hcutoff` and `hresonance`, `bp`, `bandf` and `bandq`. A note goes through the low-pass first, then
+the high-pass, then the band-pass, whatever the order in the code, and only through those that it has.
+
+- **They sound as in Strudel.** Unlike the Device's low-pass they do not clip, so nothing holds back a strong resonance.
+  `hpq` is in dB, from 0: at 20 what is at the cutoff becomes ten times as loud, so lower the `gain`.
+- `bpq` is not in dB. A higher one gives a narrower band, never a louder one, and at 0 everything comes through.
+- **Their envelopes are not played**: `hpenv`, `bpenv` and the others of the same families. The filter stays still, and the
+  log says so once for each name.
+- With `ftype("24db")` Strudel doubles these two filters too. The Device does not: `ftype` changes only the low-pass.
+
 ### Distortion
 
 `distort` saturates each note, from 0 up: 1 is warm, 3 is almost square. `dist` is the same control. Each note of a chord is
@@ -361,7 +414,7 @@ note("a3 a3 a4 a3 c4 a3 a3 g4").fast(2).s("sawtooth").ftype("ladder").lpf(900).l
 
 - **The volume stays about the same**, within about 1 dB for a held note from `distort(0)` to `distort(3)`. In Strudel it gets
   louder. A note that fades, such as a pluck, does sound longer and fuller, as its quiet part is brought up.
-- As in Strudel, it comes after the filter, and `gain` and the envelope come before it: a louder note is distorted more.
+- As in Strudel, it comes after the filters, and `gain` and the envelope come before it: a louder note is distorted more.
   `postgain` and `pan` come after.
 - `distortvol`, or `distvol`, is the level after it, from 0 to 1. The curve of `setGainCurve()` applies to it.
 - `shape` is the same distortion with Strudel's older scale. A note can have both, and they add up.
@@ -376,15 +429,15 @@ play with that one, and the log says so:
 
 ### Other controls
 
-The Device plays no other control yet, such as `hpf`, `delay` or `room`. The note plays without it, and the log says so
+The Device plays no other control yet, such as `delay` or `room`. The note plays without it, and the log says so
 once for each name at each evaluation:
 
 ```js
-note("a1*8").s("sawtooth").hpf(500).vowel("a").lino()
+note("a1*8").s("sawtooth").room(.5).vowel("a").lino()
 ```
 
 ```text
-[lino] The Device does not play hpf yet: the notes play without it.
+[lino] The Device does not play room yet: the notes play without it.
 [lino] The Device does not play vowel: the notes play without it.
 ```
 
@@ -541,11 +594,11 @@ evaluation, while a Block with `.lino()` plays.
 | `Another page has the Device ...` | Another tab took the Device. | Reload this page to take it back. |
 | `The Device speaks protocol X (firmware Y) and Strudelino Z speaks W: update ...` | Firmware and Library do not speak the same protocol. Nothing is sent. | Update the side the message names. |
 | `The Device has no sound "bd" yet: its notes are silent.` / `... no sound "gm_piano": ...` | A Block with `.lino()` uses a sound that the Device does not have, yet or at all. | Choose one of [these](#5-sounds). |
-| `The Device does not play hpf yet: the notes play without it.` / `... does not play vowel: ...` | A control that the Device does not have, yet or at all. | Nothing: see [other controls](#other-controls). |
+| `The Device does not play room yet: the notes play without it.` / `... does not play vowel: ...` | A control that the Device does not have, yet or at all. | Nothing: see [other controls](#other-controls). |
 | `The Device plays at most 7 oscillators: notes with a higher unison play with 7.` | A `unison` above 7. | Nothing, or lower it. |
 | `The Device plays unison on supersaw only: the notes of other sounds play without it.` | `unison`, `detune` or `spread` on another sound. | Nothing, or use a [supersaw](#supersaw). |
 | `The Device has one distort shape, its own: notes with the shape "fold" play with that one.` | A `distorttype`, or a control such as `fold()` or `soft()`. | Nothing: see [distortion](#distortion). |
-| `pan takes a number, not "x": the notes play without it.` | `pan`, `postgain`, `pw`, `unison`, `detune`, `spread`, `drift` or a part of the envelope, of the filter or of the distortion is not a number. | Fix the value. |
+| `pan takes a number, not "x": the notes play without it.` | `pan`, `postgain`, `pw`, `unison`, `detune`, `spread`, `drift` or a part of the envelope, of a filter or of the distortion is not a number. | Fix the value. |
 | `The function given to setGainCurve() does not give a number ...` | Your gain curve fails: the levels are played without it. | Fix the function. |
 | `Strudel's gain curve cannot be read on this page ...` | strudel.cc changed, and `setGainCurve()` has no effect on the Device. The rest works. | Look for a newer version of Strudelino. |
 | `"x" is not a note: it is left out.` | A pitch, octave, gain or velocity that is not a number or a note name. | Fix the value. |
@@ -577,8 +630,8 @@ If the check fails, nothing is said.
 
 ## 16. Limits today
 
-- The basic synth sounds and supersaws only, with level, envelope, pan, the low-pass filter, distortion and the controls of
-  [sounds](#5-sounds): no drums, FM, other filters or effects yet. Supersaws are in mono.
+- The basic synth sounds and supersaws only, with level, envelope, pan, the filters, distortion and the controls of
+  [sounds](#5-sounds): no drums, FM or other effects yet. Supersaws are in mono.
 - Up to eight notes at once.
 - The FM-1's knobs, buttons and screen do not act on the code yet, and its keys play only their own sawtooth.
 - No release: the firmware is installed with the developers' tools, and the only published Library is a trial.

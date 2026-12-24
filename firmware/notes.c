@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Timed notes (protocol/protocol.md, section 7; docs/adr/0005): the waiting room, where the main loop leaves the notes
  * of the Library's bundles, and the voices, which the audio interrupt starts at the sample of each note's time. Every
- * note has its own oscillator (oscillators.c), low-pass (lowpass.c), envelope, level and pan (controls.c), on one pool of
- * voices. Included by app.c, after link.c, whose clock24 it shares.
+ * note has its own oscillator (oscillators.c), filters (lowpass.c, highband.c), envelope, level and pan (controls.c),
+ * on one pool of voices. Included by app.c, after link.c, whose clock24 it shares.
  *
  * The waiting room has no lock. A slot with `full` 0 belongs to the main loop, which fills it, then sets `full`; one with
  * `full` 1 belongs to the audio interrupt, which reads it, then clears `full`. The audio interrupt never waits for the
@@ -25,6 +25,8 @@ struct sound {
     uint8_t wave;
     float step;                          /* phase a frame (pitch) */
     float width, drift;                  /* a pulse's width, as a part of its cycle; cents */
+    float pw;                            /* the pulse's control, for a note that slides */
+    struct slide slide;                  /* its pitch envelope and vibrato */
     float detune, spread;                /* a supersaw's: semitones; 0..1 */
     uint8_t saws;                        /* and how many it has */
     float left, right;                   /* level on each side: the wave's, gain, postgain and pan */
@@ -34,6 +36,7 @@ struct sound {
     float sustain;                       /* level, 0..1 */
     uint32_t hold;                       /* frames from the start to the release */
     struct lowpass_note lowpass;
+    struct highband_note highband;
     struct distort_note distort;
 };
 
@@ -60,7 +63,8 @@ struct voice {
     float from, slope, to, at, length;   /* the line that env follows in this stage: at counts its frames */
     struct oscillator osc;
     struct lowpass lowpass, lowpass_right;   /* (the second, of a stereo sound only) */
-    uint8_t two_sides;                   /* lowpass_right is in use */
+    struct highband highband, highband_right;
+    uint8_t two_sides;                   /* the second ones are in use */
     struct distort distort;
     struct sound sound;
 };
@@ -110,11 +114,21 @@ static void place(struct sound *s, const struct controls *c, float level, float 
     s->right = level * fm_sinf(turn);
 }
 
+static void slide_note(struct slide *s, const struct controls *c, uint8_t wave)
+{
+    s->env = c->penv;
+    s->attack = frames_of(c->pattack);
+    s->decay = c->pdecay > 0.0f ? frames_of(c->pdecay) : 0.0f;
+    s->vib = c->vib / AUDIO_RATE;
+    s->depth = c->vib > 0.0f ? c->vibmod : 0.0f;
+    s->on = has_pitch(wave) && (s->env != 0.0f || s->depth > 0.0f);
+}
+
 /* A note into the waiting room. 0: the room is full, and the note is dropped. */
 static int notes_wait(uint32_t clock, int at_once, uint8_t wave, float pitch, float duration, const struct controls *c)
 {
     struct sound *s;
-    float level = wave_level[wave], in;
+    float level = wave_level[wave], own = 1.0f, in;
     uint32_t k;
     for (k = 0; k < WAITING_ROOM && room[k].full; k++)
         ;
@@ -128,8 +142,10 @@ static int notes_wait(uint32_t clock, int at_once, uint8_t wave, float pitch, fl
     s->drift = c->drift;
     s->step = 440.0f * fm_exp2f((pitch - 69.0f) / 12.0f) / AUDIO_RATE;
     s->width = 0.5f;                     /* a square's */
-    if (wave == W_PULSE)
-        s->width = pulse_width(c->pw, s->step, &level);
+    s->pw = c->pw;
+    slide_note(&s->slide, c, wave);
+    if (wave == W_PULSE)                 /* (one that slides works out its own level as it goes) */
+        s->width = pulse_width(c->pw, s->step, s->slide.on ? &own : &level);
     s->saws = (uint8_t)fm_clampf(c->unison, 1.0f, (float)SAWS);
     s->detune = c->detune;
     s->spread = s->saws > 1u ? fm_minf(c->spread, 1.0f) : 0.0f;
@@ -139,8 +155,9 @@ static int notes_wait(uint32_t clock, int at_once, uint8_t wave, float pitch, fl
     s->sustain = fm_minf(c->sustain, 1.0f);
     s->release = frames_of(c->release);
     lowpass_note(&s->lowpass, c, level, (float)s->hold);
+    highband_note(&s->highband, c);
     in = s->lowpass.on ? 1.0f : level;   /* (the filter has the wave's level already) */
-    distort_note(&s->distort, c, wave, s->width, level, in);
+    distort_note(&s->distort, c, wave, s->width, level * own, in);
     if (s->distort.on)
         place(s, c, 1.0f, 1.0f);         /* (the distortion has applied the wave's level and the gain) */
     else
@@ -294,6 +311,8 @@ static void start_notes(uint32_t frames)
         v->osc.wave = v->sound.wave;
         v->osc.pitch = v->sound.step;
         v->osc.width = v->sound.width;
+        v->osc.pw = v->sound.pw;
+        v->osc.slide = v->sound.slide;
         v->osc.drift = v->sound.drift;
         v->osc.saws = v->sound.saws;
         v->osc.detune = v->sound.detune;
@@ -301,6 +320,7 @@ static void start_notes(uint32_t frames)
         oscillator_start(&v->osc, v->serial);
         if (v->sound.lowpass.on)
             lowpass_start(&v->lowpass, &v->sound.lowpass);
+        v->highband = (struct highband){{0}, {0}};
         if (v->sound.distort.on)
             distort_start(&v->distort);
         v->two_sides = 0;
@@ -334,19 +354,25 @@ static float envelope(struct voice *v)
     return v->env;
 }
 
-/* The next n frames through the low-pass: in stereo each side has a filter of its own, and y is 0 in mono. The right one
- * starts as a copy of the left one, as both sides are the same until then. On the way back to mono the two filters may
- * still differ when the sides no longer do, so the right side also moves over to the left one's: neither way clicks. */
-static void voice_lowpass(struct voice *v, float *x, float *y, uint32_t n, float wide, float widen)
+/* The next n frames through the note's filters: in stereo each side has its own, and y is 0 in mono. The right ones
+ * start as a copy of the left ones, as both sides are the same until then. On the way back to mono the two sides' may
+ * still differ when the sides no longer do, so the right side also moves over to the left one: neither way clicks. */
+static void voice_filters(struct voice *v, float *x, float *y, uint32_t n, float wide, float widen)
 {
+    const struct sound *s = &v->sound;
     if (y) {
         if (!v->two_sides)
-            v->lowpass_right = v->lowpass;
-        lowpass_follow(&v->lowpass_right, &v->lowpass);
-        lowpass_run(&v->lowpass_right, &v->sound.lowpass, y, n);
+            v->lowpass_right = v->lowpass, v->highband_right = v->highband;
+        if (s->lowpass.on) {
+            lowpass_follow(&v->lowpass_right, &v->lowpass);
+            lowpass_run(&v->lowpass_right, &s->lowpass, y, n);
+        }
+        highband_run(&v->highband_right, &s->highband, y, n);
     }
     v->two_sides = y != 0;
-    lowpass_run(&v->lowpass, &v->sound.lowpass, x, n);
+    if (s->lowpass.on)
+        lowpass_run(&v->lowpass, &s->lowpass, x, n);
+    highband_run(&v->highband, &s->highband, x, n);
     if (y)
         join_sides(x, y, n, wide, widen);
 }
@@ -365,12 +391,13 @@ static void voice_render(struct voice *v, float *left, float *right, uint32_t fr
             if (v->sound.lowpass.on)
                 lowpass_aim(&v->lowpass, &v->sound.lowpass, v->stage == V_RELEASE);
         }
-        n = frames - i < v->osc.straight ? frames - i : v->osc.straight;
+        n = oscillator_line(&v->osc, v->stage != V_RELEASE && v->held < v->sound.hold ? v->sound.hold - v->held : 0u);
+        if (n > frames - i)
+            n = frames - i;
         wide = v->osc.wide, widen = v->osc.widen;
         stereo = oscillate(&v->osc, wave, wave_right, n);
-        if (v->sound.lowpass.on)
-            voice_lowpass(v, wave, stereo ? wave_right : 0, n, wide, widen);
-        /* (a high-pass and a band-pass go here, as in Strudel: after the low-pass, before the distortion) */
+        if (v->sound.lowpass.on || highband_on(&v->sound.highband))
+            voice_filters(v, wave, stereo ? wave_right : 0, n, wide, widen);
         for (k = 0; k < n && v->stage != V_FREE; k++)
             levels[k] = envelope(v);
         n = k;                           /* (the note may end before the line does) */

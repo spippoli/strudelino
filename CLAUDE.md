@@ -2,7 +2,7 @@
 
 A new firmware for the M-VAVE FM-1 synth plus a library for strudel.cc, designed together so that Strudel is the FM-1's interface and the FM-1 is Strudel's control surface. End goal: an open source release listed on The Firmware Hub.
 
-**State: stage 1 of the build order.** What to build, in which order and what is unproven is in `docs/spec/first-release.md`: read it before implementing. So far `firmware/` has run in the simulator only, and `library/` loads on strudel.cc. The protocol between them is specified in `protocol/protocol.md`: both sides implement the hello, the question every second and its answer, goodbye, timed notes in bundles with the Synth's basic sounds and supersaws, their envelope, level, pan and two low-pass filters, and the release on stop, tested against each other in the simulator only. Add commands here as other parts appear.
+**State: stage 1 of the build order.** What to build, in which order and what is unproven is in `docs/spec/first-release.md`: read it before implementing. So far `firmware/` has run in the simulator only, and `library/` loads on strudel.cc. The protocol between them is specified in `protocol/protocol.md`: both sides implement the hello, the question every second and its answer, goodbye, timed notes in bundles with the Synth's basic sounds and supersaws, their envelope, pitch envelope, vibrato, level, pan, two low-pass filters, high-pass and band-pass, and the release on stop, tested against each other in the simulator only. Add commands here as other parts appear.
 
 ## Commands
 

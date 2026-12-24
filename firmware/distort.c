@@ -87,7 +87,7 @@ static void distort_run(struct distort_side *d, const struct distort_note *s, fl
 }
 
 /* n frames of a note, in place, y 0 in mono: its envelope goes into the clip, and what is left of it to apply after comes
- * back in its place. Between mono and stereo the two sides do as in the low-pass (voice_lowpass in notes.c). */
+ * back in its place. Between mono and stereo the two sides do as in the low-pass (voice_filters in notes.c). */
 static void distort(struct distort *d, const struct distort_note *s, float *x, float *y, float *envelope, uint32_t n,
                     float wide, float widen)
 {

@@ -441,6 +441,104 @@
       }
     },
     {
+      "name": "the high-pass alone, at its default resonance, which is not sent",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 1D 01 00 0B 01 22 30 01 2D 00 47 5E 12 3B 38 44 F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 29,
+        "records": [
+          {
+            "record": "note",
+            "part": 1,
+            "time": 4400,
+            "sound": "sawtooth",
+            "pitch": 45,
+            "duration": 0.25,
+            "controls": {
+              "hpf": 500
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "the high-pass with resonance, as hpf(\"2000:12\") of a pattern gives it",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 1E 01 00 0E 01 23 78 01 2D 00 47 5E 12 55 05 13 18 00 65 F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 30,
+        "records": [
+          {
+            "record": "note",
+            "part": 1,
+            "time": 4600,
+            "sound": "sawtooth",
+            "pitch": 45,
+            "duration": 0.25,
+            "controls": {
+              "hpf": 2000,
+              "hpq": 12
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "the band-pass at 20 kHz, its highest frequency",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 1F 01 00 0E 01 25 40 04 2D 00 47 5E 14 7F 47 15 01 00 3E F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 31,
+        "records": [
+          {
+            "record": "note",
+            "part": 1,
+            "time": 4800,
+            "sound": "square",
+            "pitch": 45,
+            "duration": 0.25,
+            "controls": {
+              "bpf": 20000,
+              "bpq": 0.5
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "the three filters on one note",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 20 01 00 17 01 27 08 01 2D 00 47 5E 09 5C 43 0A 08 00 12 2A 42 14 48 1E 15 05 00 11 F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 32,
+        "records": [
+          {
+            "record": "note",
+            "part": 1,
+            "time": 5000,
+            "sound": "sawtooth",
+            "pitch": 45,
+            "duration": 0.25,
+            "controls": {
+              "lpf": 3000,
+              "lpq": 4,
+              "hpf": 200,
+              "bpf": 1000,
+              "bpq": 2.5
+            }
+          }
+        ]
+      }
+    },
+    {
       "name": "high-pass, band-pass, pitch envelope and vibrato",
       "direction": "to device",
       "bytes": "F0 7D 55 10 24 34 05 01 00 23 04 03 10 06 48 00 5F 5E 12 2A 42 13 04 00 14 48 1E 15 08 00 16 34 00 17 45 14 18 3D 14 19 05 00 1A 00 20 26 F7",
@@ -466,6 +564,79 @@
               "pdecay": 0.1,
               "vib": 5,
               "vibmod": 0.25
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "a pitch envelope alone: it rises to the note from below, and its pdecay is 0",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 28 01 00 11 01 27 08 01 51 00 4F 5E 16 4C 00 17 45 14 18 00 00 45 F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 40,
+        "records": [
+          {
+            "record": "note",
+            "part": 1,
+            "time": 5000,
+            "sound": "sawtooth",
+            "pitch": 81,
+            "duration": 0.5,
+            "controls": {
+              "penv": 12,
+              "pattack": 0.2,
+              "pdecay": 0
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "a stab that slides: with pdecay the pitch starts at the note, goes to penv in 1 ms and comes back",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 29 01 00 11 02 28 50 04 45 00 47 5E 16 39 00 17 08 01 18 3D 14 1D F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 41,
+        "records": [
+          {
+            "record": "note",
+            "part": 2,
+            "time": 5200,
+            "sound": "square",
+            "pitch": 69,
+            "duration": 0.25,
+            "controls": {
+              "penv": -7,
+              "pattack": 0.001,
+              "pdecay": 0.1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "a vibrato at its default depth, which is not sent",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 2A 01 00 0B 01 2A 18 03 45 00 4F 5E 19 04 00 0D F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 42,
+        "records": [
+          {
+            "record": "note",
+            "part": 1,
+            "time": 5400,
+            "sound": "triangle",
+            "pitch": 69,
+            "duration": 0.5,
+            "controls": {
+              "vib": 4
             }
           }
         ]

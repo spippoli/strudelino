@@ -435,12 +435,12 @@ Only `fuzz` and `drift` are ours.
 | 16 | `ftype` | `int` | 0 the 12 dB filter, 1 the 24 dB ladder; any other number is 0 | 0 | note | S F |
 | 17 | `drive` | `small` | Strudel's ladder drive: a gain of `exp(drive)` | 0.69 | note | S F |
 | 18 | `hpf` | `freq` | Hz | no high-pass | note | S F D |
-| 19 | `hpq` | `q` | Strudel's resonance | 1 | note | S F |
+| 19 | `hpq` | `q` | dB of resonance | 1 | note | S F |
 | 20 | `bpf` | `freq` | Hz | no band-pass | note | S F |
-| 21 | `bpq` | `q` | Strudel's band-pass Q | 1 | note | S F |
+| 21 | `bpq` | `q` | Strudel's band-pass Q, a ratio | 1 | note | S F |
 | 22 | `penv` | `semitones` | semitones | no envelope | note | S F |
 | 23 | `pattack` | `time` | s | sent with `penv` | note | S F |
-| 24 | `pdecay` | `time` | s | sent with `penv` | note | S F |
+| 24 | `pdecay` | `time` | s; 0 when the note has none | sent with `penv` | note | S F |
 | 25 | `vib` | `small` | Hz | no vibrato | note | S F |
 | 26 | `vibmod` | `small` | semitones each way | 0.5 | note | S F |
 | 27 | `unison` | `int` | sawtooths, 1 to 7 | 5 | note | S, `supersaw` |
@@ -510,6 +510,26 @@ The Library sends these three controls only with a `supersaw`.
 
 The Device plays the sounds of the Synth at Strudel's own balance between them.
 
+The **pitch envelope** adds semitones to a note's pitch, in lines straight in semitones. As in Strudel, it has two shapes:
+
+- **Without a decay**, which a `pdecay` of 0 says, it starts at `-penv` semitones, so below the note if `penv` is positive,
+  and reaches the note after `pattack`.
+- **With a decay**, any other `pdecay`, it starts at the note, reaches `penv` semitones after `pattack`, and comes back to the
+  note over `pdecay`.
+- When `duration` ends, it goes back to where it started, from where it is then, in 0.01 s. That is Strudel's shortest
+  release. With `penv` alone Strudel takes 0.001 s.
+- With any of `penv pattack pdecay` the envelope is on. `penv` is 1 if not set. If only `penv` is set, `pattack` is 0.2 and
+  there is no decay. Otherwise a `pattack` not set is 0.001, a `pdecay` not set is no decay, and one that is set is 0.001 at
+  least. A `penv` of 0 is no envelope: the Library sends none of the three.
+
+The **vibrato** adds a sine of `vib` Hz and `vibmod` semitones each way, which starts with the note, at its pitch and upwards.
+It is on only when a note has a `vib` above 0: the Library then sends `vibmod` if the note sets it, and nothing otherwise. It
+sends the size of a negative `vibmod`, whose vibrato is the same, starting downwards.
+
+`penv`, `vib` and `drift` add up, and move every sawtooth of a `supersaw` together. The pitch stops at 20 kHz, and from 8.4 to
+10 kHz a note that slides loses its harmonics, which nobody hears there. The noises have no pitch, so these controls do nothing
+there.
+
 The **low-pass** is on only when a note has `lpf`: without it the other low-pass controls do nothing. A stereo sound
 goes through it one side at a time, each with a filter of its own. As in Strudel:
 
@@ -539,6 +559,17 @@ envelope and a knob work as on the default filter, and two controls have the mea
 
 The Library sends `ftype` only when it is 1, and `drive` only with it: the default filter has none. A negative `drive`,
 less than a gain of 1, is sent as 0.
+
+The **high-pass** is on only when a note has `hpf`, and the **band-pass** only when it has `bpf`: without them `hpq` and `bpq`
+do nothing. They come after the low-pass, the high-pass first, and a stereo sound has its own on each side. They are
+Strudel's, which are Web Audio's biquad filters, and they do not clip:
+
+- `hpq` is the height of the resonance at the cutoff, in dB. Nothing holds back a strong one. A negative one is sent as 0.
+- `bpq` is the band's middle frequency over its width, a plain ratio. The middle comes through at its own level at every
+  `bpq`. At 0 everything comes through, and a negative one is sent as 0.
+- Both frequencies go from 20 Hz to 20 kHz, and the Library clamps them. With an `hpf` of 0 or less, which lets everything
+  through in Strudel, it sends neither `hpf` nor `hpq`.
+- `ftype` changes only the low-pass. In Strudel `24db` also doubles these two filters.
 
 **`distort` and `shape`** saturate each note by itself, so a chord stays clear. As in Strudel, the note goes into them after
 its filters, with its envelope and its `gain`, and `distortvol`, `postgain` and `pan` come after. A stereo sound goes through

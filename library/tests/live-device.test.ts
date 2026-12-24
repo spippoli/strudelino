@@ -220,9 +220,22 @@ const CONTROLS: [string, Record<string, number>, string[]?][] = [
   [`${A2}.fold(2).lino()`, { distort: 2 }, ['[lino] The Device has one distort shape, its own: notes with the shape "fold" play with that one.']],
   [`setGainCurve(x => x * x)\n${A2}.distort("2:.5").lino()`, { gain: 0.64, distortvol: 0.25, distort: 2 }],
   [`setGainCurve(x => x)\n${A2}.distort("2:.5").lino()`, { distortvol: 0.5, distort: 2 }],
-  [`${A2}.hpf("500:8").vowel("a").orbit(2).color("red")._scope().lino()`, {}, [
-    '[lino] The Device does not play hpf yet: the notes play without it.',
-    '[lino] The Device does not play hpq yet: the notes play without it.',
+  [`${A2}.penv(12).lino()`, { penv: 12, pattack: 0.2, pdecay: 0 }],
+  [`${A2}.penv(-7).pdec(.1).lino()`, { penv: -7, pattack: 0.001, pdecay: 0.1 }],
+  [`${A2}.penv(12).patt(.1).pcurve(1).panchor(.5).lino()`, { penv: 12, pattack: 0.1, pdecay: 0 }, [
+    '[lino] The Device does not play pcurve: the notes play without it.',
+    '[lino] The Device does not play panchor: the notes play without it.',
+  ]],
+  [`${A2}.vib(4).lino()`, { vib: 4 }],
+  [`${A2}.vib("4:.25").lino()`, { vib: 4, vibmod: 0.25 }],
+  [`${A2}.vibmod(".25:4").lino()`, { vib: 4, vibmod: 0.25 }],
+  [`${A2}.hpf("500:8").lino()`, { hpf: 500, hpq: 8 }],
+  [`${A2}.hcutoff(500).hresonance(4).bandf(900).bandq(2).lino()`, { hpf: 500, hpq: 4, bpf: 900, bpq: 2 }],
+  [`${A2}.hp(500).hpq(4).bp("900:2").lpf(3000).lino()`, { lpf: 3000, hpf: 500, hpq: 4, bpf: 900, bpq: 2 }],
+  [`${A2}.hpf("500:8:2").bpf(900).bpenv(2).bpd(.1).lino()`, { hpf: 500, hpq: 8, bpf: 900 }, ['hpenv', 'bpenv', 'bpdecay'].map(
+    (name) => `[lino] The Device does not play ${name}: the notes play without it.`)],
+  [`${A2}.room(.5).vowel("a").orbit(2).color("red")._scope().lino()`, {}, [
+    '[lino] The Device does not play room yet: the notes play without it.',
     '[lino] The Device does not play vowel: the notes play without it.',
   ]],
   [`n("0 2 4 7").scale("A1:minor").s("sawtooth").room(.5).lino()`, {}, ['[lino] The Device does not play room yet: the notes play without it.']],
@@ -310,6 +323,66 @@ test("the guide's examples of the low-pass reach the Device with their filter", 
       // (three bytes a control, the id first)
       const sends = (name: string) => notes.some((n) => n.controls.some((b, i) => i % 3 === 0 && b === CONTROL_IDS[name]!.id));
       for (const name of ['ftype', 'drive']) assert.equal(sends(name), code.includes(`.${name}(`), `${name}: ${code}`);
+      assert.equal(await s.evalError(), undefined, code);
+    }
+    assert.deepEqual(await s.problems(), []);
+    assert.deepEqual(s.errors, []);
+  } finally {
+    await device.stop();
+  }
+});
+
+test("the guide's examples of the high-pass and the band-pass reach the Device with their filters", async () => {
+  const guide = readFileSync(new URL('../../docs/usage.md', import.meta.url), 'utf8');
+  const section = guide.split('### High-pass and band-pass filters')[1]!.split('\n### ')[0]!;
+  const examples = [...section.matchAll(/```js\n([^]*?)```/g)].flatMap(([, code]) => code!.trim().split('\n'));
+  assert.ok(examples.length >= 5, `${examples.length} examples`);
+  const device = new Simulator();
+  try {
+    const s = await strudel(device);
+    await s.evaluate(`${LOAD}${A2}.lino()`);
+    await s.connected();
+    for (const code of examples) {
+      await s.evaluate(LOAD + code);
+      await wait(1000); // (notes already sent before the evaluation)
+      const from = device.time;
+      await wait(1300);
+      const notes = sent(device, s.index, from);
+      assert.ok(notes.length >= 2, `${code}: ${notes.length} notes`);
+      // (three bytes a control, the id first)
+      const sends = (name: string) => notes.every((n) => n.controls.some((b, i) => i % 3 === 0 && b === CONTROL_IDS[name]!.id));
+      for (const name of ['lpf', 'hpf', 'bpf']) assert.equal(sends(name), code.includes(`.${name}(`), `${name}: ${code}`);
+      assert.equal(await s.evalError(), undefined, code);
+    }
+    assert.deepEqual(await s.problems(), []);
+    assert.deepEqual(s.errors, []);
+  } finally {
+    await device.stop();
+  }
+});
+
+test("the guide's examples of the pitch envelope and the vibrato reach the Device with them", async () => {
+  const guide = readFileSync(new URL('../../docs/usage.md', import.meta.url), 'utf8');
+  const section = guide.split('### Slides and vibrato')[1]!.split('\n### ')[0]!;
+  const examples = [...section.matchAll(/```js\n([^]*?)```/g)].flatMap(([, code]) => code!.trim().split('\n'));
+  assert.ok(examples.length >= 6, `${examples.length} examples`);
+  const device = new Simulator();
+  try {
+    const s = await strudel(device);
+    await s.evaluate(`${LOAD}${A2}.lino()`);
+    await s.connected();
+    for (const code of examples) {
+      await s.evaluate(LOAD + code);
+      await wait(1000); // (notes already sent before the evaluation)
+      const from = device.time;
+      await wait(4300); // (two cycles, of 2 s: some have a note in each)
+      const notes = sent(device, s.index, from);
+      assert.ok(notes.length >= 2, `${code}: ${notes.length} notes`);
+      // (three bytes a control, the id first)
+      const ids = new Set(notes.flatMap((n) => n.controls.filter((_, i) => i % 3 === 0)));
+      for (const [name, written] of [['penv', /\.penv\(/], ['vib', /\.vib\(/], ['vibmod', /\.vib(mod)?\("[^"]*:/]] as const) {
+        assert.equal(ids.has(CONTROL_IDS[name]!.id), written.test(code), `${name}: ${code}`);
+      }
       assert.equal(await s.evalError(), undefined, code);
     }
     assert.deepEqual(await s.problems(), []);

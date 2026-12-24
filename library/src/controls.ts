@@ -73,6 +73,35 @@ const PLAYED: readonly Rule[] = [
     words: { ftype: FILTERS },
   },
   {
+    // (their envelopes are not played, and with ftype 24db Strudel doubles these two filters too: here they stay single)
+    from: ['hcutoff', 'hresonance'],
+    to: ([hcutoff, hresonance]) => {
+      if (hcutoff === undefined || hcutoff <= 0) return undefined; // (at 0 it lets everything through)
+      return { hpf: Math.min(hcutoff, HIGHEST_CUTOFF), ...(hresonance !== undefined && { hpq: Math.max(0, hresonance) }) };
+    },
+  },
+  {
+    from: ['bandf', 'bandq'],
+    to: ([bandf, bandq]) => {
+      if (bandf === undefined) return undefined;
+      return { bpf: Math.min(bandf, HIGHEST_CUTOFF), ...(bandq !== undefined && { bpq: Math.max(0, bandq) }) };
+    },
+  },
+  {
+    // (getPitchEnvelope in helpers.mjs: without a decay it ends at its top, the note's pitch, which a pdecay of 0 says)
+    from: ['penv', 'pattack', 'pdecay'],
+    to: ([penv, pattack, pdecay]) => {
+      const alone = pattack === undefined && pdecay === undefined;
+      if (!(penv ?? !alone)) return undefined; // (0 semitones too)
+      if (alone) return { penv: penv!, pattack: 0.2, pdecay: 0 };
+      return { penv: penv ?? 1, pattack: Math.max(pattack ?? 0, 0.001), pdecay: pdecay === undefined ? 0 : Math.max(pdecay, 0.001) };
+    },
+  },
+  {
+    from: ['vib', 'vibmod'], // (a negative vibmod is the same vibrato, starting downwards)
+    to: ([vib = 0, vibmod]) => (vib > 0 ? { vib, ...(vibmod !== undefined && { vibmod: Math.abs(vibmod) }) } : undefined),
+  },
+  {
     // (shape comes first, then distort: superdough.mjs, and the two curves in worklets.mjs and helpers.mjs)
     from: ['distort', 'distortvol', 'shape', 'shapevol', 'distorttype'],
     to: ([distort, distortvol = 1, shape, shapevol = 1], curve) => {
@@ -136,13 +165,12 @@ const names = (list: string) => new Map(list.split(/\s+/).map((entry) => {
 
 /** Controls the Device will play (docs/spec/first-release.md, section 2), but does not yet. */
 const PLANNED = names(
-  'hcutoff:hpf hresonance:hpq bandf:bpf bandq:bpq penv pattack pdecay vib vibmod ' +
-    'fmi:fm fmh fmenv fmattack fmdecay fmsustain fuzz ' +
+  'fmi:fm fmh fmenv fmattack fmdecay fmsustain fuzz ' +
     'delay delaytime delaysync delayfeedback room roomsize size:roomsize duckorbit duckattack duckdepth',
 );
 
 /** Other controls whose name in a note's value is not the one people write: played, or never. */
-const RENAMED = names('cutoff:lpf resonance:lpq phaserrate:phaser');
+const RENAMED = names('cutoff:lpf resonance:lpq hcutoff:hpf hresonance:hpq bandf:bpf bandq:bpq phaserrate:phaser');
 
 /**
  * What a note's value holds besides controls of its sound: what the rest of the Library reads (note, s, gain, clip...),

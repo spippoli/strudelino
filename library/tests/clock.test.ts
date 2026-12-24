@@ -75,6 +75,22 @@ test('clocks that drift apart stay within 1 ms over ten simulated minutes, once 
   }
 });
 
+test('in the first 40 seconds after a welcome, from the first round trip on, the estimate stays within 1.5 ms', () => {
+  // As on an FM-1 with nothing else to do: 0.5 to 2 ms each way (spippoli/strudelino#21). Errors of 10 ms and more in
+  // this time came from Strudel's conversion, not from here (spippoli/strudelino#81).
+  for (let seed = 1; seed <= 200; seed++) {
+    const l = link({ ppm: 45, seed: seed * 7919, spikes: false });
+    const answered = l.ask(0) + 4;
+    let asked = answered; // the question after a welcome's answer comes at once, then one a second
+    for (let s = 0; s < 40; s++, asked += 1000) {
+      const from = l.ask(asked);
+      for (let at = from; at < from + 1000; at += 125) {
+        assert.ok(Math.abs(l.error(at)) <= 1.5, `seed ${seed}, ${((at - answered) / 1000).toFixed(3)} s: ${l.error(at).toFixed(2)} ms`);
+      }
+    }
+  }
+});
+
 test('corrections are gradual: the estimate moves at most 1 ms a second besides the drift', () => {
   for (const ppm of [100, -44]) {
     const l = link({ ppm, seed: 3 });

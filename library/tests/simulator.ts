@@ -169,12 +169,13 @@ export class Simulator {
 
   /**
    * A message to a page, in order, without waiting for it: a busy page must not hold up the Device's time, which would
-   * then jump ahead as it catches up with the wall.
+   * then jump ahead as it catches up with the wall. The message carries the moment it left, for its time stamp.
    */
   private deliver(page: Page, data: number[]) {
     const before = this.delivering.get(page) ?? Promise.resolve();
+    const left = performance.timeOrigin + performance.now();
     this.delivering.set(page, before.then(() =>
-      page.isClosed() ? undefined : page.evaluate((d) => (globalThis as any).strudelinoDeliver?.(d), data).catch(() => {})));
+      page.isClosed() ? undefined : page.evaluate(([d, at]) => (globalThis as any).strudelinoDeliver?.(d, at), [data, left] as const).catch(() => {})));
   }
 
   private queue<T>(job: () => Promise<T>): Promise<T> {
@@ -245,7 +246,7 @@ function webMidi({ name, leaving }: { name: string; leaving: string }) {
     addEventListener: (type: string, listener: (e: unknown) => void) => type === 'statechange' && changes.push(listener),
     removeEventListener: () => {},
   };
-  Object.defineProperty(navigator, 'requestMIDIAccess', { value: async () => access });
+  Object.defineProperty(navigator, 'requestMIDIAccess', { value: async () => access, configurable: true });
   // The cable out or in, with a statechange for each port as Chrome fires them. Chrome keeps a port's object while it is
   // gone, and may give the same or a new one when it comes back.
   g.strudelinoPlug = (plugged: boolean, fresh = false) => {
@@ -260,8 +261,10 @@ function webMidi({ name, leaving }: { name: string; leaving: string }) {
     }
   };
   g.strudelinoDelivered = delivered;
-  g.strudelinoDeliver = (data: number[]) => {
+  g.strudelinoDeliver = (data: number[], left: number) => {
     const e = new MIDIMessageEvent('midimessage', { data: Uint8Array.from(data) });
+    // Chrome stamps a message when the system hands it over, not when a busy page gets to it: so does this
+    Object.defineProperty(e, 'timeStamp', { value: Math.min(performance.now(), left - performance.timeOrigin) });
     if (current.input.state !== 'connected') return;
     const all = listeners.get(current.input) ?? [];
     delivered.push({ data, listeners: all.length });

@@ -93,19 +93,18 @@ LOW_PASS = [
                                   for shift, gain, own in ((-0.11, 0.35, {}), (0.11, 0.35, {}), (-12, 0.4, {"sound": "sine"}))],
              {"lpf": 260, "lpq": 1, "lpenv": 2, "lpattack": 0.003, "lpdecay": 0.26, "lpsustain": 0, "lprelease": 0.05,
               "attack": 0.003, "decay": 0.6, "sustain": 0.75, "release": 0.05}, 1040, 57),
-    # the lead of https://github.com/spippoli/strudelino/issues/31, without its distort, delay and reverb. An accent also
+    # the lead of https://github.com/spippoli/strudelino/issues/31, without its delay and reverb. An accent also
     # opens the filter more
     filtered("screaming_ladder", 134, [(k, p, 0.8 if k % 3 else 1.7,
                                         *((0.8, {}) if k in SCREAM_ACCENTS else (0.624, {"lpenv": 1.56})))
                                        for k, p in enumerate(SCREAM * 2)],
              {"ftype": 1, "drive": 0.7, "lpf": 900, "lpq": 28, "lpenv": 2.6, "lpattack": 0.001, "lpdecay": 0.286, "lpsustain": 0,
-              "lprelease": 0.05, "attack": 0.001, "decay": 0.5, "sustain": 0.7, "release": 0.05}, 5457),
+              "lprelease": 0.05, "attack": 0.001, "decay": 0.5, "sustain": 0.7, "release": 0.05, "distort": 1.6}, 5457),
 ]
 
 # ------------------------------------------------------------------ distorted ---
 # Measured without a filter and at distort 2, or a shape of nearly the same drive: where they alias most, from 0 to 3. The
 # limits are those without fuzz, which is a sound of its own.
-SCREAMING = LOW_PASS[-1]
 DISTORTED = [
     # note("a1 a1 a2 a1 c2 a1 a1 g2").fast(2).distort("<0 1 2 3>") on a sawtooth
     Reference("distort", "without fuzz", 33,
@@ -115,8 +114,6 @@ DISTORTED = [
     Reference("shape", "without fuzz", 33,
               steps(134, [(8 * k + at, p, 1.5, 0.3, {"shape": s}) for k, s in enumerate((0.3, 0.6, 0.9)) for at in (0, 3, 6)
                           for p in (45, 52, 57, 60)]), {"sound": "square", **STILL}, held={"shape": 0.75}),
-    # the same lead as the prototype had it, with its distort
-    SCREAMING._replace(name="screaming_ladder_distort", controls={**SCREAMING.controls, "distort": 1.6}),
 ]
 
 REFERENCES = [

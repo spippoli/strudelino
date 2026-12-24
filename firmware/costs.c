@@ -13,6 +13,7 @@
 
 #define COSTS(X) \
     X(FIXED, 810, MEASURED)       /* nothing playing, screen and USB on: 15.9 without the sends, delay, reverb and limiter */ \
+    X(SECOND, 40, ESTIMATED)      /* on each core while both render: the hand-over, the copies kept of its voices, the adding up */ \
     X(KEYS, 100, ESTIMATED)       /* the keys' own sawtooth, which always runs */ \
     X(VOICE, 100, ESTIMATED)      /* a voice whatever it plays: its envelope, its level, its drift */ \
     X(SAWTOOTH, 100, MEASURED)    /* and each one of a supersaw */ \
@@ -44,7 +45,7 @@ enum {
 #undef X
 };
 
-#define CEILING 7500u                    /* the most that all of it may cost: 75 % of a core */
+#define CEILING 7500u                    /* the most that all of it may cost: 75 % of a core, on each core */
 #define COST_ALWAYS ((uint32_t)COST_FIXED + COST_KEYS)
 #define COST_WHOLE_FUZZ ((uint32_t)COST_FUZZ + COST_TWICE + COST_CLIP)
 

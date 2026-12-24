@@ -32,8 +32,9 @@ static int notes_wait(uint32_t clock, int at_once, uint32_t part, uint8_t wave, 
                       const struct controls *c);
 static void notes_release(void);
 static void lowpass_knob(uint32_t binding, float hz);   /* lowpass.c's */
+static uint32_t cores_working(void);     /* cores.c's */
 #ifdef PLAT_HOST
-static int notes_host_cmd(const char *what, const char *value);
+static int notes_host_cmd(const char *what, const char *value, const char *more);
 static void note_read(uint32_t part, uint32_t time, uint32_t sound, uint32_t pitch, uint32_t duration,
                       const uint8_t *controls, uint32_t n);
 #else
@@ -242,7 +243,7 @@ static uint32_t asked_ms, answered_ms;   /* plat_ms of the last question, of the
 static uint8_t answered, welcome_waits;  /* the last question has its answer; it was a welcome, whose answer brings the
                                           * next question at once */
 static uint32_t roundtrip = NONE;        /* of the last question, for the next */
-static uint32_t counters[COUNTERS], damaged_seen, full_seen, status_sent[COUNTERS], status_ms;
+static uint32_t counters[COUNTERS], damaged_seen, full_seen, status_sent[COUNTERS], cores_sent, status_ms;
 static uint8_t mismatch;                 /* the last hello's protocol: which side to update (shown in stage 4) */
 static uint32_t seq_next;                /* the seq the next bundle should have; NONE: the first after a welcome */
 
@@ -299,7 +300,7 @@ static void status(void)
     uint32_t k;
     begin(T_STATUS);
     put14(session);
-    put(1);                              /* cores that render sound: one, until the second core's (stage 2) */
+    put(cores_sent = cores_working());
     put(COUNTERS);
     for (k = 0; k < COUNTERS; k++)
         put14(counters[k] & 16383u), status_sent[k] = counters[k];
@@ -485,11 +486,10 @@ static void act(const struct frame *f)
 
 static int status_due(void)
 {
-    uint32_t k;
+    uint32_t k, news = cores_sent != cores_working();
     for (k = 0; k < COUNTERS; k++)
-        if (counters[k] != status_sent[k])
-            return link_ms() - status_ms >= STATUS_MS;
-    return 0;
+        news |= counters[k] != status_sent[k];
+    return news && link_ms() - status_ms >= STATUS_MS;
 }
 
 /* main loop, every pass */
@@ -556,9 +556,15 @@ static void note_read(uint32_t part, uint32_t time, uint32_t sound, uint32_t pit
  *   record FILE        what the app plays into FILE (notes.c), "record stop" to end it, then "ok"
  *   record24 FILE      the same with the app's own 24 bits, for measurements
  *   stereo 0|1         supersaws in mono, as with one working core, or in stereo, as with two, then "ok"
+ *   cores 1|2          one core from now on, as if the second had failed between two blocks, or both again, then "ok"
+ *   core2 WHAT         the second core's next jobs, then "ok". "later": they run after the first core's share, and not before it
+ *                      as at the start. "fault N": it stops at the Nth straight line of a voice. "misread": it refuses the next,
+ *                      "misread_fuzz" the next with fuzzes
+ *   cores_now          "cores 1" or "cores 2", then "ok"
  *   costs              the table of costs.c, a line "cost NAME HUNDREDTHS MEASURED|ESTIMATED" each, then "ok"
  *   ceiling HUNDREDTHS the budget's ceiling from now on, then "ok": high, to hear a sound that takes nobody's voice
- *   load               "load MOST CEILING": the most that a frame has cost since the last time, in hundredths, then "ok"
+ *   load               "load MOST CEILING FIRST SECOND BLOCK": the most that a frame has cost a core since the last time, the
+ *                      ceiling, the most of each core, and of a whole block, in hundredths, then "ok"
  *   taken              the voices taken since the last time, a line "taken PART PITCH LEVEL released|held" each, then "ok"
  *   take quietest|oldest   which released voice a note takes first, then "ok"
  *   pass_ms MS         from now on, MS pass each time the main loop acts on a frame of ours, as when the FM-1's timer
@@ -570,9 +576,10 @@ int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, c
 {
     uint32_t i;
     const char *what = cmd, *value = a;
-    (void)c, (void)d;
+    const char *more = b;
+    (void)d;
     if (!strcmp(cmd, "expect"))
-        what = a, value = b;
+        what = a, value = b, more = c;
     if (!strcmp(what, "plain_out")) {
         for (i = 0; i < plain_n; i++)
             printf("mi %02X %02X %02X\n", plain_kept[i] >> 8 & 0xFFu, plain_kept[i] >> 16 & 0xFFu,
@@ -608,7 +615,7 @@ int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, c
             printf("FAIL record: cannot write %s\n", value);
             return 1;
         }
-    } else if (!notes_host_cmd(what, value))
+    } else if (!notes_host_cmd(what, value, more))
         return 0;
     printf("ok\n");
     return 1;

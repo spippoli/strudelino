@@ -15,51 +15,51 @@ struct mix_bus {                         /* the notes of one Part with one place
     float mono[APP_BLOCK], sides[2][APP_BLOCK];
     uint8_t has_mono, has_sides;
 };
-static struct mix_bus mix_bus;           /* the audio interrupt's own */
+
+/* What a core writes while it renders its share of a block (cores.c): each has its own, and the first adds them up. */
+struct desk {
+    float *left, *right;                 /* its mix */
+    struct mix_bus mix;
+    struct fuzz_bus fuzz[PARTS];         /* its notes of the Parts with a fuzz */
+#ifdef PLAT_HOST
+    uint32_t spent[APP_BLOCK];           /* what each frame of its share really cost by costs.c, counted where the sound is */
+    uint8_t spent_once[APP_BLOCK];       /* made and not where the budget plans it. What is shared counted here: SHARED_* */
+    uint8_t fuzzes[APP_BLOCK];           /* and how many it ran */
+#endif
+};
 
 /* ----------------------------------------------------------- simulator only --- */
-/* What each frame of this block really cost by costs.c, counted where the sound is made and not where the budget plans it, and
- * the most since the "load" command last asked (notes_host_cmd in notes.c). A voice's own cost is the one number that both
- * use, from voice_cost(): test_budget.py checks it by itself. */
+/* A voice's own cost is the one number that both the budget and this count use, from voice_cost(): test_budget.py checks it by
+ * itself. */
 #ifdef PLAT_HOST
-static uint32_t spent[APP_BLOCK], spent_most;
-static uint8_t spent_once[APP_BLOCK];    /* what is shared has counted here: SHARED_* */
-enum { SHARED_MONO = 1, SHARED_SIDES = 2, SHARED_FUZZ = 4 };
+enum { SHARED_MONO = 1, SHARED_SIDES = 2 };
 
-static void spend(uint32_t at, uint32_t n, uint32_t cost)
+static void spend(struct desk *d, uint32_t at, uint32_t n, uint32_t cost)
 {
     while (n--)
-        spent[at++] += cost;
+        d->spent[at++] += cost;
 }
 
-static void spend_once(uint32_t at, uint32_t n, uint8_t what, uint32_t cost)
+static void spend_once(struct desk *d, uint32_t at, uint32_t n, uint8_t what, uint32_t cost)
 {
     for (; n--; at++)
-        if (!(spent_once[at] & what))
-            spent_once[at] |= what, spent[at] += cost;
+        if (!(d->spent_once[at] & what))
+            d->spent_once[at] |= what, d->spent[at] += cost;
 }
 
-static void spend_again(uint8_t what)    /* the next to share it is another one */
+static void spend_fuzz(struct desk *d, uint32_t at, int runs) { d->fuzzes[at] += (uint8_t)runs; }
+
+static void spend_again(struct desk *d, uint8_t what)   /* the next to share it is another one */
 {
     uint32_t i;
     for (i = 0; i < APP_BLOCK; i++)
-        spent_once[i] &= (uint8_t)~what;
-}
-
-static void spend_block(uint32_t frames)
-{
-    uint32_t i;
-    for (i = 0; i < frames; i++) {
-        spent[i] += COST_ALWAYS;
-        spent_most = spent[i] > spent_most ? spent[i] : spent_most;
-        spent[i] = 0;
-    }
+        d->spent_once[i] &= (uint8_t)~what;
 }
 #else
-#define spend(at, n, cost) ((void)0)
-#define spend_once(at, n, what, cost) ((void)0)
-#define spend_again(what) ((void)0)
-#define spend_block(frames) ((void)0)
+#define spend(d, at, n, cost) ((void)0)
+#define spend_once(d, at, n, what, cost) ((void)0)
+#define spend_fuzz(d, at, runs) ((void)0)
+#define spend_again(d, what) ((void)0)
 #endif
 
 /* --------------------------------------------------------------- main loop --- */
@@ -113,35 +113,36 @@ static int same_place(const struct place *a, const struct place *b)
 /* --------------------------------------------------------- audio interrupt --- */
 /* n frames of a note into the bus, from frame `at` on: x alone in mono, else its left side and y its right one. wide: how
  * stereo it is at the first, and widen by a frame. On its way between mono and stereo it goes into the mix by itself. */
-static void mix_note(const struct place *p, const float *x, const float *y, const float *levels, uint32_t at, uint32_t n,
-                     float wide, float widen, float *left, float *right)
+static void mix_note(struct desk *d, const struct place *p, const float *x, const float *y, const float *levels, uint32_t at,
+                     uint32_t n, float wide, float widen)
 {
-    struct mix_bus *b = &mix_bus;
+    struct mix_bus *b = &d->mix;
     uint32_t k;
     if (!y) {
         b->has_mono = 1;
-        spend_once(at, n, SHARED_MONO, COST_MIX);
+        spend_once(d, at, n, SHARED_MONO, COST_MIX);
         for (k = 0; k < n; k++)
             b->mono[at + k] += x[k] * levels[k];
     } else if (wide == 1.0f && widen == 0.0f) {
         b->has_sides = 1;
-        spend_once(at, n, SHARED_SIDES, COST_MIX_WIDE);
+        spend_once(d, at, n, SHARED_SIDES, COST_MIX_WIDE);
         for (k = 0; k < n; k++)
             b->sides[0][at + k] += x[k] * levels[k], b->sides[1][at + k] += y[k] * levels[k];
     } else {
-        spend(at, n, COST_MIX_WIDE);
+        spend(d, at, n, COST_MIX_WIDE);
         for (k = 0; k < n; k++) {        /* (also between their levels) */
             float l = x[k] * levels[k], r = y[k] * levels[k], w = wide + widen * (float)k;
-            left[at + k] += l * (p->left + (p->own[0] - p->left) * w) + r * p->other[0] * w;
-            right[at + k] += r * (p->right + (p->own[1] - p->right) * w) + l * p->other[1] * w;
+            d->left[at + k] += l * (p->left + (p->own[0] - p->left) * w) + r * p->other[0] * w;
+            d->right[at + k] += r * (p->right + (p->own[1] - p->right) * w) + l * p->other[1] * w;
         }
     }
 }
 
 /* the bus to its place, and empty again */
-static void mix_out(const struct place *p, float *left, float *right, uint32_t frames)
+static void mix_out(struct desk *d, const struct place *p, uint32_t frames)
 {
-    struct mix_bus *b = &mix_bus;
+    struct mix_bus *b = &d->mix;
+    float *left = d->left, *right = d->right;
     uint32_t i;
     if (b->has_mono)
         for (i = 0; i < frames; i++) {
@@ -157,5 +158,5 @@ static void mix_out(const struct place *p, float *left, float *right, uint32_t f
             b->sides[0][i] = b->sides[1][i] = 0.0f;
         }
     b->has_mono = b->has_sides = 0;
-    spend_again(SHARED_MONO | SHARED_SIDES);
+    spend_again(d, SHARED_MONO | SHARED_SIDES);
 }

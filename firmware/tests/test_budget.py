@@ -27,9 +27,26 @@ def note(ms, pitch, duration, gain=0.5, **controls):
     return ms, protocol.note(round(4 * (START_MS + ms)), pitch, duration, gain, **{**STEADY, **controls})
 
 
-def play(name, notes, ms, before=(), lead=150, during=()):
+def play(name, notes, ms, before=(), lead=150, during=(), cores=1):
     """Plays notes, each sent `lead` ms before its time, and returns the recording (left, right, from time 0 on, in 24 bits), the
     most that a frame cost, and the voices taken: (Part, note, level, "released" or "held")."""
+    heard, out = record(name, notes, ms, (f"cores {cores}", *before), lead, during)
+    return heard, max(loads(out)[-1]), taken_in(out)
+
+
+def loads(out):
+    """What each "load" printed: the most that a frame cost the first core and the second."""
+    return [(int(a), int(b)) for a, b in re.findall(r"^\s*load \d+ \d+ (\d+) (\d+)", out, re.M)]
+
+
+def taken_in(out):
+    found = re.findall(r"^\s*taken (\d+) (\S+) (\S+) (released|held)", out, re.M)
+    return [(int(p), round(float(n)), float(v), how) for p, n, v, how in found]
+
+
+def record(name, notes, ms, before=(), lead=150, during=(), end=()):
+    """What play does, on both cores unless `before` says otherwise: returns the recording and what the script printed, with a
+    "load" and a "taken" at its end, then the lines of `end`."""
     out = (BUILD / "sim" / "budget" / name).resolve()
     out.mkdir(parents=True, exist_ok=True)
     events = [(100, sysex(HELLO)), *((START_MS + at, line) for at, line in during)]
@@ -42,16 +59,14 @@ def play(name, notes, ms, before=(), lead=150, during=()):
         lines += [f"wait {round(at - now)}"] if at > now else []
         now = max(now, at)
         lines.append(line)
-    lines += [f"wait {START_MS + ms - now}", "record stop", "load", "taken"]
+    lines += [f"wait {START_MS + ms - now}", "record stop", "load", "taken", *end]
     (out / "play.txt").write_text("\n".join(lines) + "\n")
     r = subprocess.run([SIMULATOR, "play.txt", "."], cwd=out, capture_output=True, text=True, timeout=120)
     if r.returncode:
         raise AssertionError(f"{name} failed:\n{r.stdout}{r.stderr}")
     left, right, _ = sound.read_stereo(out / "play.wav")
     first = RATE * START_MS // 1000
-    most = int(re.search(r"^\s*load (\d+) ", r.stdout, re.M)[1])
-    found = re.findall(r"^\s*taken (\d+) (\S+) (\S+) (released|held)", r.stdout, re.M)
-    return (left[first:], right[first:]), most, [(int(p), round(float(n)), float(v), how) for p, n, v, how in found]
+    return (left[first:], right[first:]), r.stdout
 
 
 def table():

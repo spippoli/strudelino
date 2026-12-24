@@ -590,8 +590,26 @@ one side at a time.
   `shape`, down to a drive of 1.
 - A negative `distort` or `shape` is sent as 0, and a `shape` above 0.999 as 0.999.
 
-`fuzz` belongs to the Part: its pan, sends and ducking then come from the Part, not from each note. `delaytime`,
-`delayfeedback` and `roomsize` belong to the single delay and reverb
+**`fuzz`** saturates the sum of a synth Part's notes, so that they grind together, while part of the lows goes around it. It
+belongs to the Part: its pan, sends and ducking then come from the Part, not from each note.
+
+- **The Part follows its latest note**: the one that starts last and, of those that start together, the last one received. If
+  it has `fuzz`, the whole Part goes through one, with the amount, `pan` and `postgain` of that note. If it does not, the Part
+  has none. Notes that still sound follow too: with a fuzz they go into it, without one they go back to their own `pan`
+  and `postgain`. Each change takes about 6 ms, without a click. If no other note of the Part sounds, it is made at once.
+- Before the fuzz each note has its own envelope, filters, `distort`, `distortvol` and `gain`: a louder note is saturated more.
+  `postgain` comes after it, as in Strudel after every other effect: it is the volume of the Part.
+- The fuzz is mono, and so is a supersaw in it.
+- `fuzz` 0 is a drive of 3, which is light but is not the same as none, and 1 a drive of 75, in equal ratios between them.
+  The Library sends a negative one as 0, and one above 1 as 1.
+- **The volume is kept**: a held note at the default `gain` is about as loud at every `fuzz`, within 3 dB. A quieter note
+  gets louder with more of it.
+- Where the envelopes of all the Part's notes are below 1/8, the output fades with the loudest, as with `distort`.
+- A note with `fuzz` goes through the default low-pass with an older clip, chosen by ear before a fuzz. It is decided when the
+  note is received: a note that comes under a fuzz later, or loses it, keeps the clip it has.
+- Drums have no `fuzz`: the Device ignores it there.
+
+`delaytime`, `delayfeedback` and `roomsize` belong to the single delay and reverb
 ([ADR 0004](../docs/adr/0004-one-shared-delay-and-reverb.md)).
 
 ### Resolved in the Library, not sent

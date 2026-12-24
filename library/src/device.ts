@@ -5,6 +5,7 @@
 // goodbye when the page goes.
 import { Clock } from './clock.ts';
 import * as protocol from './protocol.ts';
+import { Silence } from './silence.ts';
 
 /** The Device's MIDI ports are named so (fm1.toml's usb_product), with what the system adds after it. */
 export const PORT_NAME = 'Strudelino FM-1';
@@ -18,6 +19,8 @@ const TICKS_PER_MS = 4;
 export const FIXED_LATENCY_MS = 3.5;
 /** Frames to the Device in any second, at most: on Linux, more than the Device reads are lost (section 10). */
 export const FRAMES_A_SECOND = 100;
+/** A Device that has said nothing for this long has let the page go (section 5). */
+const QUIET_MS = 5000;
 const DEFAULT_GAIN = protocol.KINDS.gain(0.8);
 
 /** What the log says when one of the Device's counts grows by n (protocol.md, section 10). */
@@ -119,6 +122,9 @@ export function connect(options: Options): Device {
   let saidCores = false;
   let counted: Record<string, number> | undefined; // the Device's counts in the last status
   const clock = new Clock();
+  const silence = new Silence();
+  let heard = 0; // when the last message from the Device came
+  let quiet: number | undefined; // when a note first found it silent
   let seq = 0;
   let pending: Timed[] = [];
   const sentAt: number[] = []; // when the frames of the last second went
@@ -145,6 +151,7 @@ export function connect(options: Options): Device {
   }
 
   function welcome(w: protocol.Welcome, arrived: number) {
+    silence.asked(w, arrived, now());
     clearTimeout(retry);
     const firmware = w.firmware.every((n) => n === 0) ? 'a development build' : version(w.firmware);
     const theirs = version([w.major, w.minor]);
@@ -170,6 +177,7 @@ export function connect(options: Options): Device {
   }
 
   function question(q: protocol.Question, arrived: number) {
+    silence.asked(q, arrived, now());
     if (q.session === session) {
       if (state !== 'connected') return;
       reply(q.question, arrived);
@@ -179,6 +187,7 @@ export function connect(options: Options): Device {
     if (q.session === 0) {
       // The Device restarted, or gave up on this page (a frozen tab, a sleeping computer), or has just started: the
       // page that had it, or never lost it to another, takes it again.
+      if (state === 'connected') log(`The Device let this page go: ${silence.why()}. Connecting again.`);
       if (state === 'connected' || state === 'silent') sayHello(0);
       return;
     }
@@ -203,6 +212,8 @@ export function connect(options: Options): Device {
   function receive(e: MIDIMessageEvent) {
     const { data } = e;
     if (!data?.length) return;
+    heard = now();
+    quiet = undefined;
     if (data[0] !== 0xf0) {
       options.plain?.(data);
       return;
@@ -263,6 +274,17 @@ export function connect(options: Options): Device {
     follow(access);
   }
 
+  /**
+   * Says that the Device is silent, while it is. A page that wakes up may play before it reads the messages that
+   * waited for it: the Device has a second more to be heard.
+   */
+  function listen() {
+    const t = now();
+    if (t - heard < QUIET_MS) return;
+    quiet ??= t;
+    if (t - quiet >= 1000) warn('quiet', 'Nothing comes from the Device: patterns with .lino() may be silent until it is heard again.');
+  }
+
   /** Whether a frame may go now: at most FRAMES_A_SECOND in any second. `anyway`: it goes, and is counted. */
   function room(anyway = false) {
     const t = now();
@@ -317,6 +339,7 @@ export function connect(options: Options): Device {
     },
     play(note) {
       if (state !== 'connected') return;
+      listen();
       if (!pending.length) queueMicrotask(flush);
       pending.push(note);
     },

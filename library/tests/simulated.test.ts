@@ -273,6 +273,43 @@ for (const fresh of [false, true]) {
   });
 }
 
+for (const [how, why] of [
+  ['lost', /^\[lino\] The Device let this page go: its messages of \d+ seconds were lost on the way here\. Connecting again\.$/],
+  ['held', /^\[lino\] The Device let this page go: its messages were held up for \d+ seconds on the way here\. Connecting again\.$/],
+] as ['lost' | 'held', RegExp][]) {
+  test(`after a stop, and ten seconds in which nothing reaches the page (${how}), it connects again by itself and plays`, async () => {
+    const device = new Simulator();
+    const file = join(mkdtempSync(join(tmpdir(), 'strudelino-')), 'played.wav');
+    try {
+      const page = await open(device);
+      const errors: string[] = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      await connected(page);
+      const haps = [[0, 0.25, { note: 'a1', s: 'sawtooth', velocity: 1, drift: 0 }], [0.5, 0.25, { note: 'a2', s: 'sawtooth', velocity: 0.5, drift: 0 }]];
+      await page.evaluate((h) => (globalThis as any).test.play(h, 1, 1), haps);
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await page.evaluate(() => (globalThis as any).strudelMirror.repl.scheduler.setStarted(false));
+      await device.silent(how);
+      await new Promise((resolve) => setTimeout(resolve, 10_000)); // (the Device ends the session after five)
+      assert.equal((await log(page)).filter((line) => CONNECTED.test(line)).length, 1, 'the page cannot know yet');
+      await device.silent();
+      await until('the second connection', async () => (await log(page)).filter((line) => CONNECTED.test(line)).length === 2);
+      assert.equal((await log(page)).filter((line) => why.test(line)).length, 1, (await log(page)).join('\n'));
+      assert.equal(frames(device, 0x01, 0).length, 2, 'one hello, by itself');
+      await new Promise((resolve) => setTimeout(resolve, 300)); // (the question after the welcome, and its round trip)
+      await device.record(file);
+      await page.evaluate((h) => (globalThis as any).test.play(h, 0.5, 3), haps);
+      await new Promise((resolve) => setTimeout(resolve, 7000));
+      await device.stopRecording();
+      recording.played(recording.read(file), 6);
+      assert.equal((await log(page)).filter((line) => line.startsWith('[lino] The Device let this page go')).length, 1);
+      assert.deepEqual(errors, []);
+    } finally {
+      await device.stop();
+    }
+  });
+}
+
 test('after the cable is pulled and plugged back, the page in control reconnects and the page it replaced does not', async () => {
   const device = new Simulator();
   try {

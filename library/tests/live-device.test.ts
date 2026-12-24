@@ -562,6 +562,35 @@ test('the page keeps the Device through a stop longer than five seconds, and pla
   }
 });
 
+test('after a stop, and ten seconds in which nothing reaches the page, play sounds on the Device without a reload', async () => {
+  const device = new Simulator();
+  const file = scratch();
+  try {
+    const s = await strudel(device);
+    await s.evaluate(LOAD + STREAM);
+    await s.connected();
+    await wait(1500);
+    await s.stop();
+    await device.silent('lost');
+    await wait(10_000);
+    await device.silent();
+    await until('the second connection', async () =>
+      (await s.log()).filter((line) => line.startsWith('[lino] Connected')).length === 2);
+    await device.record(file);
+    await s.evaluate(LOAD + STREAM);
+    await wait(3000);
+    await device.stopRecording();
+    const sounds = sounding(file, device.recordedFrom).reduce((sum, n) => sum + n.end - n.start, 0);
+    assert.ok(sounds > 1500, `the Device sounded for ${Math.round(sounds)} ms after play`);
+    const lost = (await s.log()).filter((line) => line.startsWith('[lino] The Device let this page go'));
+    assert.equal(lost.length, 1, lost.join('\n'));
+    assert.match(lost[0]!, /its messages of \d+ seconds were lost on the way here/);
+    assert.deepEqual(s.errors, []);
+  } finally {
+    await device.stop();
+  }
+});
+
 test('evaluating several times while the Library downloads plays each $: Block once', async () => {
   const device = new Simulator();
   try {

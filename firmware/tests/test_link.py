@@ -133,6 +133,24 @@ class Session(unittest.TestCase):
         self.assertEqual([s for after, s in sessions if after < 4900], [SESSION] * 4)
         self.assertEqual({s for after, s in sessions if after > 5100}, {0})
 
+    def test_a_millisecond_that_passes_while_a_frame_is_read_does_not_end_the_session(self):
+        """On the FM-1 the timer interrupt may move plat_ms at any point of the main loop's pass, also between the
+        moment link_poll reads it and the moment an answer counts."""
+        first = self.connect()
+        self.device.command("expect pass_ms 1", lambda line: line == "ok")
+        self.device.send(answer(SESSION, first["question"], 0))
+        sessions = []
+        for _ in range(80):                            # 8 s, in steps of 100 ms
+            for q in of(self.device.run(100), "question"):
+                sessions.append(q["session"])
+                self.device.send(answer(SESSION, q["question"], 0))
+        self.assertEqual(sessions, [SESSION] * len(sessions))
+        self.assertGreaterEqual(len(sessions), 7)
+
+    def test_a_millisecond_that_passes_while_a_hello_is_read_does_not_end_its_session(self):
+        self.device.command("expect pass_ms 1", lambda line: line == "ok")
+        self.assertEqual(self.connect()["session"], SESSION)
+
     def test_a_goodbye_ends_the_session(self):
         self.connect()
         self.device.send(example("goodbye on pagehide")[0])

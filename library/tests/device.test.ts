@@ -370,6 +370,73 @@ test('a question without a session leads the page in control to a new hello and 
   assert.equal(device.notice(), undefined);
 });
 
+const GO = '[lino] The Device let this page go: ';
+for (const [what, why, silence] of [
+  ['lost on the way', 'its messages of 10 seconds were lost on the way here', (fake, page) => {
+    fake.question += 9;
+    page.now = 10_001;
+    fake.ask(0, 10_001);
+  }],
+  ['held up on the way, then all at once', 'its messages were held up for 10 seconds on the way here', (fake, page) => {
+    page.now = 10_001;
+    // what left the Device a second apart arrives together: five questions for this page, five for none
+    for (let k = 1; k <= 10; k++) {
+      fake.clock = 1000 + (k * 1000 - 10_000) * 4;
+      fake.ask(k <= 5 ? SESSION : 0, 10_001);
+    }
+  }],
+  ['never sent', 'it sent nothing for 10 seconds', (fake, page) => {
+    page.now = 10_001;
+    fake.ask(0, 10_001);
+  }],
+  ['read late by a page that did not run', 'this page did not run for 9 seconds', (fake, page) => {
+    page.now = 10_001;
+    for (let k = 1; k <= 10; k++) fake.ask(k <= 5 ? SESSION : 0, 1 + k * 1000);
+  }],
+  ['of a Device that restarted', 'it restarted', (fake, page) => {
+    page.now = 1001;
+    fake.question = 0;
+    fake.clock = -4000;
+    fake.ask(0, 1001);
+  }],
+  ['that all came', 'its messages came through, but no answer reached it', (fake, page) => {
+    for (let k = 1; k <= 6; k++) {
+      page.now = 1 + k * 1000;
+      fake.ask(k <= 5 ? SESSION : 0, page.now);
+    }
+  }],
+] as [string, string, (fake: FakeDevice, page: { now: number }) => void][]) {
+  test(`when the Device lets the page go, the log says once where the messages stopped: ${what}`, async (t) => {
+    const { fake, device, page, log } = await playing(t);
+    fake.session = 0;
+    fake.answers = false; // (its welcome comes after the questions that were waiting)
+    silence(fake, page);
+    assert.equal(device.state, 'looking');
+    fake.answers = true;
+    t.mock.timers.tick(500);
+    assert.equal(device.state, 'connected');
+    assert.deepEqual(log.filter((line) => !CONNECTED.test(line)), [`${GO}${why}. Connecting again.`]);
+    assert.equal(log.filter((line) => CONNECTED.test(line)).length, 2, log.join('\n'));
+  });
+}
+
+test('notes played while nothing comes from the Device say so, and still go', async (t) => {
+  const { fake, device, page, warned } = await playing(t);
+  const play = async (now: number) => {
+    page.now = now;
+    device.play({ at: now + 200, part: 1, sound: 'sawtooth', pitch: 45, duration: 0.25, gain: 0.8 });
+    await pass();
+  };
+  await play(4000);
+  await play(9000); // (a page that wakes up may play before it reads what waited for it)
+  assert.deepEqual(warned, []);
+  fake.ask(SESSION, 9000);
+  await play(15_000);
+  await play(16_000);
+  assert.deepEqual(warned, ['quiet: Nothing comes from the Device: patterns with .lino() may be silent until it is heard again.']);
+  assert.equal(fake.bundles().length, 4);
+});
+
 test('a page without a Device at load connects when the Device is plugged in', async (t) => {
   const fake = new FakeDevice();
   const { device, log } = await start(t, async () => fake.access(false));

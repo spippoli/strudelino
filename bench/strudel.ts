@@ -10,7 +10,8 @@
 //   delay    a click in the browser on each beat and a short sawtooth on the Device a third of a second later,
 //            recorded by the computer's default microphone into OUT/delay-*.wav
 //   hang     notes 8 s long, until the window is closed: stop, close the tab or pull the cable, and listen
-// --secs S   how long clicks and delay record (default 60). --heavy adds a heavy pattern, quiet, with visuals.
+//   stops    the bass line, stopped and played again for S seconds, with stops of 1, 5 and 7 s and of random lengths
+// --secs S   how long clicks and delay record, and stops goes on (default 60). --heavy adds a heavy pattern, quiet, with visuals.
 // --latency  adds lino.latencyMs(MS) to the code.
 // --tabs 2   with play or hang: a second tab plays the same code 15 s after the first, and takes the Device from it.
 //            Each line of the log says which tab it comes from.
@@ -31,7 +32,7 @@ const { positionals, values } = parseArgs({
   },
 });
 const [mode, out] = positionals;
-const MODES = ['play', 'clicks', 'delay', 'hang'];
+const MODES = ['play', 'clicks', 'delay', 'hang', 'stops'];
 if (!mode || !MODES.includes(mode) || !out) {
   console.error(`usage: node bench/strudel.ts ${MODES.join('|')} OUT [--secs S] [--heavy] [--latency MS] [--tabs 2]`);
   process.exit(2);
@@ -62,6 +63,7 @@ const PATTERNS: Record<string, string> = {
   delay: `setcps(1)\n$: s("white ~ ~").attack(0).decay(.006).sustain(0).hpf(3000)\n$: note("~ c7 ~").s("sawtooth").clip(.05).drift(0).lino()`,
   hang: `$: note("<a2 e2>").slow(4).s("sawtooth").lino()`, // 8 s each: a release on stop is plain
 };
+PATTERNS.stops = PATTERNS.play!;
 const code =
   `await import('${ADDRESS}')\n` +
   (values.latency !== undefined ? `lino.latencyMs(${Number(values.latency)})\n` : '') +
@@ -106,6 +108,23 @@ if (mode === 'play' || mode === 'hang') {
   await new Promise((resolve) => (page.on('close', resolve), browser.on('disconnected', resolve)));
   await wait(1000); // what the page said on its way out reaches the log
   await browser.close();
+  process.exit(0);
+}
+
+if (mode === 'stops') {
+  const end = Date.now() + secs * 1000;
+  let stops = 0;
+  for (; Date.now() < end; stops++) {
+    await wait(1000 + Math.random() * 1000); // (a stop at any point between two of the Device's questions)
+    const ms = [1000, 5000, 7000, 200 + Math.random() * 10_000][stops % 4]!;
+    console.log(`${new Date().toISOString().slice(11, 23)} stop ${stops + 1}, ${Math.round(ms)} ms`);
+    await page.keyboard.press('Control+.');
+    await wait(ms);
+    await page.keyboard.press('Control+Enter');
+  }
+  await wait(2000);
+  await browser.close();
+  console.log(`done: ${stops} stops`);
   process.exit(0);
 }
 

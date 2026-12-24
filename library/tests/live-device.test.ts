@@ -461,6 +461,37 @@ test("the guide's examples of the fuzz reach the Device with it", async () => {
   }
 });
 
+test("the guide's gate by hand strikes the whole chord again at each open step, and the Device takes only its tails", async () => {
+  const guide = readFileSync(new URL('../../docs/usage.md', import.meta.url), 'utf8');
+  const section = guide.split('### How many notes at once')[1]!.split('\n## ')[0]!;
+  // (trancegate needs its author's script, which has no licence)
+  const code = [...section.matchAll(/```js\n([^]*?)```/g)].map(([, c]) => c!).find((c) => c.includes('.struct('))!;
+  const device = new Simulator();
+  const file = scratch();
+  try {
+    const s = await strudel(device);
+    await s.evaluate(LOAD + code);
+    await s.connected();
+    await wait(1000);
+    const from = device.time;
+    await device.taken(); // (those until now)
+    await device.record(file);
+    await wait(4300); // (both chords: a cycle is 2 s)
+    await device.stopRecording();
+    const taken = await device.taken();
+    const notes = sent(device, s.index, from);
+    assert.ok(notes.length >= 4 * 16, `${notes.length} notes`);
+    assert.ok(taken.length > 20, `${taken.length} voices taken`);
+    assert.deepEqual(taken.filter((t) => t !== 'released'), []);
+    assert.ok(recording.rms(recording.read(file).x) > 0.005, 'it sounds');
+    assert.equal(await s.evalError(), undefined);
+    assert.deepEqual(await s.problems(), []);
+    assert.deepEqual(s.errors, []);
+  } finally {
+    await device.stop();
+  }
+});
+
 test("each sound is as loud on the Device as in Strudel, against the sawtooth", async () => {
   const device = new Simulator();
   const file = scratch();

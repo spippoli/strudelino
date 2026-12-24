@@ -12,7 +12,8 @@ Needs Node 24 with `npm ci` and `npm run build` in `library/`, `make setup packa
 
 | Script | What it checks |
 |---|---|
-| `strudel.ts` | the built Library on the live strudel.cc, in a Chrome window, playing the FM-1: `play`, `clicks`, `delay`, `hang`, and `--tabs 2` for two pages |
+| `strudel.ts` | the built Library on the live strudel.cc, in a Chrome window, playing the FM-1: `play`, `clicks`, `delay`, `hang`, `stops`, and `--tabs 2` for two pages |
+| `start.ts` | the first seconds after play: every clock logged, and which side each error comes from |
 | `frames.py` | that every frame of ours is read in the USB interrupt and none reaches the platform's SysEx queue |
 | `analyse.py` | the recordings of `strudel.ts`: `clicks` (evenness and shared clock) and `delay` (against the browser's sound) |
 
@@ -42,6 +43,24 @@ Issue [#48](https://github.com/spippoli/strudelino/issues/48). Close every other
 
 The recordings of `delay` are of a room: they are not published.
 
+## The first seconds after play
+
+Issue [#81](https://github.com/spippoli/strudelino/issues/81). No install: the Library only, on whatever Strudelino
+firmware the FM-1 has. Written and not yet run on an FM-1. What it does with the clocks (`library/tests/clocks.ts`) ran
+against the simulator.
+
+| Question | How |
+|---|---|
+| How far off are the notes at the start, and on which side? | The FM-1 beside the computer's speakers, MASTER at half: `node bench/start.ts OUT`, then again with `--heavy` |
+| Is the browser really heard where Chrome says at the start? | `analyse.py delay OUT/start-*.wav`: the first figure of `every 10 s` against the last ones. It should move as `strudel` in the table |
+| Does playing later help? | `node bench/start.ts OUT --wait 20` |
+| Does the audio clock step after 30 s of silence, as in a muted Chrome? | `node bench/start.ts OUT --silent`: `audio` in the table |
+
+The table gives the worst error in ms by seconds after play. `audio` is the browser's audio clock itself: when it steps,
+the browser's sound moves too, and the Device must follow. `strudel` is Strudel's conversion to the page's clock, and
+`ours` the Library's from there to Device time. `strudel` and `audio` take what Chrome says after 45 s as right: only the
+microphone tells whether it is.
+
 ## Finding the Device again
 
 Issue [#56](https://github.com/spippoli/strudelino/issues/56). No install: the Library only. Each check reads Strudel's
@@ -53,6 +72,20 @@ log, which `strudel.ts` prints with times in UTC, and listens to the bass line.
 | A question with session 0 while the port stays leads to a new hello | the same, then stop the Chrome that `strudel.ts` started for 8 s: `kill -STOP` and `kill -CONT` on its processes (`pgrep -f playwright_chromiumdev_profile`, from a shell whose command line does not contain that name). The Device gives up after 5 s, and the page connects again with no notice |
 | A Device plugged in after the page loaded connects | pull the cable, start `node bench/strudel.ts play OUT`, plug it in |
 | A replaced page stays replaced; the page in control connects again | `node bench/strudel.ts play OUT --tabs 2`: tab 2 takes the Device 15 s after tab 1. Then pull the cable for 6 s or more, plug it back: only tab 2 connects |
+
+## Stops
+
+Issue [#82](https://github.com/spippoli/strudelino/issues/82): once, the session was lost after a stop.
+
+`node bench/strudel.ts stops OUT --secs 1800` plays and stops the bass line by itself, with stops of 1, 5 and 7 s and of
+random lengths, and prints how many it made. The log should say `Connected to the Device` once, and never `The Device let
+this page go` or `Nothing comes from the Device`. If it does, keep the whole output: the line says where the messages
+stopped, and its time tells which stop it was.
+
+Run it first with the firmware that is on the FM-1, without an install. There, `its messages came through, but no answer
+reached it` would be the fault fixed in that issue, at work. Then again with the fixed firmware, after its go-ahead.
+
+## Reading the figures
 
 `analyse.py` takes the FM-1's audio clock as 44,117.647 Hz, the rate its USB recording really runs at. Read the
 `clicks` figures as follows. `worst` against the line is the worst error of a note's time over the whole recording,

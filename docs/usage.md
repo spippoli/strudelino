@@ -584,7 +584,7 @@ The Library follows the FM-1 for as long as the page is open. No reload is neede
 - **Cable plugged back in:** the Library finds the Device again by itself, and the log says it is connected.
 - **FM-1 plugged in after the page loaded:** it connects by itself.
 - **A frozen tab or a sleeping computer:** after five seconds without the page, the Device lets the session go. When
-  the page wakes up, it connects again by itself.
+  the page wakes up, it connects again by itself, and the log says why the Device had let it go.
 
 **Two tabs:** the Device follows one page at a time, the last one that loaded the Library. The other page is told:
 
@@ -616,6 +616,8 @@ evaluation, while a Block with `.lino()` plays.
 | `No Device is connected: MIDI access was refused ...` | The MIDI permission was refused. | Allow MIDI devices for strudel.cc in Chrome's site settings, then reload. |
 | `No Device is connected: this browser has no Web MIDI ...` | The browser has no Web MIDI. | Use Chrome or Edge. |
 | `No Device is connected: MIDI could not be opened ...` | MIDI failed otherwise, or the FM-1's port is busy. | Close other programs that use the FM-1, plug it in again or reload. |
+| `The Device let this page go: ... Connecting again.` | The Device had no answer from this page for five seconds, or restarted. The line says what the page saw: messages lost or held up on the way, a page that did not run, a Device that sent nothing. | Nothing: it connects again by itself. If it comes back often, try another cable or port, and report the line. |
+| `Nothing comes from the Device: patterns with .lino() may be silent until it is heard again.` | The FM-1 is there, but has sent nothing for more than five seconds. | Wait a moment. If it stays silent, plug the FM-1 in again. |
 | `Another page has the Device ...` | Another tab took the Device. | Reload this page to take it back. |
 | `The Device speaks protocol X (firmware Y) and Strudelino Z speaks W: update ...` | Firmware and Library do not speak the same protocol. Nothing is sent. | Update the side the message names. |
 | `The Device has no sound "bd" yet: its notes are silent.` / `... no sound "gm_piano": ...` | A Block with `.lino()` uses a sound that the Device does not have, yet or at all. | Choose one of [these](#5-sounds). |

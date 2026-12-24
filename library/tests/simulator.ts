@@ -39,6 +39,9 @@ export class Simulator {
   private readonly cut = new Set<number>();
   /** The Device's cable is out: nothing goes either way. */
   private unplugged = false;
+  /** What the Device sends the pages does not arrive: it is lost, or waits (`held`) until the silence ends. */
+  private silence?: 'lost' | 'held';
+  private readonly held: number[][] = [];
   private readonly process: ChildProcessWithoutNullStreams;
   private readonly lines: string[] = [];
   private waiting?: () => void;
@@ -101,6 +104,18 @@ export class Simulator {
     await Promise.all(this.pages.map((page) => page.evaluate((f) => (globalThis as any).strudelinoPlug(true, f), fresh)));
   }
 
+  /**
+   * From now on nothing the Device sends reaches the pages, while what they send still reaches it: lost on the way, or
+   * held, as when the computer stops reading USB. undefined ends it, and what was held arrives all at once.
+   */
+  silent(how?: 'lost' | 'held') {
+    return this.queue(async () => {
+      this.silence = how;
+      if (how) return;
+      for (const data of this.held.splice(0)) for (const page of this.pages) this.deliver(page, data);
+    });
+  }
+
   /** Starts recording what the Device plays into a 16-bit stereo WAV at `file`, until stopRecording. */
   record(file: string) {
     return this.queue(() => {
@@ -143,6 +158,8 @@ export class Simulator {
         for (const data of messages) {
           if (this.unplugged) break;
           this.traffic.push({ from: 'device', data, at: this.time });
+          if (this.silence === 'held') this.held.push(data);
+          if (this.silence) continue;
           for (const page of this.pages) this.deliver(page, data);
         }
       });
@@ -152,12 +169,13 @@ export class Simulator {
 
   /**
    * A message to a page, in order, without waiting for it: a busy page must not hold up the Device's time, which would
-   * then jump ahead as it catches up with the wall.
+   * then jump ahead as it catches up with the wall. The message carries the moment it left, for its time stamp.
    */
   private deliver(page: Page, data: number[]) {
     const before = this.delivering.get(page) ?? Promise.resolve();
+    const left = performance.timeOrigin + performance.now();
     this.delivering.set(page, before.then(() =>
-      page.isClosed() ? undefined : page.evaluate((d) => (globalThis as any).strudelinoDeliver?.(d), data).catch(() => {})));
+      page.isClosed() ? undefined : page.evaluate(([d, at]) => (globalThis as any).strudelinoDeliver?.(d, at), [data, left] as const).catch(() => {})));
   }
 
   private queue<T>(job: () => Promise<T>): Promise<T> {
@@ -228,7 +246,7 @@ function webMidi({ name, leaving }: { name: string; leaving: string }) {
     addEventListener: (type: string, listener: (e: unknown) => void) => type === 'statechange' && changes.push(listener),
     removeEventListener: () => {},
   };
-  Object.defineProperty(navigator, 'requestMIDIAccess', { value: async () => access });
+  Object.defineProperty(navigator, 'requestMIDIAccess', { value: async () => access, configurable: true });
   // The cable out or in, with a statechange for each port as Chrome fires them. Chrome keeps a port's object while it is
   // gone, and may give the same or a new one when it comes back.
   g.strudelinoPlug = (plugged: boolean, fresh = false) => {
@@ -243,8 +261,10 @@ function webMidi({ name, leaving }: { name: string; leaving: string }) {
     }
   };
   g.strudelinoDelivered = delivered;
-  g.strudelinoDeliver = (data: number[]) => {
+  g.strudelinoDeliver = (data: number[], left: number) => {
     const e = new MIDIMessageEvent('midimessage', { data: Uint8Array.from(data) });
+    // Chrome stamps a message when the system hands it over, not when a busy page gets to it: so does this
+    Object.defineProperty(e, 'timeStamp', { value: Math.min(performance.now(), left - performance.timeOrigin) });
     if (current.input.state !== 'connected') return;
     const all = listeners.get(current.input) ?? [];
     delivered.push({ data, listeners: all.length });

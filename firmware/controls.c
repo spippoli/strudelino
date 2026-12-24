@@ -85,7 +85,7 @@ static const uint8_t control_kind[] = {
     X(38, distort, UNSET) \
     X(39, distortvol, 1.0f) \
     X(40, shape, UNSET)  \
-    X(41, fuzz, UNSET)
+    X(41, fuzz, 0.0f)
 
 struct controls {
 #define X(id, name, unset) float name;

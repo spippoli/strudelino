@@ -177,8 +177,8 @@ test("pw is Strudel's, from -1 to 1, and drift is ours, from 0", () => {
 test('fuzz is ours, from 0 to 1, with the pan and the postgain of its note beside it', () => {
   assert.deepEqual(played({ fuzz: 0.5 }), { fuzz: 0.5 });
   assert.deepEqual(played({ fuzz: '.5' }), { fuzz: 0.5 }, 'as the text of a number too');
-  assert.deepEqual(played({ fuzz: 0 }), { fuzz: 0 }, 'not the same as none');
-  assert.deepEqual([played({ fuzz: -1 }), played({ fuzz: 3 })], [{ fuzz: 0 }, { fuzz: 1 }]);
+  for (const fuzz of [0, -1]) assert.deepEqual(controls({ ...NOTE, fuzz }), { controls: {}, messages: [] }, 'none');
+  assert.deepEqual(played({ fuzz: 3 }), { fuzz: 1 });
   assert.deepEqual(played({ fuzz: 1, pan: 0.2, postgain: 0.5, distort: 1 }), { fuzz: 1, pan: 0.2, postgain: 0.5, distort: 1 });
   assert.deepEqual(controls({ ...NOTE, fuzz: 'a lot' }), {
     controls: {},
@@ -322,7 +322,6 @@ const EXAMPLES: [string, Record<string, unknown>][] = [
   ['shape alone, whose own volume travels as distortvol', { shape: 0.5, shapevol: 0.8 }],
   ['the bass line of the spec: lpf from a slider, fuzz on the Part, two notes', { cutoff: 800, fuzz: 0.5 }],
   ['a fuzz, which has the pan and the postgain of its latest note', { postgain: 0.5, pan: 0.25, fuzz: 0.8 }],
-  ['fuzz 0, the lightest, which is not the same as no fuzz: a negative one is sent as 0', { fuzz: -1 }],
 ];
 const { examples } = JSON.parse(readFileSync(new URL('../../protocol/examples.json', import.meta.url), 'utf8'));
 for (const [name, value] of EXAMPLES) {

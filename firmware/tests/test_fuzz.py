@@ -21,7 +21,8 @@ LATER = 200                                        # ms after START at which som
 AT = RATE * LATER // 1000
 STEADY = {"drift": 0, "attack": 0.001, "decay": 0.001, "sustain": 1, "release": 0.01}
 LOW = {"sound": "triangle"}                        # with no jumps of its own: a click would stand out
-AMOUNTS = (0, 0.1, 0.25, 0.5, 0.75, 1)
+LEAST = 0.001                                      # the lightest, near enough: 0 is none
+AMOUNTS = (LEAST, 0.1, 0.25, 0.5, 0.75, 1)
 KEPT = 3                                           # dB: how far apart they may be
 
 
@@ -96,7 +97,7 @@ class WholePart(unittest.TestCase):
         self.assertGreater(low / high, 0.15)
 
     def test_a_louder_note_is_saturated_more(self):
-        third = {g: (lambda h: h[1] / h[0])(harmonics(steady(f"gain_{g}", (45, g, {"sound": "sine", "fuzz": 0})), 45, 1, 3))
+        third = {g: (lambda h: h[1] / h[0])(harmonics(steady(f"gain_{g}", (45, g, {"sound": "sine", "fuzz": LEAST})), 45, 1, 3))
                  for g in (0.05, 0.3, 1)}
         self.assertLess(third[0.05], 0.02)
         self.assertGreater(third[1], 2 * third[0.3])
@@ -116,6 +117,14 @@ class LatestNote(unittest.TestCase):
         self.assertGreater(apart(x[0][:AT], clean[0][:AT]), 0.05, "the first note had it")
         for side in (0, 1):
             self.assertEqual(x[side][AT + TURN + 100:], clean[side][AT + TURN + 100:], "then neither has, to the bit")
+
+    def test_a_fuzz_of_0_is_none(self):
+        # by itself, with the low-pass that has two clips, and after a note with fuzz
+        for name, before in (("alone", []), ("after", [note(45, 0.6, 0.3, fuzz=0.8)])):
+            with self.subTest(name):
+                zero, none = (play_stereo(f"zero_{name}_{k}", [*before, note(52, 0.3, 0.5, LATER, lpf=900, lpq=6, pan=0.2, **c)], 700)
+                              for k, c in enumerate(({"fuzz": 0}, {})))
+                self.assertTrue(zero == none, "not the same to the bit")
 
     def test_a_note_with_fuzz_takes_in_those_that_sound(self):
         both = [note(45, 0.6, 0.5, fuzz=0.6), note(52, 0.3, 0.5, LATER, fuzz=0.6)]
@@ -245,19 +254,19 @@ class OldClip(unittest.TestCase):
 
     def test_a_note_with_fuzz_has_the_old_one(self):
         # (that the others have the new one, to the bit, is what the approved renders say)
-        found = self.ratios("clip_old", fuzz=0)
+        found = self.ratios("clip_old", fuzz=LEAST)
         self.assertLess(self.off(found, self.old), 0.003)
         self.assertGreater(self.off(found, self.new), 0.009)
 
     def test_it_is_driven_as_hard_up_to_an_lpq_of_3(self):
         # the default low-pass is driven less with more resonance: without a fuzz already from 0
         third = lambda lpq, **c: self.ratios(f"drive_{lpq}_{len(c)}", lpq=lpq, **c)[1]
-        self.assertLess(abs(third(3, fuzz=0) - third(0, fuzz=0)), 0.01)
+        self.assertLess(abs(third(3, fuzz=LEAST) - third(0, fuzz=LEAST)), 0.01)
         self.assertLess(third(3), 0.8 * third(0))
-        self.assertLess(third(14, fuzz=0), 0.5 * third(0, fuzz=0))
+        self.assertLess(third(14, fuzz=LEAST), 0.5 * third(0, fuzz=LEAST))
 
     def test_the_ladder_has_only_one(self):
-        h = [self.ratios(f"clip_ladder_{k}", ftype=1, drive=0, **c) for k, c in enumerate(({}, {"fuzz": 0}))]
+        h = [self.ratios(f"clip_ladder_{k}", ftype=1, drive=0, **c) for k, c in enumerate(({}, {"fuzz": LEAST}))]
         self.assertLess(max(abs(p - q) for p, q in zip(*h)), 0.004)
 
 
@@ -270,8 +279,8 @@ class NoClicks(unittest.TestCase):
 
     def test_turning_it_on_and_off_and_changing_it_under_a_held_note(self):
         # a silent note asks for it, at several places of the wave
-        for name, was, then in (("on", {}, {"fuzz": 1}), ("off", {"fuzz": 1}, {}), ("more", {"fuzz": 0}, {"fuzz": 1}),
-                                ("less", {"fuzz": 1}, {"fuzz": 0}), ("softer", {"fuzz": 0.5}, {"fuzz": 0.5, "postgain": 0})):
+        for name, was, then in (("on", {}, {"fuzz": 1}), ("off", {"fuzz": 1}, {}), ("more", {"fuzz": LEAST}, {"fuzz": 1}),
+                                ("less", {"fuzz": 1}, {"fuzz": LEAST}), ("softer", {"fuzz": 0.5}, {"fuzz": 0.5, "postgain": 0})):
             most = max(self.own(f"{name}_{k}", note(LOWEST, 1.2, **LOW, **c)) for k, c in enumerate((was, then)))
             for ms in (200, 217, 231, 244):
                 with self.subTest(name, ms=ms):
@@ -282,15 +291,15 @@ class NoClicks(unittest.TestCase):
 
     def test_on_and_off_from_note_to_note(self):
         # each note begins as the one before is released
-        each = (None, 1, None, 0, 0.5, None, 1, 1)
+        each = (None, 1, None, LEAST, 0.5, 0, 1, 1)
         notes = [note(LOWEST, 0.1, ms=100 * k, attack=0.005, **LOW, **({} if f is None else {"fuzz": f})) for k, f in enumerate(each)]
         x = play("on_off", notes, 1000)
-        alone = [play(f"on_off_{f}", [note(LOWEST, 0.1, attack=0.005, **LOW, **({} if f is None else {"fuzz": f}))], 300) for f in (None, 0, 0.5, 1)]
+        alone = [play(f"on_off_{f}", [note(LOWEST, 0.1, attack=0.005, **LOW, **({} if f is None else {"fuzz": f}))], 300) for f in (None, LEAST, 0.5, 1)]
         # (what one note has, and the quickest that the one before may go, as at a note's end)
         self.assertLess(step(x, 0, len(x)), max(step(y, 0, len(y)) for y in alone) + 1.5 * FULL / 55)
 
     def test_a_note_ends_without_a_step(self):
-        for fuzz in (0, 0.5, 1):
+        for fuzz in (LEAST, 0.5, 1):
             own = self.own(f"end_{fuzz}", note(LOWEST, 1.2, 1, fuzz=fuzz, **LOW))
             for ms in (300, 330, 355):             # at several places of its cycle
                 with self.subTest(fuzz, ms=ms):
@@ -316,13 +325,13 @@ class NoClicks(unittest.TestCase):
 
     def test_zipper_noise_with_its_controls_jumping_every_10_ms(self):
         # a sine too quiet for the fuzz to give it highs
-        held = note(33, 1.2, 0.02, sound="sine", fuzz=0)
+        held = note(33, 1.2, 0.02, sound="sine", fuzz=LEAST)
         stretch = lambda x: tuple(side[AT:AT + sound.WINDOW] for side in x)
         still = stretch(play_stereo("still", [held], 1100))
-        jumps = {"fuzz": (0, 0.1), "pan": (0.2, 0.8), "postgain": (0.5, 1)}
+        jumps = {"fuzz": (LEAST, 0.1), "pan": (0.2, 0.8), "postgain": (0.5, 1)}
         for name, pair in jumps.items():
             with self.subTest(name):
-                silent = [note(33, 0.001, 0, 150 + 10 * k, **{"fuzz": 0, name: pair[k % 2]}) for k in range(40)]
+                silent = [note(33, 0.001, 0, 150 + 10 * k, **{"fuzz": LEAST, name: pair[k % 2]}) for k in range(40)]
                 x = stretch(play_stereo(f"zipper_{name}", [held, *silent], 1100))
                 found = sound.zipper(x, still, RATE, limits.ZIPPER)
                 print(f"\nzipper noise, {name} under a fuzz: {found:.0f} dB", end="")
@@ -336,7 +345,7 @@ class Examples(unittest.TestCase):
     def test_they_play_as_the_same_note_written_here(self):
         names = [name for name, _, meaning in protocol.examples("to device", "bundle") for r in meaning["records"][:1]
                  if "fuzz" in r.get("controls", {})]
-        self.assertGreaterEqual(len(names), 3)
+        self.assertGreaterEqual(len(names), 2)
         for name in names:
             frame, meaning = example(name)
             n = meaning["records"][0]

@@ -146,8 +146,8 @@ const PLAYED: readonly Rule[] = [
     to: ([drift]) => (drift === undefined ? undefined : { drift: Math.max(0, drift) }),
   },
   {
-    from: ['fuzz'], // ours too. (0 is the lightest, not the same as none)
-    to: ([fuzz]) => (fuzz === undefined ? undefined : { fuzz: Math.min(1, Math.max(0, fuzz)) }),
+    from: ['fuzz'], // ours too: 0 is none
+    to: ([fuzz = 0]) => (fuzz > 0 ? { fuzz: Math.min(1, fuzz) } : undefined),
   },
 ];
 

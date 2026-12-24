@@ -222,7 +222,7 @@ const CONTROLS: [string, Record<string, number>, string[]?][] = [
   [`setGainCurve(x => x)\n${A2}.distort("2:.5").lino()`, { distortvol: 0.5, distort: 2 }],
   [`${A2}.fuzz(.5).lino()`, { fuzz: 0.5 }],
   [`${A2}.fuzz(2).pan(.2).postgain(.5).lino()`, { postgain: 0.5, pan: 0.2, fuzz: 1 }],
-  [`${A2}.set(fuzz("<0>")).lino()`, { fuzz: 0 }],
+  [`${A2}.set(fuzz("<0>")).lino()`, {}],
   [`${A2}.penv(12).lino()`, { penv: 12, pattack: 0.2, pdecay: 0 }],
   [`${A2}.penv(-7).pdec(.1).lino()`, { penv: -7, pattack: 0.001, pdecay: 0.1 }],
   [`${A2}.penv(12).patt(.1).pcurve(1).panchor(.5).lino()`, { penv: 12, pattack: 0.1, pdecay: 0 }, [
@@ -449,7 +449,8 @@ test("the guide's examples of the fuzz reach the Device with it", async () => {
       const notes = sent(device, s.index, from);
       assert.ok(notes.length >= 2, `${code}: ${notes.length} notes`);
       // (three bytes a control, the id first)
-      for (const n of notes) assert.ok(n.controls.some((b, i) => i % 3 === 0 && b === CONTROL_IDS.fuzz!.id), code);
+      const fuzzed = notes.filter((n) => n.controls.some((b, i) => i % 3 === 0 && b === CONTROL_IDS.fuzz!.id));
+      assert.ok(code.includes('fuzz("<0 ') ? fuzzed.length : fuzzed.length === notes.length, code); // (0 is not sent)
       assert.ok(recording.rms(recording.read(file).x) > 0.005, `${code}: it sounds`);
       assert.equal(await s.evalError(), undefined, code);
     }

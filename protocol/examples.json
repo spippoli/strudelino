@@ -842,29 +842,6 @@
       }
     },
     {
-      "name": "fuzz 0, the lightest, which is not the same as no fuzz: a negative one is sent as 0",
-      "direction": "to device",
-      "bytes": "F0 7D 55 10 24 34 2C 01 00 0B 01 24 5C 05 2D 00 47 5E 29 00 00 5F F7",
-      "meaning": {
-        "type": "bundle",
-        "session": 4660,
-        "seq": 44,
-        "records": [
-          {
-            "record": "note",
-            "part": 1,
-            "time": 4700,
-            "sound": "pulse",
-            "pitch": 45,
-            "duration": 0.25,
-            "controls": {
-              "fuzz": 0
-            }
-          }
-        ]
-      }
-    },
-    {
       "name": "the noise sounds",
       "direction": "to device",
       "bytes": "F0 7D 55 10 24 34 08 01 00 08 01 05 3C 07 00 00 3D 14 01 00 08 01 06 20 08 00 00 3D 14 01 00 08 01 07 04 09 00 00 3D 14 75 F7",

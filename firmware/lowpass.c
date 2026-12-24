@@ -112,7 +112,7 @@ static void lowpass_note(struct lowpass_note *s, const struct controls *c, float
     s->moves = knob_moves;
     s->cutoff = fm_log2f(c->lpf);
     s->ladder = c->ftype == 1.0f;
-    s->old = !s->ladder && c->fuzz >= 0.0f;
+    s->old = !s->ladder && c->fuzz > 0.0f;
     if (s->ladder)
         ladder_note(s, c, level);
     else

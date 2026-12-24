@@ -13,7 +13,7 @@
 #define PARTS 5u                         /* 0 the drums, which have no fuzz, and four synth Parts */
 #define FUZZ_TURN 256u                   /* frames, 6 ms: a change of the Part's fuzz, or of its pan and level */
 #define FUZZ_IN 0.714f                   /* of a sawtooth at gain 1, into the fuzz */
-#define FUZZ_LEAST 3.0f                  /* the drive at fuzz 0, */
+#define FUZZ_LEAST 3.0f                  /* the drive just above fuzz 0, which is none, */
 #define FUZZ_RANGE 25.0f                 /* and how many times that it is at fuzz 1 */
 #define FUZZ_LOWS 0.0078f                /* two poles at 110 Hz: what goes around, */
 #define FUZZ_LOWS_OUT 0.8f               /* and how much of it, after the first pole, does not go through */
@@ -56,11 +56,11 @@ static struct fuzz fuzzes[PARTS];        /* the audio interrupt's own, as the bu
 static struct fuzz_bus fuzz_bus;
 
 /* --------------------------------------------------------------- main loop --- */
-/* amount: the control, negative for none. left, right: the level on each side after the fuzz */
+/* amount: the control, 0 for none. left, right: the level on each side after the fuzz */
 static void fuzz_note(struct fuzz_note *s, float amount, float left, float right)
 {
     float loud, level;
-    s->on = amount >= 0.0f;
+    s->on = amount > 0.0f;
     if (!s->on)
         return;
     s->drive = FUZZ_LEAST * fm_powf(FUZZ_RANGE, fm_minf(amount, 1.0f));

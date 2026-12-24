@@ -429,8 +429,8 @@ play with that one, and the log says so:
 
 ### Fuzz
 
-`fuzz` grinds all the notes of a Block together, from 0, light, to 1, heavy, while part of the lows goes around it. It is
-Strudelino's own control: Strudel does not have it, and Blocks in the browser ignore it.
+`fuzz` grinds all the notes of a Block together, from just above 0, light, to 1, heavy, while part of the lows goes around
+it. It is Strudelino's own control: Strudel does not have it, and Blocks in the browser ignore it.
 
 ```js
 note("e1 e1 e1 e2 g1 g1 a1 a2").s("pulse").pw(.24).lpf(650).lpenv(1.6).lpd(.15).fuzz(1).lino()       // a punk bass
@@ -442,13 +442,12 @@ note("a1*8").s("sawtooth").lpf(900).fuzz("<0 .3 .6 1>").postgain(.5).lino()     
 
 - **It belongs to the [Part](#8-parts-a-place-for-each-block), not to the note.** With `distort` each note of a chord is
   distorted by itself; with `fuzz` they make new, rough tones together. Octaves and fifths stay solid, closer notes get dirty.
-- **The latest note decides** how much, and one without `fuzz` turns it off, also for the notes that still sound. Give a Block
-  with `fuzz` a label or a number of its own, as Blocks that share a Part share its fuzz too. `fuzz(0)` is not off: it is the
-  lightest fuzz.
+- **The latest note decides** how much, and one with `fuzz(0)` or without `fuzz` turns it off, also for the notes that still
+  sound. Give a Block with `fuzz` a label or a number of its own, as Blocks that share a Part share its fuzz too.
 - `pan` and `postgain` are those of the latest note too, for the whole Part. So `jux()` does not spread a Block with
   `fuzz`: both copies end up on one side. A supersaw in it is in mono.
 - **`postgain` is its volume.** `gain` and the envelope come before it, and mostly change how rough it is: a held note at the
-  default `gain` is about as loud from `fuzz(0)` to `fuzz(1)`, within 3 dB, and a quieter one gets louder with more of it.
+  default `gain` is about as loud at every `fuzz` above 0, within 3 dB, and a quieter one gets louder with more of it.
 - It comes after the filters and `distort`, whatever the order in the code. The default low-pass clips a little harder
   before it.
 

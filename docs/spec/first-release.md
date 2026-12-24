@@ -278,20 +278,20 @@ correction, the clock kept aligned, the frames read in the interrupt, and no not
 the trial version `0.0.1-trial.1` from jsDelivr and from unpkg.com, both identical to the build
 ([publication](https://github.com/spippoli/strudelino/issues/49)). Still open:
 
-- In the first 40 seconds after play, notes are up to 11 ms off, and up to 19 ms with a heavy page. After that they
-  stay within 0.5 ms (2 ms with the heavy page). In the simulator, with a muted Chrome, errors like these come from
-  Strudel's conversion of audio time, not from our clock: Chrome's first readings of its output are up to about 20 ms
-  off, and Strudel starts from the first one and forgets it with a time constant of 10 s. With nothing playing in the
-  browser, Chrome's audio clock also steps by about 10 ms after 30 s of silence, and Strudel follows as slowly
-  ([issue 81](https://github.com/spippoli/strudelino/issues/81)). The Library keeps Strudel's
-  conversion for now. Still open: the same measurement on the FM-1 with real sound (`bench/start.ts`), after which a
-  conversion of the Library's own may be considered again.
-- Once, after a stop of about 7 seconds, nothing reached the page from the Device for 10 seconds, so the Device ended
-  the session and the notes after play were silent. The cause is not known, and over 2,000 stops with the simulated
-  Device did not show it ([findings](https://github.com/spippoli/strudelino/issues/82)). A fault found on the way, which
-  could end the session of a page that had just answered, is fixed: it does not explain 10 seconds without a message.
-  After such a silence the Library connects again by itself, and the log says where the messages stopped. In the
-  simulator only: on the FM-1, the fix and the new message are still to be checked (`bench/README.md`, "Stops").
+- Heavy page: on 2026-12-21 notes were up to 19 ms off in the first 40 seconds after play. On 2026-12-24 it was 6 ms at
+  most, and the difference is not explained.
+
+Settled on the FM-1 on 2026-12-24:
+
+- **Notes in the first seconds after play** ([results](https://github.com/spippoli/strudelino/issues/81)). The error comes
+  from the browser's side, Chrome's audio clock and Strudel's conversion of it: up to 6 ms in the first 10 seconds, then
+  within 3 ms. Our clock stays within 0.5 ms. With nothing playing in the browser, Chrome's audio clock steps by up to 10 ms
+  after 30 s of silence, and the notes with it. The Library keeps Strudel's conversion, so that a Block with `.lino()`
+  stays with those in the browser.
+- **The session lost once after a stop** ([findings](https://github.com/spippoli/strudelino/issues/82)). It did not come
+  back in 293 stops on the FM-1, nor in over 2,000 with the simulated Device. The cause is not known. After such a silence
+  the Library connects again by itself, and the log says where the messages stopped: tested in the simulator only. A fault
+  found on the way is fixed, also in the simulator only.
 
 **Stage 2**
 - Cost, load and sound on the FM-1 of the new clip, and of `vib`, `penv` and extra envelopes.

@@ -45,6 +45,24 @@ static uint32_t clock24(void) { return plat_ms() * (PLAT_TICKS_PER_US * 1000u); 
 #else
 #define clock24 plat_ticks24
 #endif
+#ifdef PLAT_HOST
+/* plat_ms stands still during a pass of the simulator's main loop. On the FM-1 the timer interrupt moves it at any
+ * moment: pass_ms does it here, a number of ms for each frame acted on. */
+static uint32_t pass_ms, passed_ms;
+static uint32_t link_ms(void)            /* (never back, when more passed than the simulator's next step) */
+{
+    static uint32_t last;
+    if ((int32_t)(plat_ms() + passed_ms - last) > 0)
+        last = plat_ms() + passed_ms;
+    return last;
+}
+#define PASS_BEGINS() (passed_ms = 0)
+#define FRAME_TAKES_TIME() (passed_ms += pass_ms)
+#else
+#define link_ms plat_ms
+#define PASS_BEGINS() ((void)0)
+#define FRAME_TAKES_TIME() ((void)0)
+#endif
 static uint32_t time_now, time_clock;    /* Device time, and the clock24 it stands for: the main loop's */
 
 static void time_update(void)            /* at least every 179 s, when clock24 wraps */
@@ -256,7 +274,7 @@ static void ask(uint32_t type, uint32_t to)   /* a question, or a welcome (which
     uint32_t i;
     question = (question + 1u) & 127u;
     asked_at = time_now;
-    asked_ms = plat_ms();
+    asked_ms = link_ms();
     answered = 0;
     begin(type);
     if (type == T_WELCOME)
@@ -284,7 +302,7 @@ static void status(void)
     for (k = 0; k < COUNTERS; k++)
         put14(counters[k] & 16383u), status_sent[k] = counters[k];
     send();
-    status_ms = plat_ms();
+    status_ms = link_ms();
 }
 
 static void hello(uint32_t major, uint32_t minor, uint32_t from)
@@ -296,7 +314,7 @@ static void hello(uint32_t major, uint32_t minor, uint32_t from)
     }
     if (compatible) {
         session = from;
-        answered_ms = plat_ms();
+        answered_ms = link_ms();
         mismatch = MISMATCH_NONE;
         seq_next = NONE;
     } else
@@ -312,7 +330,7 @@ static void answer(uint32_t from, uint32_t number, uint32_t held, uint32_t arriv
         counters[C_REFUSED]++;
         return;
     }
-    answered_ms = plat_ms();             /* any answer keeps the session, also a late one */
+    answered_ms = link_ms();             /* any answer keeps the session, also a late one */
     if (number != question || answered)
         return;
     answered = 1;
@@ -468,14 +486,15 @@ static int status_due(void)
     uint32_t k;
     for (k = 0; k < COUNTERS; k++)
         if (counters[k] != status_sent[k])
-            return plat_ms() - status_ms >= STATUS_MS;
+            return link_ms() - status_ms >= STATUS_MS;
     return 0;
 }
 
 /* main loop, every pass */
 static void link_poll(void)
 {
-    uint32_t now = plat_ms(), usb = plat_usb_session(), d = rx_damaged, full = rx_full;
+    uint32_t now, usb = plat_usb_session(), d = rx_damaged, full = rx_full;
+    PASS_BEGINS();
     time_update();
     if (usb != usb_seen) {
         usb_seen = usb;                  /* a new connection, or none: the page is gone */
@@ -486,9 +505,11 @@ static void link_poll(void)
     counters[C_QUEUED] = queued;
     while (frames_out != frames_in) {
         PUBLISH();
+        FRAME_TAKES_TIME();
         act(&waiting[frames_out % FRAMES_WAITING]);
         frames_out++;
     }
+    now = link_ms();                     /* (after the frames: a time set by one is never later than now) */
     if (session && now - answered_ms >= GONE_MS)
         session_end();
     if (usb && now - asked_ms >= QUESTION_MS)
@@ -533,6 +554,8 @@ static void note_read(uint32_t part, uint32_t time, uint32_t sound, uint32_t pit
  *   record FILE        what the app plays into FILE (notes.c), "record stop" to end it, then "ok"
  *   record24 FILE      the same with the app's own 24 bits, for measurements
  *   stereo 0|1         supersaws in mono, as with one working core, or in stereo, as with two, then "ok"
+ *   pass_ms MS         from now on, MS pass each time the main loop acts on a frame of ours, as when the FM-1's timer
+ *                      interrupt comes in the middle of a pass, then "ok". 0, as at the start: none
  *   panic              app_panic, as before an update writes the flash, then "ok"
  *   queue HEX          a frame, F0 to F7 in hex without spaces, as the platform's own SysEx queue would hand it to the
  *                      app on the FM-1 (from_queue), then "ok" */
@@ -557,6 +580,8 @@ int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, c
         time_now = (uint32_t)strtoul(value, 0, 10) & TICKS_28;
     } else if (!strcmp(what, "stereo")) {
         supersaws_wide = value[0] == '1';
+    } else if (!strcmp(what, "pass_ms")) {
+        pass_ms = (uint32_t)strtoul(value, 0, 10);
     } else if (!strcmp(what, "panic")) {
         app_panic();
     } else if (!strcmp(what, "queue")) {

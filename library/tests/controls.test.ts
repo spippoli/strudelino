@@ -98,6 +98,41 @@ test('any other ftype is named, and gives the default filter', () => {
   }
 });
 
+// [what is set, what Strudel's getPitchEnvelope makes of it: penv, pattack and pdecay, 0 if it ends at its top]
+const PITCH_ENVELOPES: [Record<string, number>, number[]][] = [
+  [{ penv: 12 }, [12, 0.2, 0]],
+  [{ penv: -7 }, [-7, 0.2, 0]],
+  [{ penv: 12, pdecay: 0.1 }, [12, 0.001, 0.1]],
+  [{ penv: -7, pdecay: 0.1 }, [-7, 0.001, 0.1]],
+  [{ penv: 12, pattack: 0.1 }, [12, 0.1, 0]],
+  [{ penv: 12, pattack: 0.1, pdecay: 0.3 }, [12, 0.1, 0.3]],
+  [{ penv: 12, pattack: 0, pdecay: 0 }, [12, 0.001, 0.001]],
+  [{ pattack: 0.1 }, [1, 0.1, 0]],
+  [{ pdecay: 0.1 }, [1, 0.001, 0.1]],
+];
+for (const [value, [penv, pattack, pdecay]] of PITCH_ENVELOPES) {
+  test(`${JSON.stringify(value)} is the pitch envelope that Strudel makes`, () => {
+    assert.deepEqual(controls({ ...NOTE, ...value }), { controls: { penv, pattack, pdecay }, messages: [] });
+  });
+}
+
+test('vib and vibmod go as they are, and without a vib, or with no semitones of penv, there is nothing to send', () => {
+  assert.deepEqual(played({ vib: 4 }), { vib: 4 });
+  assert.deepEqual(played({ vib: 4, vibmod: 12 }), { vib: 4, vibmod: 12 });
+  assert.deepEqual(played({ vib: 4, vibmod: -1 }), { vib: 4, vibmod: 1 }, 'the same, starting downwards');
+  for (const value of [{ vibmod: 2 }, { vib: 0, vibmod: 2 }, { vib: -4 }, { penv: 0 }, { penv: 0, pdecay: 0.1 }]) {
+    assert.deepEqual(controls({ ...NOTE, ...value }), { controls: {}, messages: [] }, JSON.stringify(value));
+  }
+});
+
+test('the other controls of the pitch envelope are named, and the note plays with the rest', () => {
+  assert.deepEqual(controls({ ...NOTE, penv: 12, pdecay: 0.1, pcurve: 1, panchor: 0.5, psustain: 0.5, prelease: 0.1 }), {
+    controls: { penv: 12, pattack: 0.001, pdecay: 0.1 },
+    messages: ['pcurve', 'panchor', 'psustain', 'prelease'].map(
+      (name) => ({ key: `control ${name}`, message: `The Device does not play ${name}: the notes play without it.` })),
+  });
+});
+
 test('the high-pass and the band-pass go to 20 kHz, and without a frequency there is none', () => {
   assert.deepEqual(played({ hcutoff: 500 }), { hpf: 500 });
   assert.deepEqual(played({ hcutoff: 22000, hresonance: 8 }), { hpf: 20000, hpq: 8 });
@@ -204,7 +239,8 @@ test('every planned control of the protocol says "not yet", and every one played
   // Strudel's names for the protocol's controls, where they differ; kit is bank, and orbit is only for ducking
   const strudels: Record<string, string> = { lpf: 'cutoff', lpq: 'resonance', hpf: 'hcutoff', hpq: 'hresonance', bpf: 'bandf', bpq: 'bandq', fm: 'fmi' };
   const silent = ['gain', 'postgain', 'pan', 'orbit', 'attack', 'decay', 'sustain', 'release', 'unison', 'detune', 'spread', 'pw', 'drift', 'kit',
-    'lpf', 'lpq', 'lpenv', 'lpattack', 'lpdecay', 'lpsustain', 'lprelease', 'ftype', 'drive', 'hpf', 'hpq', 'bpf', 'bpq'];
+    'lpf', 'lpq', 'lpenv', 'lpattack', 'lpdecay', 'lpsustain', 'lprelease', 'ftype', 'drive', 'hpf', 'hpq', 'bpf', 'bpq',
+    'penv', 'pattack', 'pdecay', 'vib', 'vibmod'];
   for (const name of Object.keys(protocol.CONTROLS)) {
     const messages = name === 'kit' ? said({ bank: 'techno' }) : controls({ [strudels[name] ?? name]: 1 }, undefined, 'supersaw').messages.map((m) => m.message);
     assert.deepEqual(messages, silent.includes(name) ? [] : [`The Device does not play ${name} yet: the notes play without it.`]);
@@ -224,6 +260,9 @@ const EXAMPLES: [string, Record<string, unknown>][] = [
     { cutoff: 100, lpenv: 9, lpsustain: 0.2, lpdecay: 0.12, resonance: 2 }],
   ['the low-pass with its envelope, the 24 dB ladder and its drive', { cutoff: 300, resonance: 8, lpenv: 4, ftype: 'ladder', drive: 2 }],
   ['the 24 dB ladder at its default drive, which is not sent', { cutoff: 600, resonance: 20, ftype: '24db' }],
+  ['a pitch envelope alone: it rises to the note from below, and its pdecay is 0', { penv: 12 }],
+  ['a stab that slides: with pdecay the pitch starts at the note, goes to penv in 1 ms and comes back', { penv: -7, pdecay: 0.1 }],
+  ['a vibrato at its default depth, which is not sent', { vib: 4 }],
   ['a ladder with the least drive: a negative one is sent as 0', { cutoff: 1200, ftype: 'ladder', drive: -1 }],
   ['the high-pass alone, at its default resonance, which is not sent', { hcutoff: 500 }],
   ['the high-pass with resonance, as hpf("2000:12") of a pattern gives it', { hcutoff: 2000, hresonance: 12 }],

@@ -83,6 +83,20 @@ const PLAYED: readonly Rule[] = [
     },
   },
   {
+    // (getPitchEnvelope in helpers.mjs: without a decay it ends at its top, the note's pitch, which a pdecay of 0 says)
+    from: ['penv', 'pattack', 'pdecay'],
+    to: ([penv, pattack, pdecay]) => {
+      const alone = pattack === undefined && pdecay === undefined;
+      if (!(penv ?? !alone)) return undefined; // (0 semitones too)
+      if (alone) return { penv: penv!, pattack: 0.2, pdecay: 0 };
+      return { penv: penv ?? 1, pattack: Math.max(pattack ?? 0, 0.001), pdecay: pdecay === undefined ? 0 : Math.max(pdecay, 0.001) };
+    },
+  },
+  {
+    from: ['vib', 'vibmod'], // (a negative vibmod is the same vibrato, starting downwards)
+    to: ([vib = 0, vibmod]) => (vib > 0 ? { vib, ...(vibmod !== undefined && { vibmod: Math.abs(vibmod) }) } : undefined),
+  },
+  {
     from: ['pw'], // (Strudel's goes from -1 to 1, and the pulse of a negative one is the other upside down: it sounds the same)
     to: ([pw]) => (pw === undefined ? undefined : { pw: Math.min(1, Math.abs(pw)) }),
   },
@@ -126,8 +140,7 @@ const names = (list: string) => new Map(list.split(/\s+/).map((entry) => {
 
 /** Controls the Device will play (docs/spec/first-release.md, section 2), but does not yet. */
 const PLANNED = names(
-  'penv pattack pdecay vib vibmod ' +
-    'fmi:fm fmh fmenv fmattack fmdecay fmsustain distort distortvol shape fuzz ' +
+  'fmi:fm fmh fmenv fmattack fmdecay fmsustain distort distortvol shape fuzz ' +
     'delay delaytime delaysync delayfeedback room roomsize size:roomsize duckorbit duckattack duckdepth',
 );
 

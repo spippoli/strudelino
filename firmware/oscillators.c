@@ -121,6 +121,53 @@ static const float pinks[PINK_POLES][2] = {
 #define DRIFT_SPEED 0.0087f              /* how much of the way to its aim it goes in one: about 2 Hz */
 #define DRIFT_REACH 26.2f                /* how far the aims are, so that the wander has an rms of 1 */
 
+/* ------------------------------------------------------------------- slide --- */
+/* The pitch envelope and the vibrato of a note (protocol.md, section 8), in semitones added to its pitch. Straight in
+ * semitones, so the step follows a curve: lines as long as the drift's keep within a few cents of it when the pitch moves
+ * slowly, and shorter ones when it moves fast. */
+#define SLIDE_FRAMES 8u                  /* a fast slide's straight lines */
+#define SLIDE_FAST (1.0f / (float)DRIFT_FRAMES)   /* semitones a frame: 1.4 in a millisecond */
+#define SLIDE_RELEASE 0.01f              /* s: Strudel's shortest release of the pitch */
+#define SLIDE_TOP (20000.0f / AUDIO_RATE)   /* the highest step: a slide past it stays there, where nobody hears it */
+#define SLIDE_BARE 0.19f                 /* from this step, 8.4 kHz, a slide leaves a wave's harmonics behind, which would */
+#define SLIDE_SINE 0.23f                 /* alias, and from this one, 10 kHz, only a sine is left */
+
+/* what a note asks for, worked out by the main loop */
+struct slide {
+    uint8_t on;
+    float env;                           /* semitones, negative backwards, 0 none */
+    float attack, decay;                 /* frames. decay 0: the envelope ends at its top, which is the note's pitch */
+    float vib, depth;                    /* turns a frame; semitones each way */
+};
+
+/* The waves of a note that slides: as above, but the highest steps, where a slide can linger, keep only the first harmonic.
+ * The others are above what anyone hears there, and would alias back below it. `size` is the first harmonic's. */
+static float bared(float wave, float p, float step, float size)
+{
+    float bare = fm_minf((step - SLIDE_BARE) * (1.0f / (SLIDE_SINE - SLIDE_BARE)), 1.0f);
+    return wave + (size * fm_sin_turns(p) - wave) * bare;
+}
+
+static float slid_sawtooth(float p, float step)
+{
+    float y = sawtooth(p, step);
+    return step > SLIDE_BARE ? bared(y, p, step, -2.0f / FM_PI) : y;
+}
+
+static float slid_pulse(float p, float step, float width)
+{
+    float q = p + width;
+    if (q >= 1.0f)
+        q -= 1.0f;
+    return slid_sawtooth(p, step) - slid_sawtooth(q, step);
+}
+
+static float slid_triangle(float p, float step)
+{
+    float y = triangle(p, step);
+    return step > SLIDE_BARE ? bared(y, p, step, 8.0f / (FM_PI * FM_PI)) : y;
+}
+
 /* ---------------------------------------------------------------- supersaw --- */
 #define SAWS 7u                          /* the most in one supersaw (protocol.md, section 8): a higher unison plays these */
 #define WIDENING 32u                     /* the straight lines, of DRIFT_FRAMES each, from mono to stereo or back: 23 ms */
@@ -168,11 +215,19 @@ struct oscillator {
     uint8_t wave;
     uint32_t dice;                       /* chance()'s */
     float width;                         /* a pulse's, as a part of its cycle: 0.5 is a square */
+    float pw;                            /* and the control it comes from */
     float pitch;                         /* the phase a frame, without drift */
     float drift, tune, wander;           /* cents; where this note is in them; and where it wandered to */
     float phase, step, bend;             /* step moves by bend a frame */
     uint32_t straight;                   /* frames before the bend changes */
     float low[PINK_POLES];               /* the noises' low-passes */
+    struct slide slide;                  /* if it is on: */
+    uint32_t bent;                       /* frames before the slide's own line ends, and the bend with it */
+    uint32_t slid;                       /* frames since the note's start, or since its release */
+    uint8_t released;
+    float semitones, left;               /* where the envelope is, and where the release began */
+    float waver;                         /* the vibrato's phase */
+    float narrow, loud, louder;          /* a pulse's: what its width moves by a frame, its level, and the same of that */
     /* a supersaw's: */
     uint32_t saws;
     float detune, spread;                /* semitones from the lowest sawtooth to the highest; 0..1 */
@@ -217,6 +272,87 @@ static float drifted(const struct oscillator *o)
     return o->pitch * fm_exp2f(o->drift * (o->tune + o->wander) * (1.0f / 1200.0f));
 }
 
+/* The envelope at frame o->slid, as Strudel's (getPitchEnvelope in superdough's helpers.mjs): with a decay it goes from
+ * the note's pitch to `env` above and back; without, from `env` below up to the note. The release takes it back to where
+ * it started. */
+static float slide_envelope(struct oscillator *o)
+{
+    const struct slide *s = &o->slide;
+    float at = (float)o->slid, from = s->decay > 0.0f ? 0.0f : -s->env, top = from + s->env;
+    if (o->released) {
+        float release = SLIDE_RELEASE * AUDIO_RATE;
+        return at < release ? o->left + (from - o->left) * (at / release) : from;
+    }
+    if (at < s->attack)
+        return from + s->env * (at / s->attack);
+    at -= s->attack;
+    return at < s->decay ? top - s->env * (at / s->decay) : 0.0f;
+}
+
+/* How long the next line is: short while the pitch moves fast, and never past a corner of the envelope or, in `held`
+ * frames, the note's end. */
+static uint32_t slide_length(const struct oscillator *o, uint32_t held)
+{
+    const struct slide *s = &o->slide;
+    float at = (float)o->slid, speed = 2.0f * FM_PI * s->vib * s->depth, left = 0.0f, whole = 0.0f;
+    uint32_t n;
+    if (s->env != 0.0f) {
+        if (o->released)
+            whole = SLIDE_RELEASE * AUDIO_RATE, left = whole - at;
+        else if (at < s->attack)
+            whole = s->attack, left = whole - at;
+        else
+            whole = s->decay, left = s->attack + whole - at;
+    }
+    if (left > 0.0f)                     /* (else the envelope is at rest) */
+        speed += fm_fabsf(s->env) / whole;
+    n = speed > SLIDE_FAST ? SLIDE_FRAMES : DRIFT_FRAMES;
+    if (left > 0.0f && left < (float)n)
+        n = (uint32_t)left + 1u;
+    return !o->released && held < n ? held : n;
+}
+
+static float slide_step(struct oscillator *o)   /* the phase a frame, where drift, envelope and vibrato have it now */
+{
+    float semitones = o->semitones + o->slide.depth * fm_sin_turns(o->waver);
+    return fm_minf(drifted(o) * fm_exp2f(semitones * (1.0f / 12.0f)), SLIDE_TOP);
+}
+
+static void slide_start(struct oscillator *o)
+{
+    o->slid = o->bent = 0;
+    o->released = 0;
+    o->waver = 0.0f;
+    o->semitones = o->slide.env == 0.0f ? 0.0f : slide_envelope(o);
+    o->step = slide_step(o);
+    o->loud = 1.0f, o->narrow = o->louder = 0.0f;
+    if (o->wave == W_PULSE)
+        o->width = pulse_width(o->pw, o->step, &o->loud);
+}
+
+/* The slide's next straight line, `held` frames before the note's release. A pulse's least width follows the pitch too. */
+static void slide_aim(struct oscillator *o, uint32_t held)
+{
+    float each, step, width, loud = 1.0f;
+    if (!held && !o->released)
+        o->released = 1, o->left = o->semitones, o->slid = 0;
+    o->bent = slide_length(o, held);
+    o->slid += o->bent;
+    if (o->slide.env != 0.0f)
+        o->semitones = slide_envelope(o);
+    o->waver += o->slide.vib * (float)o->bent;
+    if (o->waver >= 1.0f)
+        o->waver -= 1.0f;
+    each = 1.0f / (float)o->bent;
+    step = slide_step(o);
+    o->bend = (step - o->step) * each;
+    if (o->wave == W_PULSE) {
+        width = pulse_width(o->pw, step, &loud);
+        o->narrow = (width - o->width) * each;
+        o->louder = (loud - o->loud) * each;
+    }
+}
+
 /* Starts it. Without drift every note is the same; with it, each has its own phase and is a little out of tune. */
 static void oscillator_start(struct oscillator *o, uint32_t number)
 {
@@ -232,6 +368,8 @@ static void oscillator_start(struct oscillator *o, uint32_t number)
         o->tune = chance(&o->dice);
         o->step = drifted(o);
     }
+    if (o->slide.on)
+        slide_start(o);
     if (o->wave == W_SUPERSAW)
         supersaw_start(o);
 }
@@ -244,7 +382,27 @@ static void oscillator_drift(struct oscillator *o)   /* the next straight line *
     if (o->drift <= 0.0f || !has_pitch(o->wave))
         return;
     o->wander += (chance(&o->dice) * DRIFT_REACH - o->wander) * DRIFT_SPEED;
-    o->bend = (drifted(o) - o->step) * (1.0f / (float)DRIFT_FRAMES);
+    if (!o->slide.on)                    /* (else the slide's next line has the new drift too) */
+        o->bend = (drifted(o) - o->step) * (1.0f / (float)DRIFT_FRAMES);
+}
+
+/* How many frames oscillate() can do next: what is left of the straight line, or of the slide's own. held: the frames
+ * before the note's release, 0 from then on. */
+static uint32_t oscillator_line(struct oscillator *o, uint32_t held)
+{
+    if (!o->slide.on)
+        return o->straight;
+    if (!o->bent)
+        slide_aim(o, held);
+    return o->bent < o->straight ? o->bent : o->straight;
+}
+
+/* a sawtooth of a supersaw in n frames of a slide: none goes past SLIDE_TOP */
+static void saw_slide(const struct oscillator *o, uint32_t k, uint32_t n, float *step, float *bend)
+{
+    float end = fm_minf((o->step + o->bend * (float)n) * o->ratio[k], SLIDE_TOP);
+    *step = fm_minf(*step, SLIDE_TOP);
+    *bend = (end - *step) / (float)n;
 }
 
 /* The next n frames of a supersaw: into x if it is mono, else its left side into x and its right one into y. */
@@ -257,8 +415,10 @@ static void supersaw(struct oscillator *o, float *x, float *y, uint32_t n)
     for (k = 0; k < o->saws; k++) {
         float p = o->turn[k], step = o->step * o->ratio[k], bend = o->bend * o->ratio[k];
         float *to = stereo && k & 1u ? y : x;   /* (in stereo: the even ones, then the odd ones) */
+        if (o->slide.on)
+            saw_slide(o, k, n, &step, &bend);
         for (i = 0; i < n; i++) {
-            to[i] += sawtooth(p, step);
+            to[i] += o->slide.on ? slid_sawtooth(p, step) : sawtooth(p, step);
             p += step;
             if (p >= 1.0f)
                 p -= 1.0f;
@@ -277,8 +437,8 @@ static void supersaw(struct oscillator *o, float *x, float *y, uint32_t n)
     o->wide += o->widen * (float)n;
 }
 
-/* Its next n frames, n at most o->straight: a mono sound into x, and 0. A stereo one, into x and y, its sides, and 1: at
- * frame i it is then wide + widen * i of the way from mono to stereo, as o has them before the call. */
+/* Its next n frames, n at most oscillator_line(): a mono sound into x, and 0. A stereo one, into x and y, its sides, and 1:
+ * at frame i it is then wide + widen * i of the way from mono to stereo, as o has them before the call. */
 static int oscillate(struct oscillator *o, float *x, float *y, uint32_t n)
 {
     int stereo = has_sides(o->wave) && (o->wide > 0.0f || o->widen > 0.0f);
@@ -294,18 +454,30 @@ static int oscillate(struct oscillator *o, float *x, float *y, uint32_t n)
     }
     switch (o->wave) {
     case W_SAWTOOTH:
-        EACH_FRAME(sawtooth(p, step))
+        if (o->slide.on)
+            EACH_FRAME(slid_sawtooth(p, step))
+        else
+            EACH_FRAME(sawtooth(p, step))
         break;
     case W_SUPERSAW:
         supersaw(o, x, y, n);
         step += bend * (float)n;
         break;
     case W_TRIANGLE:
-        EACH_FRAME(triangle(p, step))
+        if (o->slide.on)
+            EACH_FRAME(slid_triangle(p, step))
+        else
+            EACH_FRAME(triangle(p, step))
         break;
     case W_SQUARE:
     case W_PULSE:
-        EACH_FRAME(pulse(p, step, width))
+        if (o->slide.on) {               /* (a square's width and level stay as they are) */
+            float narrow = o->narrow, loud = o->loud, louder = o->louder;
+            EACH_FRAME(slid_pulse(p, step, width + narrow * (float)i) * (loud + louder * (float)i))
+            o->width = width + narrow * (float)n;
+            o->loud = loud + louder * (float)n;
+        } else
+            EACH_FRAME(pulse(p, step, width))
         break;
     case W_SINE:
         EACH_FRAME(fm_sin_turns(p))
@@ -334,5 +506,7 @@ static int oscillate(struct oscillator *o, float *x, float *y, uint32_t n)
 #undef EACH_FRAME
     o->phase = p, o->step = step;
     o->straight -= n;
+    if (o->slide.on)
+        o->bent -= n;
     return stereo;
 }

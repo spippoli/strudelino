@@ -37,6 +37,7 @@ struct sound {
     uint32_t hold;                       /* frames from the start to the release */
     struct lowpass_note lowpass;
     struct highband_note highband;
+    struct distort_note distort;
 };
 
 struct waiting {
@@ -64,6 +65,7 @@ struct voice {
     struct lowpass lowpass, lowpass_right;   /* (the second, of a stereo sound only) */
     struct highband highband, highband_right;
     uint8_t two_sides;                   /* the second ones are in use */
+    struct distort distort;
     struct sound sound;
 };
 static struct voice voices[VOICES];      /* the audio interrupt's own, as everything below */
@@ -96,14 +98,14 @@ static void place_sides(struct sound *s, const struct controls *c, float level)
 
 /* The level on each side, from the wave's own. Without pan both sides are at full level, as Strudel's mono sounds; with it, Web Audio's
  * equal-power law for a mono sound, so that the centre is 3 dB down on each side (protocol.md, section 8). */
-static void place(struct sound *s, const struct controls *c, float level)
+static void place(struct sound *s, const struct controls *c, float level, float gain)
 {
     float turn;
     if (has_sides(s->wave)) {
-        place_sides(s, c, level * c->gain * c->postgain * NOTE_LEVEL);
+        place_sides(s, c, level * gain * c->postgain * NOTE_LEVEL);
         return;
     }
-    level *= c->gain * c->postgain * NOTE_LEVEL;
+    level *= gain * c->postgain * NOTE_LEVEL;
     s->left = s->right = level;
     if (c->pan == PAN_NONE)
         return;
@@ -126,7 +128,7 @@ static void slide_note(struct slide *s, const struct controls *c, uint8_t wave)
 static int notes_wait(uint32_t clock, int at_once, uint8_t wave, float pitch, float duration, const struct controls *c)
 {
     struct sound *s;
-    float level = wave_level[wave], own = 1.0f;
+    float level = wave_level[wave], own = 1.0f, in;
     uint32_t k;
     for (k = 0; k < WAITING_ROOM && room[k].full; k++)
         ;
@@ -154,7 +156,12 @@ static int notes_wait(uint32_t clock, int at_once, uint8_t wave, float pitch, fl
     s->release = frames_of(c->release);
     lowpass_note(&s->lowpass, c, level, (float)s->hold);
     highband_note(&s->highband, c);
-    place(s, c, s->lowpass.on ? 1.0f : level);   /* (the filter has the wave's level already) */
+    in = s->lowpass.on ? 1.0f : level;   /* (the filter has the wave's level already) */
+    distort_note(&s->distort, c, wave, s->width, level * own, in);
+    if (s->distort.on)
+        place(s, c, 1.0f, 1.0f);         /* (the distortion has applied the wave's level and the gain) */
+    else
+        place(s, c, in, c->gain);
     PUBLISH();
     room[k].full = 1;
     return 1;
@@ -314,6 +321,8 @@ static void start_notes(uint32_t frames)
         if (v->sound.lowpass.on)
             lowpass_start(&v->lowpass, &v->sound.lowpass);
         v->highband = (struct highband){{0}, {0}};
+        if (v->sound.distort.on)
+            distort_start(&v->distort);
         v->two_sides = 0;
         v->cutting = 0;
         v->fade = 1.0f;
@@ -351,7 +360,6 @@ static float envelope(struct voice *v)
 static void voice_filters(struct voice *v, float *x, float *y, uint32_t n, float wide, float widen)
 {
     const struct sound *s = &v->sound;
-    uint32_t k;
     if (y) {
         if (!v->two_sides)
             v->lowpass_right = v->lowpass, v->highband_right = v->highband;
@@ -366,14 +374,14 @@ static void voice_filters(struct voice *v, float *x, float *y, uint32_t n, float
         lowpass_run(&v->lowpass, &s->lowpass, x, n);
     highband_run(&v->highband, &s->highband, x, n);
     if (y)
-        for (k = 0; k < n; k++)
-            y[k] += (x[k] - y[k]) * (1.0f - (wide + widen * (float)k));
+        join_sides(x, y, n, wide, widen);
 }
 
 /* adds this block of one voice to the mix */
 static void voice_render(struct voice *v, float *left, float *right, uint32_t frames)
 {
     float wave[DRIFT_FRAMES], wave_right[DRIFT_FRAMES];   /* (the second, of a stereo sound only) */
+    float levels[DRIFT_FRAMES];
     uint32_t i = v->delay, k, n;
     float wide, widen;                   /* how far from mono to stereo at the first of n frames, and by a frame */
     int stereo;
@@ -390,12 +398,17 @@ static void voice_render(struct voice *v, float *left, float *right, uint32_t fr
         stereo = oscillate(&v->osc, wave, wave_right, n);
         if (v->sound.lowpass.on || highband_on(&v->sound.highband))
             voice_filters(v, wave, stereo ? wave_right : 0, n, wide, widen);
-        for (k = 0; k < n && v->stage != V_FREE; k++, i++) {
-            float level = envelope(v), x;
+        for (k = 0; k < n && v->stage != V_FREE; k++)
+            levels[k] = envelope(v);
+        n = k;                           /* (the note may end before the line does) */
+        if (v->sound.distort.on)
+            distort(&v->distort, &v->sound.distort, wave, stereo ? wave_right : 0, levels, n, wide, widen);
+        for (k = 0; k < n; k++, i++) {
+            float level = levels[k], x;
             if (v->cutting && i >= v->cut) {
                 v->fade -= 1.0f / (float)FADE;
                 if (v->fade <= 0.0f)
-                    v->fade = 0.0f, v->stage = V_FREE;
+                    v->fade = 0.0f, v->stage = V_FREE, n = 0;   /* (nothing after this frame) */
                 level *= v->fade;
             }
             x = wave[k] * level;

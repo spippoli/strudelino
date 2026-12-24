@@ -9,6 +9,7 @@ Supersaws play in mono until the second core renders; in the simulator, the scri
 A note with `lpf` goes through a low-pass (`lowpass.c`), at 2x: 12 dB an octave, clipping inside its resonance, or with
 `ftype` 1 the ladder, 24 dB an octave, with its `drive`. `hpf` and `bpf` add a high-pass and a band-pass after it, the same as
 Strudel's (`highband.c`).
+One with `distort` or `shape` is saturated by itself (`distort.c`), at 2x too, and keeps its volume.
 The pitch slides with `penv`, `pattack` and `pdecay` and wavers with `vib` and `vibmod` (`oscillators.c`).
 A note that takes another's voice fades it out in 3 ms. Checked on one FM-1: the hello, the clock, notes at their time,
 their release, and a key's sawtooth. The rest was tested in the simulator only. How to install it:

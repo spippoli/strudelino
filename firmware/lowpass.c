@@ -233,16 +233,16 @@ static inline float all_pass(float z[2], float a, float x)
     return y;
 }
 
-static inline void twice(struct lowpass *f, float x, float two[2])     /* a sample at the audio rate to two */
+static inline void twice(float up[4][2], float x, float two[2])        /* a sample at the audio rate to two */
 {
-    two[0] = all_pass(f->up[2], halfband[2], all_pass(f->up[0], halfband[0], x));
-    two[1] = all_pass(f->up[3], halfband[3], all_pass(f->up[1], halfband[1], x));
+    two[0] = all_pass(up[2], halfband[2], all_pass(up[0], halfband[0], x));
+    two[1] = all_pass(up[3], halfband[3], all_pass(up[1], halfband[1], x));
 }
 
-static inline float once(struct lowpass *f, const float two[2])        /* and back, at twice the level */
+static inline float once(float down[4][2], const float two[2])         /* and back, at twice the level */
 {
-    return all_pass(f->down[2], halfband[2], all_pass(f->down[0], halfband[0], two[1])) +
-           all_pass(f->down[3], halfband[3], all_pass(f->down[1], halfband[1], two[0]));
+    return all_pass(down[2], halfband[2], all_pass(down[0], halfband[0], two[1])) +
+           all_pass(down[3], halfband[3], all_pass(down[1], halfband[1], two[0]));
 }
 
 static void default_run(struct lowpass *f, const struct lowpass_note *s, float *wave, uint32_t n)
@@ -252,7 +252,7 @@ static void default_run(struct lowpass *f, const struct lowpass_note *s, float *
     uint32_t i, j;
     for (i = 0; i < n; i++) {
         float two[2];
-        twice(f, wave[i], two);
+        twice(f->up, wave[i], two);
         for (j = 0; j < 2; j++) {
             float H = 1.0f - G, t, y;
             p0 += (two[j] - p0) * LOWPASS_ROUND;
@@ -266,7 +266,7 @@ static void default_run(struct lowpass *f, const struct lowpass_note *s, float *
             two[j] = clip(1.5f * y, &f->out_x, &f->out_s);
             G += f->dG, k += f->dk, D += f->dD;
         }
-        wave[i] = level * once(f, two);
+        wave[i] = level * once(f->down, two);
     }
     f->round[0] = p0, f->round[1] = p1, f->pole[0] = z0, f->pole[1] = z1, f->pole[2] = z2;
     f->w = w, f->G = G, f->k = k, f->D = D;
@@ -279,7 +279,7 @@ static void ladder_run(struct lowpass *f, const struct lowpass_note *s, float *w
     uint32_t i, j;
     for (i = 0; i < n; i++) {
         float two[2];
-        twice(f, wave[i], two);
+        twice(f->up, wave[i], two);
         for (j = 0; j < 2; j++) {
             float G2 = G * G, back, t, y;
             p0 += (two[j] - p0) * LOWPASS_ROUND;
@@ -295,7 +295,7 @@ static void ladder_run(struct lowpass *f, const struct lowpass_note *s, float *w
             two[j] = clip(1.2f * y, &f->out_x, &f->out_s);
             G += f->dG, k += f->dk, D += f->dD;
         }
-        wave[i] = level * once(f, two);
+        wave[i] = level * once(f->down, two);
     }
     f->round[0] = p0, f->round[1] = p1, f->pole[0] = z0, f->pole[1] = z1, f->pole[2] = z2, f->pole[3] = z3;
     f->w = w, f->G = G, f->k = k, f->D = D;
@@ -308,4 +308,13 @@ static void lowpass_run(struct lowpass *f, const struct lowpass_note *s, float *
         ladder_run(f, s, wave, n);
     else
         default_run(f, s, wave, n);
+}
+
+/* While a stereo sound goes back to mono, what it went through may still differ between its sides when they no longer do:
+ * the right one moves over to the left one. wide: how stereo it is at the first of n frames, and widen by a frame. */
+static void join_sides(const float *x, float *y, uint32_t n, float wide, float widen)
+{
+    uint32_t i;
+    for (i = 0; i < n; i++)
+        y[i] += (x[i] - y[i]) * (1.0f - (wide + widen * (float)i));
 }

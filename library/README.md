@@ -27,8 +27,8 @@ A Block that ends with `.lino()` plays on the Device instead of the browser: eac
 the moment Strudel means it to play, with its pitch (`note`, `freq`, `octave`), length (`clip` included), level (`gain`,
 `velocity` and `postgain`, after the curve of `setGainCurve()`), envelope (`attack`, `decay`, `sustain`, `release`),
 pitch envelope (`penv`, `pattack`, `pdecay`), vibrato (`vib`, `vibmod`), `pan`, low-pass filter (`lpf`, `lpq`, `lpenv`,
-`lpattack`, `lpdecay`, `lpsustain`, `lprelease`, `ftype`, `drive`), high-pass (`hpf`, `hpq`) and band-pass (`bpf`, `bpq`),
-by Strudel's rules.
+`lpattack`, `lpdecay`, `lpsustain`, `lprelease`, `ftype`, `drive`), high-pass (`hpf`, `hpq`), band-pass (`bpf`, `bpq`) and
+distortion (`distort`, `distortvol`, `shape`), by Strudel's rules.
 The sounds are Strudel's `sawtooth`, `triangle`, `square`, `pulse` with its `pw`, `sine`, `white`, `pink` and `brown`,
 and `drift`, a control that the Library adds, sets how much their pitch wanders. A note with any other sound is silent,
 and a note with any other control plays without it. Strudel's log names each such sound and control once per evaluation.

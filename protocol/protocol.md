@@ -474,7 +474,7 @@ The Library applies the minima of Strudel's amplitude envelope too: 0.001 s for 
 straight lines, and a note whose `duration` ends during its attack or decay is released from the level it has then.
 
 `gain` and `postgain` carry the page's own gain curve, which Strudel's `setGainCurve` sets: the Library applies it to
-Strudel's `gain`, `velocity` and `postgain` one by one, then multiplies the first two. `postgain` multiplies the level
+Strudel's `gain`, `velocity` and `postgain` one by one, then multiplies the first two. It applies it to `distortvol` too. `postgain` multiplies the level
 again after every effect of the note, and before its sends.
 
 `pan` follows Web Audio, as Strudel does:
@@ -571,6 +571,25 @@ Strudel's, which are Web Audio's biquad filters, and they do not clip:
   through in Strudel, it sends neither `hpf` nor `hpq`.
 - `ftype` changes only the low-pass. In Strudel `24db` also doubles these two filters.
 
+**`distort` and `shape`** saturate each note by itself, so a chord stays clear. As in Strudel, the note goes into them after
+its filters, with its envelope and its `gain`, and `distortvol`, `postgain` and `pan` come after. A stereo sound goes through
+one side at a time.
+
+- The curve is `x / sqrt(1 + x*x)`, on a sawtooth that reaches 0.3 at gain 1, as Strudel's. Its drive is a gain of
+  `exp(distort)`, and of `(1 + shape) / (1 - shape)`: Strudel's own numbers. A note with both has the product of the two,
+  which is what Strudel's two curves in a row come to. The drive is 2000 at most.
+- **The volume is kept.** The Device takes away what the drive adds, so that a held note is about as loud as without
+  distortion at every `gain`: within 1.2 dB from `distort` 0 to 3 on the pitched sounds, at their default controls. In Strudel
+  both get louder.
+- Where the envelope is below 1/8, the output fades with it, so that a note driven hard ends without a click.
+- `distort` 0 and `shape` 0 are not the same as none: the note goes through the curve, almost unchanged.
+- `distortvol` multiplies the level after them, and does nothing without them. Strudel keeps it from 0.001 to 1, after the
+  gain curve, and so does the Library.
+- `shapevol`, the second number of `shape("0.5:0.8")`, has no control of its own. With `shape` alone the Library sends it as
+  `distortvol`. With `distort` too it only changes how hard that one is driven: the Library multiplies it into the drive of
+  `shape`, down to a drive of 1.
+- A negative `distort` or `shape` is sent as 0, and a `shape` above 0.999 as 0.999.
+
 `fuzz` belongs to the Part: its pan, sends and ducking then come from the Part, not from each note. `delaytime`,
 `delayfeedback` and `roomsize` belong to the single delay and reverb
 ([ADR 0004](../docs/adr/0004-one-shared-delay-and-reverb.md)).
@@ -581,7 +600,7 @@ Strudel's, which are Web Audio's biquad filters, and they do not clip:
 |---|---|
 | `note`, `octave` | `pitch`, with `octave` added |
 | `velocity` | multiplied into `gain` |
-| the page's gain curve | applied to `gain`, `velocity` and `postgain` |
+| the page's gain curve | applied to `gain`, `velocity`, `postgain`, `distortvol` and `shapevol` |
 | `clip` | into `duration`, as Strudel computes the event's length |
 | `s` and its aliases | the sound number. A note with `fm` takes sound `fm` |
 | `bank` | `kit`. Other bank names are ignored with a message |
@@ -589,7 +608,8 @@ Strudel's, which are Web Audio's biquad filters, and they do not clip:
 | `fmenv('lin')`, `fmenv('exp')` | 1, 0 |
 | `delaysync` and the tempo | `delaytime` in seconds |
 | `duckorbit`, `duckattack`, `duckdepth` | duck records |
-| `distort` with another shape | `distort` with ours, and a message |
+| `distort` with another shape: a `distorttype` other than `scurve` or 0, or `soft`, `hard`, `fold`... | `distort` with ours, and a message |
+| `shapevol` | `distortvol`, or into `shape` when the note has `distort` too |
 | colon forms, such as `lpf("500:8")` | the separate controls |
 | aliases, such as `cutoff`, `ctf`, `lp` | the control's own id |
 

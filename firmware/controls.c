@@ -48,6 +48,8 @@ static const uint8_t control_kind[] = {
 
 #define PAN_NONE -1.0f                   /* no pan: the sound in full on both sides */
 
+#define UNSET -1.0f                      /* none: 0 is not the same */
+
 /* the controls the voices play: id, name, and the value when the note does not carry it */
 #define NOTE_CONTROLS(X) \
     X(1, gain, 0.8f)     \
@@ -79,7 +81,10 @@ static const uint8_t control_kind[] = {
     X(28, detune, 0.18f) \
     X(29, spread, 0.6f)  \
     X(30, pw, 0.5f)      \
-    X(31, drift, 5.0f)
+    X(31, drift, 5.0f)   \
+    X(38, distort, UNSET) \
+    X(39, distortvol, 1.0f) \
+    X(40, shape, UNSET)
 
 struct controls {
 #define X(id, name, unset) float name;

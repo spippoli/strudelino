@@ -176,6 +176,43 @@ test("pw is Strudel's, from -1 to 1, and drift is ours, from 0", () => {
 
 const supersaw = (value: Record<string, unknown>) => controls({ note: 'a2', s: 'supersaw', ...value }, undefined, 'supersaw');
 
+test('distort and shape are sent from 0, with the volume after them after the gain curve and within Strudel\'s limits', () => {
+  assert.deepEqual(played({ distort: 2 }), { distort: 2 });
+  assert.deepEqual(played({ distort: 0 }), { distort: 0 }, 'not the same as none');
+  assert.deepEqual(played({ distort: -1, distortvol: 0.5 }), { distort: 0, distortvol: 0.5 });
+  assert.deepEqual(played({ shape: 0.5 }), { shape: 0.5 });
+  assert.deepEqual(played({ shape: -0.5 }), { shape: 0 });
+  assert.deepEqual(played({ shape: 1 }), { shape: 0.999 });
+  for (const [distortvol, sent] of [[1, undefined], [3, undefined], [0.4, 0.4], [0, 0.001], [-1, 0.001]] as const) {
+    assert.deepEqual(played({ distort: 1, distortvol }), { distort: 1, ...(sent !== undefined && { distortvol: sent }) }, `${distortvol}`);
+  }
+  assert.deepEqual(played({ distort: 1, distortvol: 0.5 }, (x) => x * x), { distort: 1, distortvol: 0.25 });
+  assert.deepEqual(played({ distort: 1 }, (x) => x / 2), { postgain: 0.5, distort: 1, distortvol: 0.5 }, 'on its default too');
+  assert.deepEqual(controls({ ...NOTE, distortvol: 0.5, shapevol: 0.5, distorttype: 'fold' }), { controls: {}, messages: [] }, 'alone they do nothing');
+});
+
+test('the volume of shape is sent as distortvol, or as less drive when a distort comes after it', () => {
+  assert.deepEqual(played({ shape: 0.5, shapevol: 0.8 }), { shape: 0.5, distortvol: 0.8 });
+  assert.deepEqual(played({ shape: 0.5, shapevol: 0.5, distortvol: 0.2 }, (x) => x * x), { shape: 0.5, distortvol: 0.25 });
+  // shape 0.5 is a drive of 3, and half of it is that of shape 0.2
+  const both = played({ shape: 0.5, shapevol: 0.5, distort: 2, distortvol: 0.7 });
+  assert.ok(Math.abs(both.shape! - 0.2) < 1e-9);
+  assert.deepEqual({ ...both, shape: 0 }, { distort: 2, distortvol: 0.7, shape: 0 });
+  assert.equal(played({ shape: 0.5, shapevol: 0.1, distort: 2 }).shape, 0, 'never less than no drive');
+});
+
+test("any distort shape but Strudel's default plays with ours, with a message", () => {
+  for (const distorttype of [undefined, 'scurve', 0]) {
+    assert.deepEqual(controls({ ...NOTE, distort: 2, distorttype }), { controls: { distort: 2 }, messages: [] }, `${distorttype}`);
+  }
+  for (const distorttype of ['soft', 'hard', 'cubic', 'diode', 'asym', 'fold', 'sinefold', 'chebyshev', 3, 'other']) {
+    assert.deepEqual(controls({ ...NOTE, distort: 2, distortvol: 0.5, distorttype }), {
+      controls: { distort: 2, distortvol: 0.5 },
+      messages: [{ key: 'other distorttype', message: `The Device has one distort shape, its own: notes with the shape "${distorttype}" play with that one.` }],
+    });
+  }
+});
+
 test("unison, detune and spread are Strudel's, within what it takes, and without them the Device has the defaults", () => {
   assert.deepEqual(supersaw({}), { controls: {}, messages: [] });
   assert.deepEqual(supersaw({ unison: 3, detune: 0.4, spread: 0.2 }), { controls: { unison: 3, detune: 0.4, spread: 0.2 }, messages: [] });
@@ -240,7 +277,7 @@ test('every planned control of the protocol says "not yet", and every one played
   const strudels: Record<string, string> = { lpf: 'cutoff', lpq: 'resonance', hpf: 'hcutoff', hpq: 'hresonance', bpf: 'bandf', bpq: 'bandq', fm: 'fmi' };
   const silent = ['gain', 'postgain', 'pan', 'orbit', 'attack', 'decay', 'sustain', 'release', 'unison', 'detune', 'spread', 'pw', 'drift', 'kit',
     'lpf', 'lpq', 'lpenv', 'lpattack', 'lpdecay', 'lpsustain', 'lprelease', 'ftype', 'drive', 'hpf', 'hpq', 'bpf', 'bpq',
-    'penv', 'pattack', 'pdecay', 'vib', 'vibmod'];
+    'penv', 'pattack', 'pdecay', 'vib', 'vibmod', 'distort', 'distortvol', 'shape'];
   for (const name of Object.keys(protocol.CONTROLS)) {
     const messages = name === 'kit' ? said({ bank: 'techno' }) : controls({ [strudels[name] ?? name]: 1 }, undefined, 'supersaw').messages.map((m) => m.message);
     assert.deepEqual(messages, silent.includes(name) ? [] : [`The Device does not play ${name} yet: the notes play without it.`]);
@@ -268,6 +305,9 @@ const EXAMPLES: [string, Record<string, unknown>][] = [
   ['the high-pass with resonance, as hpf("2000:12") of a pattern gives it', { hcutoff: 2000, hresonance: 12 }],
   ['the band-pass at 20 kHz, its highest frequency', { bandf: 22000, bandq: 0.5 }],
   ['the three filters on one note', { cutoff: 3000, resonance: 4, hcutoff: 200, bandf: 1000, bandq: 2.5 }],
+  ['distort with its volume, as distort("2:.5") of a pattern gives them', { distort: 2, distortvol: 0.5 }],
+  ['distort 0, which is not the same as no distort: a negative one is sent as 0', { distort: -1 }],
+  ['shape alone, whose own volume travels as distortvol', { shape: 0.5, shapevol: 0.8 }],
 ];
 const { examples } = JSON.parse(readFileSync(new URL('../../protocol/examples.json', import.meta.url), 'utf8'));
 for (const [name, value] of EXAMPLES) {

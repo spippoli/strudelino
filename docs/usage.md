@@ -5,7 +5,7 @@ Each example in this guide was run on the live strudel.cc, with the firmware in 
 
 > **Status: early, not released.** The firmware is not published: it is built from this repository and installed with
 > the developers' tools. The Device plays Strudel's basic synth sounds and supersaws, with their own pitch, length, level,
-> envelope, pan, filters and Part. What was checked on a real FM-1 is said where it matters; the rest was tested in the
+> envelope, pan, filters, distortion and Part. What was checked on a real FM-1 is said where it matters; the rest was tested in the
 > simulator only. What is planned is in the [spec of the first release](spec/first-release.md), not here.
 
 **Contents**
@@ -399,6 +399,34 @@ the high-pass, then the band-pass, whatever the order in the code, and only thro
   log says so once for each name.
 - With `ftype("24db")` Strudel doubles these two filters too. The Device does not: `ftype` changes only the low-pass.
 
+### Distortion
+
+`distort` saturates each note, from 0 up: 1 is warm, 3 is almost square. `dist` is the same control. Each note of a chord is
+distorted by itself, so the chord stays clear.
+
+```js
+note("a1*8").s("sawtooth").distort("<0 1 2 3>").lino()
+note("<[a2,c3,e3] [g2,b2,d3]>").s("square").lpf(1500).gain(.4).distort(2).lino()
+note("a1*8").s("sawtooth").distort("3:.5").lino()                 // the second number is distortvol: half the level
+note("a1*8").s("sawtooth").shape("<.3 .6 .9>").lino()             // the older control, from 0 to 1
+note("a3 a3 a4 a3 c4 a3 a3 g4").fast(2).s("sawtooth").ftype("ladder").lpf(900).lpq(28).lpenv(2.6).lpd(.29).drive(.7).distort(1.6).lino()
+```
+
+- **The volume stays about the same**, within about 1 dB for a held note from `distort(0)` to `distort(3)`. In Strudel it gets
+  louder. A note that fades, such as a pluck, does sound longer and fuller, as its quiet part is brought up.
+- As in Strudel, it comes after the filters, and `gain` and the envelope come before it: a louder note is distorted more.
+  `postgain` and `pan` come after.
+- `distortvol`, or `distvol`, is the level after it, from 0 to 1. The curve of `setGainCurve()` applies to it.
+- `shape` is the same distortion with Strudel's older scale. A note can have both, and they add up.
+- A thin `pulse`, with `pw` above 0.5, loses some of its level, up to 7 dB.
+
+The Device has one kind of distortion, its own. Strudel's others, such as `distort("2:.5:diode")`, `soft(2)` or `fold(2)`,
+play with that one, and the log says so:
+
+```text
+[lino] The Device has one distort shape, its own: notes with the shape "diode" play with that one.
+```
+
 ### Other controls
 
 The Device plays no other control yet, such as `delay` or `room`. The note plays without it, and the log says so
@@ -569,7 +597,8 @@ evaluation, while a Block with `.lino()` plays.
 | `The Device does not play room yet: the notes play without it.` / `... does not play vowel: ...` | A control that the Device does not have, yet or at all. | Nothing: see [other controls](#other-controls). |
 | `The Device plays at most 7 oscillators: notes with a higher unison play with 7.` | A `unison` above 7. | Nothing, or lower it. |
 | `The Device plays unison on supersaw only: the notes of other sounds play without it.` | `unison`, `detune` or `spread` on another sound. | Nothing, or use a [supersaw](#supersaw). |
-| `pan takes a number, not "x": the notes play without it.` | `pan`, `postgain`, `pw`, `unison`, `detune`, `spread`, `drift` or a part of the envelope or of a filter is not a number. | Fix the value. |
+| `The Device has one distort shape, its own: notes with the shape "fold" play with that one.` | A `distorttype`, or a control such as `fold()` or `soft()`. | Nothing: see [distortion](#distortion). |
+| `pan takes a number, not "x": the notes play without it.` | `pan`, `postgain`, `pw`, `unison`, `detune`, `spread`, `drift` or a part of the envelope, of a filter or of the distortion is not a number. | Fix the value. |
 | `The function given to setGainCurve() does not give a number ...` | Your gain curve fails: the levels are played without it. | Fix the function. |
 | `Strudel's gain curve cannot be read on this page ...` | strudel.cc changed, and `setGainCurve()` has no effect on the Device. The rest works. | Look for a newer version of Strudelino. |
 | `"x" is not a note: it is left out.` | A pitch, octave, gain or velocity that is not a number or a note name. | Fix the value. |
@@ -601,8 +630,8 @@ If the check fails, nothing is said.
 
 ## 16. Limits today
 
-- The basic synth sounds and supersaws only, with level, envelope, pan, the filters and the controls of
-  [sounds](#5-sounds): no drums, FM or effects yet. Supersaws are in mono.
+- The basic synth sounds and supersaws only, with level, envelope, pan, the filters, distortion and the controls of
+  [sounds](#5-sounds): no drums, FM or other effects yet. Supersaws are in mono.
 - Up to eight notes at once.
 - The FM-1's knobs, buttons and screen do not act on the code yet, and its keys play only their own sawtooth.
 - No release: the firmware is installed with the developers' tools, and the only published Library is a trial.

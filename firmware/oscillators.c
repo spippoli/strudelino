@@ -230,6 +230,7 @@ struct oscillator {
     float narrow, loud, louder;          /* a pulse's: what its width moves by a frame, its level, and the same of that */
     /* a supersaw's: */
     uint32_t saws;
+    uint8_t mono;                        /* in mono also where supersaws are wide: its Part has a fuzz, which is mono */
     float detune, spread;                /* semitones from the lowest sawtooth to the highest; 0..1 */
     float ratio[SAWS], turn[SAWS];       /* each one's pitch against the note's, and its phase */
     float level, near, far;              /* how loud each one is: in mono, on the side it is near to, on the other one */
@@ -255,12 +256,12 @@ static void supersaw_start(struct oscillator *o)
     }
     while (o->saws > 1u && o->pitch * o->ratio[o->saws - 1u] >= 0.5f)
         o->saws--;                       /* above half the sample rate there is nothing to hear */
-    o->widened = supersaws_wide ? WIDENING : 0u;
+    o->widened = supersaws_wide && !o->mono ? WIDENING : 0u;
 }
 
 static void supersaw_widen(struct oscillator *o)   /* its next straight line towards stereo or mono */
 {
-    uint32_t aim = supersaws_wide ? WIDENING : 0u, from = o->widened;
+    uint32_t aim = supersaws_wide && !o->mono ? WIDENING : 0u, from = o->widened;
     if (from != aim)
         o->widened += from < aim ? 1u : -1u;
     o->wide = (float)from * (1.0f / (float)WIDENING);

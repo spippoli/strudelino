@@ -2,7 +2,8 @@
 /* Timed notes (protocol/protocol.md, section 7; docs/adr/0005): the waiting room, where the main loop leaves the notes
  * of the Library's bundles, and the voices, which the audio interrupt starts at the sample of each note's time. Every
  * note has its own oscillator (oscillators.c), filters (lowpass.c, highband.c), envelope, level and pan (controls.c),
- * on one pool of voices. Included by app.c, after link.c, whose clock24 it shares.
+ * on one pool of voices. The notes of a Part with a fuzz go into it together (fuzz.c). Included by app.c, after link.c,
+ * whose clock24 it shares.
  *
  * The waiting room has no lock. A slot with `full` 0 belongs to the main loop, which fills it, then sets `full`; one with
  * `full` 1 belongs to the audio interrupt, which reads it, then clears `full`. The audio interrupt never waits for the
@@ -22,7 +23,7 @@
 
 /* what a voice needs of its note, worked out by the main loop */
 struct sound {
-    uint8_t wave;
+    uint8_t part, wave;
     float step;                          /* phase a frame (pitch) */
     float width, drift;                  /* a pulse's width, as a part of its cycle; cents */
     float pw;                            /* the pulse's control, for a note that slides */
@@ -38,13 +39,16 @@ struct sound {
     struct lowpass_note lowpass;
     struct highband_note highband;
     struct distort_note distort;
-};
+    struct fuzz_note fuzz;               /* what its Part takes from it, */
+    float into, into_wide;               /* and its own level into the fuzz: in mono, and what each side of a stereo one is */
+};                                       /* multiplied by */
 
 struct waiting {
     volatile uint8_t full;
     uint8_t generation;                  /* the release count when it came: an older one is forgotten */
     uint8_t at_once;                     /* late: the next block's first frame */
     uint32_t clock;                      /* clock24 at which it starts */
+    uint32_t number;                     /* the order the notes came in */
     struct sound sound;
 };
 static struct waiting room[WAITING_ROOM];
@@ -96,22 +100,41 @@ static void place_sides(struct sound *s, const struct controls *c, float level)
     s->left = mono[0], s->right = mono[1];
 }
 
-/* The level on each side, from the wave's own. Without pan both sides are at full level, as Strudel's mono sounds; with it, Web Audio's
- * equal-power law for a mono sound, so that the centre is 3 dB down on each side (protocol.md, section 8). */
+/* What each side gets of a mono sound. Without pan all of it, as Strudel's mono sounds; with it, Web Audio's equal-power law,
+ * so that the centre is 3 dB down on each side (protocol.md, section 8). */
+static void pan_mono(float pan, float *left, float *right)
+{
+    float turn = fm_minf(pan, 1.0f) * 0.5f * FM_PI;
+    *left = *right = 1.0f;
+    if (pan == PAN_NONE)
+        return;
+    *left = fm_cosf(turn);
+    *right = fm_sinf(turn);
+}
+
+/* The level on each side, from the wave's own. */
 static void place(struct sound *s, const struct controls *c, float level, float gain)
 {
-    float turn;
+    float left, right;
     if (has_sides(s->wave)) {
         place_sides(s, c, level * gain * c->postgain * NOTE_LEVEL);
         return;
     }
     level *= gain * c->postgain * NOTE_LEVEL;
-    s->left = s->right = level;
-    if (c->pan == PAN_NONE)
-        return;
-    turn = fm_minf(c->pan, 1.0f) * 0.5f * FM_PI;
-    s->left = level * fm_cosf(turn);
-    s->right = level * fm_sinf(turn);
+    pan_mono(c->pan, &left, &right);
+    s->left = level * left;
+    s->right = level * right;
+}
+
+/* The note into its Part's fuzz, at `level`; pan and postgain then belong to the Part, after the fuzz. The fuzz is mono: a
+ * stereo sound goes in as loud as it is in mono. */
+static void place_in_part(struct sound *s, const struct controls *c, float level)
+{
+    float left, right;
+    pan_mono(c->pan, &left, &right);
+    fuzz_note(&s->fuzz, c->fuzz, left * c->postgain * NOTE_LEVEL, right * c->postgain * NOTE_LEVEL);
+    s->into = level * FUZZ_IN;
+    s->into_wide = has_sides(s->wave) ? s->into / fm_sqrtf(2.0f + 2.0f * fm_sqrtf(1.0f - s->spread * s->spread)) : 0.0f;
 }
 
 static void slide_note(struct slide *s, const struct controls *c, uint8_t wave)
@@ -125,8 +148,10 @@ static void slide_note(struct slide *s, const struct controls *c, uint8_t wave)
 }
 
 /* A note into the waiting room. 0: the room is full, and the note is dropped. */
-static int notes_wait(uint32_t clock, int at_once, uint8_t wave, float pitch, float duration, const struct controls *c)
+static int notes_wait(uint32_t clock, int at_once, uint32_t part, uint8_t wave, float pitch, float duration,
+                      const struct controls *c)
 {
+    static uint32_t number;
     struct sound *s;
     float level = wave_level[wave], own = 1.0f, in;
     uint32_t k;
@@ -137,7 +162,9 @@ static int notes_wait(uint32_t clock, int at_once, uint8_t wave, float pitch, fl
     room[k].generation = generation;
     room[k].at_once = (uint8_t)at_once;
     room[k].clock = clock;
+    room[k].number = number++;
     s = &room[k].sound;
+    s->part = (uint8_t)part;
     s->wave = wave;
     s->drift = c->drift;
     s->step = 440.0f * fm_exp2f((pitch - 69.0f) / 12.0f) / AUDIO_RATE;
@@ -162,6 +189,7 @@ static int notes_wait(uint32_t clock, int at_once, uint8_t wave, float pitch, fl
         place(s, c, 1.0f, 1.0f);         /* (the distortion has applied the wave's level and the gain) */
     else
         place(s, c, in, c->gain);
+    place_in_part(s, c, s->distort.on ? 1.0f : in * c->gain);
     PUBLISH();
     room[k].full = 1;
     return 1;
@@ -266,11 +294,36 @@ static void fade_out(const struct voice *v, uint32_t frame)
         }
 }
 
+/* does any note of this Part sound? */
+static int part_sounds(uint32_t part)
+{
+    uint32_t k;
+    for (k = 0; k < VOICES; k++)
+        if (voices[k].stage != V_FREE && voices[k].sound.part == part)
+            return 1;
+    for (k = 0; k < FADING; k++)
+        if (fading[k].stage != V_FREE && fading[k].sound.part == part)
+            return 1;
+    return 0;
+}
+
+/* A Part's latest note in this block, which its fuzz follows: of those at the same frame, the last that came. */
+struct latest { uint32_t any, at, number; struct fuzz_note fuzz; };
+
+static int is_later(const struct latest *l, uint32_t at, uint32_t number)
+{
+    return !l->any || at > l->at || (at == l->at && (int32_t)(number - l->number) > 0);
+}
+
 /* the notes whose time falls in this block of `frames`, into voices */
 static void start_notes(uint32_t frames)
 {
+    struct latest latest[PARTS];
+    uint8_t sounded[PARTS];
     uint32_t k;
     uint8_t g = generation;
+    for (k = 0; k < PARTS; k++)
+        latest[k].any = 0, sounded[k] = (uint8_t)part_sounds(k);
     if (g != generation_seen) {
         generation_seen = g;
         for (k = 0; k < VOICES; k++)
@@ -304,6 +357,8 @@ static void start_notes(uint32_t frames)
         v = voice_for();
         fade_out(v, delay);
         v->sound = w->sound;
+        if (is_later(&latest[v->sound.part], delay, w->number))
+            latest[v->sound.part] = (struct latest){1, delay, w->number, w->sound.fuzz};
         v->delay = delay;
         v->held = 0;
         v->serial = serial++;
@@ -317,6 +372,7 @@ static void start_notes(uint32_t frames)
         v->osc.saws = v->sound.saws;
         v->osc.detune = v->sound.detune;
         v->osc.spread = v->sound.spread;
+        v->osc.mono = v->sound.fuzz.on;
         oscillator_start(&v->osc, v->serial);
         if (v->sound.lowpass.on)
             lowpass_start(&v->lowpass, &v->sound.lowpass);
@@ -330,6 +386,9 @@ static void start_notes(uint32_t frames)
         PUBLISH();
         w->full = 0;
     }
+    for (k = 0; k < PARTS; k++)
+        if (latest[k].any)
+            fuzz_follow(&fuzzes[k], &latest[k].fuzz, latest[k].at, sounded[k]);
 }
 
 /* The envelope one frame on: linear segments, as Strudel's synths. Each is worked out from its start, so that a long one
@@ -377,9 +436,10 @@ static void voice_filters(struct voice *v, float *x, float *y, uint32_t n, float
         join_sides(x, y, n, wide, widen);
 }
 
-/* adds this block of one voice to the mix */
-static void voice_render(struct voice *v, float *left, float *right, uint32_t frames)
+/* adds this block of one voice to the mix or, if its Part has a fuzz, to the bus, and to the mix what does not go there */
+static void voice_render(struct voice *v, float *left, float *right, struct fuzz_bus *bus, uint32_t frames)
 {
+    float loud[DRIFT_FRAMES];            /* how much of its Part's fuzz it lets through */
     float wave[DRIFT_FRAMES], wave_right[DRIFT_FRAMES];   /* (the second, of a stereo sound only) */
     float levels[DRIFT_FRAMES];
     uint32_t i = v->delay, k, n;
@@ -399,7 +459,7 @@ static void voice_render(struct voice *v, float *left, float *right, uint32_t fr
         if (v->sound.lowpass.on || highband_on(&v->sound.highband))
             voice_filters(v, wave, stereo ? wave_right : 0, n, wide, widen);
         for (k = 0; k < n && v->stage != V_FREE; k++)
-            levels[k] = envelope(v);
+            levels[k] = envelope(v), loud[k] = fm_minf(FUZZ_QUIET * levels[k], 1.0f);
         n = k;                           /* (the note may end before the line does) */
         if (v->sound.distort.on)
             distort(&v->distort, &v->sound.distort, wave, stereo ? wave_right : 0, levels, n, wide, widen);
@@ -409,7 +469,18 @@ static void voice_render(struct voice *v, float *left, float *right, uint32_t fr
                 v->fade -= 1.0f / (float)FADE;
                 if (v->fade <= 0.0f)
                     v->fade = 0.0f, v->stage = V_FREE, n = 0;   /* (nothing after this frame) */
-                level *= v->fade;
+                level *= v->fade, loud[k] *= v->fade;
+            }
+            if (bus) {
+                const struct sound *s = &v->sound;
+                float in = wave[k] * s->into;
+                if (stereo) {            /* (between mono and stereo, also between their levels) */
+                    float w = wide + widen * (float)k;
+                    in = (wave[k] + wave_right[k]) * (0.5f * s->into + (s->into_wide - 0.5f * s->into) * w);
+                }
+                bus->sum[i] += in * level;
+                bus->loud[i] = fm_maxf(bus->loud[i], loud[k]);
+                level *= 1.0f - bus->wet[i];
             }
             x = wave[k] * level;
             if (stereo) {                /* (between mono and stereo, also between their levels) */
@@ -426,16 +497,38 @@ static void voice_render(struct voice *v, float *left, float *right, uint32_t fr
     v->delay = v->cut = 0;
 }
 
+static void render_one(struct voice *v, float *left, float *right, uint32_t part, uint32_t frames)
+{
+    const struct fuzz *f = &fuzzes[v->sound.part];
+    if (v->stage == V_FREE || (fuzz_runs(f) ? v->sound.part : 0u) != part)
+        return;
+    v->osc.mono = f->to.wet > 0.0f;
+    voice_render(v, left, right, part ? &fuzz_bus : 0, frames);
+}
+
+/* the voices of one Part with a fuzz, or with part 0 those of all the others */
+static void render_voices(float *left, float *right, uint32_t part, uint32_t frames)
+{
+    uint32_t k;
+    for (k = 0; k < VOICES; k++)
+        render_one(&voices[k], left, right, part, frames);
+    for (k = 0; k < FADING; k++)
+        render_one(&fading[k], left, right, part, frames);
+}
+
 /* adds this block of the timed notes to the mix, one value a frame on each side */
 static void notes_render(float *left, float *right, uint32_t frames)
 {
-    uint32_t k;
+    uint32_t p;
     timeline(frames);
     start_notes(frames);
-    for (k = 0; k < VOICES; k++)
-        voice_render(&voices[k], left, right, frames);
-    for (k = 0; k < FADING; k++)
-        voice_render(&fading[k], left, right, frames);
+    render_voices(left, right, 0, frames);
+    for (p = 1; p < PARTS; p++)
+        if (fuzz_runs(&fuzzes[p]) && part_sounds(p)) {
+            fuzz_begin(&fuzzes[p], &fuzz_bus, frames);
+            render_voices(left, right, p, frames);
+            fuzz_run(&fuzzes[p], &fuzz_bus, left, right, frames);
+        }
 }
 
 /* -------------------------------------------------------- simulator only --- */

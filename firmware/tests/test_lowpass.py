@@ -481,7 +481,7 @@ class Examples(unittest.TestCase):
         record = [*frame[7:11], *protocol.u14(2000), *frame[13:7 + length]]
         moved, _ = play("bass", [record], 300, [(NOTE_MS - 100, [list(turned[7:-2])])])
         value = knob_meaning["records"][0]["value"]
-        still, _ = play("bass_at", [protocol.note(2000, first["pitch"], first["duration"], lpf=value)], 300,
+        still, _ = play("bass_at", [protocol.note(2000, first["pitch"], first["duration"], **{**first["controls"], "lpf": value})], 300,
                         [(NOTE_MS - 100, [list(turned[7:-2])])])
         self.assertEqual(moved, still)
 

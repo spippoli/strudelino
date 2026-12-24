@@ -13,6 +13,7 @@ Needs Node 24 with `npm ci` and `npm run build` in `library/`, `make setup packa
 | Script | What it checks |
 |---|---|
 | `strudel.ts` | the built Library on the live strudel.cc, in a Chrome window, playing the FM-1: `play`, `clicks`, `delay`, `hang`, and `--tabs 2` for two pages |
+| `start.ts` | the first seconds after play: every clock logged, and which side each error comes from |
 | `frames.py` | that every frame of ours is read in the USB interrupt and none reaches the platform's SysEx queue |
 | `analyse.py` | the recordings of `strudel.ts`: `clicks` (evenness and shared clock) and `delay` (against the browser's sound) |
 
@@ -41,6 +42,24 @@ Issue [#48](https://github.com/spippoli/strudelino/issues/48). Close every other
 | No note hangs after stop, closing the page, pulling the cable | `node bench/strudel.ts hang OUT` each time: press stop, close the tab, pull the cable while a note sounds. The notes last 8 s, so a note that stops at once was released |
 
 The recordings of `delay` are of a room: they are not published.
+
+## The first seconds after play
+
+Issue [#81](https://github.com/spippoli/strudelino/issues/81). No install: the Library only, on whatever Strudelino
+firmware the FM-1 has. Written and not yet run on an FM-1. What it does with the clocks (`library/tests/clocks.ts`) ran
+against the simulator.
+
+| Question | How |
+|---|---|
+| How far off are the notes at the start, and on which side? | The FM-1 beside the computer's speakers, MASTER at half: `node bench/start.ts OUT`, then again with `--heavy` |
+| Is the browser really heard where Chrome says at the start? | `analyse.py delay OUT/start-*.wav`: the first figure of `every 10 s` against the last ones. It should move as `strudel` in the table |
+| Does playing later help? | `node bench/start.ts OUT --wait 20` |
+| Does the audio clock step after 30 s of silence, as in a muted Chrome? | `node bench/start.ts OUT --silent`: `audio` in the table |
+
+The table gives the worst error in ms by seconds after play. `audio` is the browser's audio clock itself: when it steps,
+the browser's sound moves too, and the Device must follow. `strudel` is Strudel's conversion to the page's clock, and
+`ours` the Library's from there to Device time. `strudel` and `audio` take what Chrome says after 45 s as right: only the
+microphone tells whether it is.
 
 ## Finding the Device again
 

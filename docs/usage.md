@@ -105,7 +105,7 @@ note("c3 eb3 g3").lino()                     // plays a triangle, Strudel's defa
 note("c3 eb3 g3").s("gm_piano").lino()       // silent: the log says the Device has no sound "gm_piano"
 ```
 
-Up to eight notes sound at once. Which sounds exist: [sounds](#5-sounds).
+Which sounds exist: [sounds](#5-sounds). A dense song keeps playing: see [how many notes at once](#how-many-notes-at-once).
 
 ## 5. Sounds
 
@@ -468,6 +468,39 @@ note("a1*8").s("sawtooth").room(.5).vowel("a").lino()
 "Yet" marks what the [first release](spec/first-release.md#2-controls-a-pattern-can-use) will play. `orbit` and `bank`
 give no message, although they do nothing yet.
 
+### How many notes at once
+
+There is no fixed number. All Parts share the Device's processor, and a rich note uses more of it than a plain one:
+
+| Notes of one Block | About how many at once |
+|---|--:|
+| `sawtooth` | 32 |
+| `supersaw` | 10 |
+| `sawtooth` with `lpf` | 7 |
+| `supersaw` with `lpf` | 5 |
+
+Each other filter, `distort`, `vib` and `penv` takes a little more, and `fuzz` as much as a few plain notes, once for its
+whole Part. These numbers come partly from estimates, and will change once this firmware is measured on an FM-1.
+
+**When there is no room, a new note still plays**, and others make way for it: first those already released, the quietest
+first, then the oldest of the Part that uses most. They fade in 3 ms, without a click. So in a dense
+song the tails of a long `release` go first. If held notes disappear, use fewer notes, `unison` or filters, or a shorter `release` or `clip`.
+
+**A trance gate** chops a held chord into sixteenths. `trancegate` is not part of Strudel: it comes from
+[Switch Angel's prebake](https://github.com/switchangel/strudel-scripts), to load as that page says. Its three numbers are how
+dense the gate is, which of its random rhythms it plays, and after how many cycles it repeats. Then:
+
+```js
+note("<[a2,c3,e3,g3] [f2,a2,c3,e3]>").s("supersaw").lpf(1800).release(.2).gain(.4).trancegate(1.5, 45, 1).lino()
+```
+
+Each step strikes the whole chord again, while the last one still fades: only those tails make way. Without the prebake, a
+gate by hand:
+
+```js
+note("<[a2,c3,e3,g3] [f2,a2,c3,e3]>").struct("x ~ x x ~ x x ~ x x x ~ x x ~ x").clip(.7).s("supersaw").lpf(1800).release(.2).gain(.4).lino()
+```
+
 ## 7. A whole song: `all(lino)`
 
 `all(lino)` sends every Block to the Device, as if each one ended with `.lino()`. A Block that already ends with
@@ -658,7 +691,7 @@ If the check fails, nothing is said.
 
 - The basic synth sounds and supersaws only, with level, envelope, pan, the filters, distortion, fuzz and the controls of
   [sounds](#5-sounds): no drums, FM or other effects yet. Supersaws are in mono.
-- Up to eight notes at once.
+- From about 5 to 30 notes at once, by [what each one uses](#how-many-notes-at-once).
 - The FM-1's knobs, buttons and screen do not act on the code yet, and its keys play only their own sawtooth.
 - No release: the firmware is installed with the developers' tools, and the only published Library is a trial.
 

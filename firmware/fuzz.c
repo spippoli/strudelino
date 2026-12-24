@@ -73,6 +73,9 @@ static void fuzz_note(struct fuzz_note *s, float amount, float left, float right
 /* --------------------------------------------------------- audio interrupt --- */
 static inline int fuzz_runs(const struct fuzz *f) { return f->to.wet > 0.0f || f->turning; }
 
+/* do all its notes go through it, and none also by its own way into the mix? */
+static inline int fuzz_whole(const struct fuzz *f) { return f->to.wet > 0.0f && !f->turning; }
+
 static inline float fuzz_at(float from, float to, float way) { return from + (to - from) * way; }
 
 static inline float fuzz_way(uint32_t turning)   /* 0..1, slow at both ends, with so many frames to go */
@@ -94,7 +97,8 @@ static void fuzz_follow(struct fuzz *f, const struct fuzz_note *note, uint32_t a
         to.wet = 0.0f;
     if (!sounding || !fuzz_runs(f)) {    /* from rest: where the filters and the clip are in silence */
         *f = (struct fuzz){.from = to, .still = FUZZ_REST, .x = FUZZ_OFFSET, .s = 1.0f + 0.5f * FUZZ_OFFSET * FUZZ_OFFSET};
-        f->from.wet = 0.0f;
+        if (sounding)
+            f->from.wet = 0.0f;
     } else if (f->turning) {             /* another change on the way: from where it is now */
         float way = fuzz_way(f->turning);
         f->from.drive = fuzz_at(f->from.drive, f->to.drive, way);
@@ -128,6 +132,8 @@ static void fuzz_run(struct fuzz *f, const struct fuzz_bus *b, float *left, floa
     uint32_t i, j, turned = frames > f->start ? frames - f->start : 0u;
     for (i = 0; i < frames; i++) {
         float two[2], out, way = b->way[i], drive = fuzz_at(f->from.drive, f->to.drive, way);
+        if (b->loud[i] <= 0.0f || b->wet[i] <= 0.0f)
+            continue;                    /* none of its notes sounds here, or goes through it yet: no work */
         twice(f->up, b->sum[i], two);
         for (j = 0; j < 2; j++) {
             float x = two[j], y;

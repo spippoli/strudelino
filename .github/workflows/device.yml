@@ -36,8 +36,10 @@ jobs:
       # the same cache as the firmware's workflow; setup checks every download against the lock's hashes again
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
         with:
-          path: firmware/fm1-base/.toolchain/downloads
-          key: toolchain-${{ runner.os }}-${{ hashFiles('firmware/fm1-base/tools/toolchain.lock') }}
+          path: |
+            firmware/fm1-base/.toolchain/downloads
+            firmware/fm1-base/.toolchain/ac79-sdk
+          key: toolchain-sdk-${{ runner.os }}-${{ hashFiles('firmware/fm1-base/tools/toolchain.lock') }}
 
       - name: The simulator
         working-directory: firmware

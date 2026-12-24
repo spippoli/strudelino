@@ -295,7 +295,8 @@ Settled on the FM-1 on 2026-12-24:
 
 **Stage 2**
 - Cost, load and sound on the FM-1 of the new clip, and of `vib`, `penv` and extra envelopes.
-- The real voice budget, the rule about late blocks, and mixing notes together. Worst blocks were 3 to 13 points above
+- The real voice budget, whose estimated costs are marked in `firmware/costs.c`, the rule about late blocks, and mixing notes
+  together. Worst blocks were 3 to 13 points above
   the model.
 - Falling back to one core while playing, and whether the stereo-to-mono change is heard.
 - Which released voice to take, the quietest or the oldest, by ear.

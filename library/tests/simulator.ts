@@ -128,6 +128,12 @@ export class Simulator {
     return this.queue(() => this.command('expect record stop', (line) => line === 'ok'));
   }
 
+  /** How each voice was when another note took it, since the last time: 'released' or 'held'. */
+  async taken() {
+    const lines = await this.queue(() => this.command('expect taken', (line) => line === 'ok'));
+    return lines.map((line) => line.split(' ').at(-1)!);
+  }
+
   /** A key of the Device pressed (velocity > 0) or released. */
   key(k: number, velocity: number) {
     return this.queue(() => this.command(`key ${k} ${velocity}`, (line) => line === 'ok'));

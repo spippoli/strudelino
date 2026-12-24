@@ -574,6 +574,9 @@ class Drift(unittest.TestCase):
         self.assertLess(sound.zipper((x, x), (still, still), RATE, limits.ZIPPER), limits.ZIPPER)
 
 
+EIGHT = ("ceiling 2600",)                          # a budget for eight sawtooths of one Part, by costs.c
+
+
 class NoClicks(unittest.TestCase):
     """The start, the end and the taking over of a voice leave no step in the sound."""
 
@@ -595,17 +598,17 @@ class NoClicks(unittest.TestCase):
         self.assertLess(steps(x, 0, len(x)), 1.2 * level * (1 / 0.005 + 4 * a(LOWEST)) / RATE, "the attack's and its own")
 
     def test_a_voice_that_another_note_takes_fades_out(self):
-        # eight notes hold every voice; the ninth comes three quarters into their third cycle, far from their jumps
+        # eight notes fill the budget; the ninth comes three quarters into their third cycle, far from their jumps
         held = [note(2000, LOWEST, 1.5, 0.5, attack=0.001, decay=0.001, sustain=1, release=0.5) for _ in range(8)]
         tick = 2000 + round(2.8 * PERIOD / SAMPLES_PER_TICK)
         ninth = note(tick, LOWEST, 0.1, 0.01)
         first = (START_MS, bundle(SESSION, 0, *held[:4]))
-        x, _ = play("taken", [first, (START_MS + 1, bundle(SESSION, 1, *held[4:], ninth))], ms=1200)
-        alone, _ = play("not_taken", [first, (START_MS + 1, bundle(SESSION, 1, *held[4:]))], ms=1200)
+        x, _ = play("taken", [first, (START_MS + 1, bundle(SESSION, 1, *held[4:], ninth))], ms=1200, before=EIGHT)
+        alone, _ = play("not_taken", [first, (START_MS + 1, bundle(SESSION, 1, *held[4:]))], ms=1200, before=EIGHT)
         at = due(tick)
         voice = 0.6 * 0.5 * FULL                            # what one of them plays there: 0.8 of its way from -1 to 1
         self.assertGreater(alone[at + 300] - x[at + 300], 0.8 * voice, "one of the eight has ended")
-        self.assertLess(steps(x, at - 100, at + 300), 0.1 * voice, "but not in one step")
+        self.assertLess(steps(x, at - 200, at + 300), 0.1 * voice, "but not in one step")
 
     def test_a_panic_silences_a_long_release_within_a_few_ms_without_a_click(self):
         long = note(2000, LOWEST, 0.05, 1, attack=0.005, decay=0.001, sustain=1, release=20)
@@ -615,8 +618,8 @@ class NoClicks(unittest.TestCase):
         self.assertLess(steps(x, 0, len(x)), 0.02 * FULL)
 
     def test_voices_taken_in_quick_succession_all_fade(self):
-        # the most that can fade at once: eight notes, eight more that take their voices, and eight more 2 ms later,
-        # while the first ones still fade; at several places in a block, so that the last ones fall in the next
+        # eight notes, eight more that take their voices, and eight more 2 ms later; at several places in a block, so that the
+        # last ones fall in the next
         level = 0.1
         for offset in (0, 6, 12, 18):
             with self.subTest(offset):
@@ -624,10 +627,10 @@ class NoClicks(unittest.TestCase):
                 notes = [note(t, LOWEST, 1.5, level, attack=0.002, decay=0.001, sustain=1, release=0.5)
                          for t in (2000, taking, taking + 8) for _ in range(8)]
                 sent = [(START_MS + k, bundle(SESSION, k, *notes[6 * k:6 * k + 6])) for k in range(4)]
-                x, _ = play(f"burst_{offset}", sent, ms=1200)
+                x, _ = play(f"burst_{offset}", sent, ms=1200, before=EIGHT)
                 at = due(taking)
-                self.assertGreater(abs(x[at - 50]), 8 * 0.1 * level * FULL, "the first eight sound")
-                self.assertLess(steps(x, at - 100, at + 1000), 0.5 * level * FULL, "less than one voice cut short")
+                self.assertGreater(abs(x[at - 150]), 8 * 0.1 * level * FULL, "the first eight sound")
+                self.assertLess(steps(x, at - 200, at + 1000), 0.5 * level * FULL, "less than one voice cut short")
 
 
 class Examples(unittest.TestCase):

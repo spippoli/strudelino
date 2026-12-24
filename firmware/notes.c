@@ -40,8 +40,8 @@ struct sound {
     struct highband_note highband;
     struct distort_note distort;
     struct fuzz_note fuzz;               /* what its Part takes from it, */
-    float into, into_wide;               /* and its own level into the fuzz: in mono, and what each side of a stereo one is */
-};                                       /* multiplied by */
+    float into, into_wide;               /* and its own level into the fuzz: in mono, and of each side in stereo */
+};
 
 struct waiting {
     volatile uint8_t full;

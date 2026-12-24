@@ -2,7 +2,7 @@
 
 A new firmware for the M-VAVE FM-1 synth plus a library for strudel.cc, designed together so that Strudel is the FM-1's interface and the FM-1 is Strudel's control surface. End goal: an open source release listed on The Firmware Hub.
 
-**State: stage 1 of the build order.** What to build, in which order and what is unproven is in `docs/spec/first-release.md`: read it before implementing. So far `firmware/` has run in the simulator only, and `library/` loads on strudel.cc. The protocol between them is specified in `protocol/protocol.md`: both sides implement the hello, the question every second and its answer, goodbye, timed notes in bundles with the Synth's basic sounds and supersaws, their envelope, pitch envelope, vibrato, level, pan, two low-pass filters, high-pass and band-pass, distortion, a fuzz on a whole Part, and the release on stop, tested against each other in the simulator only. Add commands here as other parts appear.
+**State: stage 1 of the build order.** What to build, in which order and what is unproven is in `docs/spec/first-release.md`: read it before implementing. So far `firmware/` has run in the simulator only, and `library/` loads on strudel.cc. The protocol between them is specified in `protocol/protocol.md`: both sides implement the hello, the question every second and its answer, goodbye, timed notes in bundles with the Synth's basic sounds and supersaws, their envelope, pitch envelope, vibrato, level, pan, two low-pass filters, high-pass and band-pass, distortion, a fuzz on a whole Part, one voice budget counted by cost, and the release on stop, tested against each other in the simulator only. Add commands here as other parts appear.
 
 ## Commands
 
@@ -14,10 +14,15 @@ None of them talks to an FM-1, except those in `bench/`.
 - `make test`: builds the simulator and runs every test. One file: `fm1-base/.venv/bin/python tests/test_simulator.py`, after `make simulator`.
 - `make approve-sounds`: keeps the changed renders of the reference sounds in `tests/approved/`. Only once the user has heard and approved them.
 - `make package`: builds `build/strudelino.fwsc`, and fails past the RAM or flash limits or without the update loader.
+- `make package-oldest`: `build/strudelino-oldest.fwsc`, only to compare by ear which released voice a new note takes.
 
 A new simulator script goes in `firmware/tests/*.txt`, with its check in `test_simulator.py`. The protocol's tests are in `test_link.py`: they drive the simulator's `--serve` mode, as a computer drives an FM-1, and read `protocol/examples.json` through `tests/protocol.py`. Timed notes are tested in `test_notes.py`, with scripts that record what the Device plays. The commands scripts can use are listed at the top of `fm1-base/host/plat_host.c`, and ours at `app_host_cmd` in `link.c`. Approved screens and sounds are in `firmware/tests/approved/`: changing one needs the user's approval.
 
 `test_sound.py` measures the reference sounds, listed in `reference_sounds.py`, against `limits.py`, whose numbers equal the spec's. A sound that misses a limit is improved: the limit never moves. Every new sound of the Synth adds its entry to `REFERENCES`. The tables in `oscillators.c` come from `firmware/tools/`: `fit_round_jump.py` for the jumps and corners, `fit_pink.py` for the pink noise; that in `lowpass.c` from `fit_halfband.py`. A new sound is a wave there, and a name in `SOUNDS`, in `library/src/notes.ts`, out of `PLANNED`.
+
+Everything that costs processor time has a row in `COSTS`, in `firmware/costs.c`, marked `MEASURED` or `ESTIMATED`. It counts
+where the budget plans it (`voice_cost()`, and `load_at()` in `notes.c`) and, in the simulator, where it is rendered
+(`spend()`): `test_budget.py` checks that what was rendered never passes the ceiling.
 
 ### Library, in `library/`
 

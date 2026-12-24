@@ -239,11 +239,14 @@ class NoClicks(unittest.TestCase):
                 controls = lambda d: {**self.LOW, **({} if d is None else {"distort": d})}
                 held = [note(LOWEST, 0.6, 0.1, **controls(taken)) for _ in range(8)]
                 ninth = protocol.note(2000 + 300 * TICKS, LOWEST, 0.2, 0.001, drift=0, **controls(taking))
-                x, alone = play(f"taken_{taken}_{taking}", [*held, ninth], 500), play(f"not_taken_{taken}", held, 500)
+                full = [(100, f"ceiling {1000 + 8 * (250 if taken is None else 580)}")]   # by costs.c, for the eight
+                x = play(f"taken_{taken}_{taking}", [*held, ninth], 500, during=full)
+                alone = play(f"not_taken_{taken}", held, 500, during=full)
                 at = RATE * 300 // 1000
                 voice = abs(alone[at + 400]) / 8
+                gone = 3 if taking and not taken else 1    # (a distorted note needs the room of more plain ones)
                 self.assertGreater(abs(alone[at + 400] - x[at + 400]), 0.8 * voice, "one of the eight has ended")
-                self.assertLess(step(x, at - 100, at + 600), step(alone, at - 100, at + 600) + 0.05 * voice)
+                self.assertLess(step(x, at - 200, at + 600), step(alone, at - 200, at + 600) + 0.05 * voice * gone)
 
     def test_a_release_and_a_panic(self):
         for name, during in (("release", (NOTE_MS + 300, "sysex " + " ".join(f"{b:02X}" for b in bundle(SESSION, 1, protocol.release())))),

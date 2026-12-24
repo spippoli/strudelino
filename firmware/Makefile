@@ -7,7 +7,7 @@ BUILD := $(PYTHON) $(BASE)/tools/build.py .
 # only the toolchain pinned in fm1-base/tools/toolchain.lock, never another one found on the machine
 unexport JIELI_TOOLCHAIN AC79_SDK FM1B_TOOLCHAIN JIELI_DOCKER
 
-.PHONY: setup simulator test approve-sounds package clean
+.PHONY: setup simulator test approve-sounds package package-oldest clean
 
 setup:              ## fetch the pinned toolchain into fm1-base/.toolchain, each download checked by hash
 	git submodule update --init --recursive $(BASE)
@@ -25,8 +25,17 @@ approve-sounds: simulator   ## keep the new renders of the reference sounds, onc
 	$(PYTHON) tests/reference_sounds.py approve
 
 package:            ## build/strudelino.fwsc; fails past the RAM or flash limits, or without the update loader
+	rm -f build/take_oldest.h
 	$(BUILD)
 	$(PYTHON) tools/check_package.py build/strudelino.fwsc build/loader/ota.bin
+
+# Only for the comparison by ear, never for a release: the header changes notes.c, and is gone when the build ends.
+package-oldest:     ## build/strudelino-oldest.fwsc: a new note takes the oldest released voice, not the quietest
+	mkdir -p build
+	echo '#define TAKE_OLDEST 1' > build/take_oldest.h
+	trap 'rm -f build/take_oldest.h' EXIT; $(BUILD) && \
+	$(PYTHON) tools/check_package.py build/strudelino.fwsc build/loader/ota.bin && \
+	mv build/strudelino.fwsc build/strudelino-oldest.fwsc
 
 clean:
 	rm -rf build

@@ -23,7 +23,8 @@ silent, and the Library says so once per name at each evaluation.
 ## Consequences
 
 - When the budget runs out, a new note still plays. It takes the quietest released voice, then the oldest voice of the
-  Part that uses most.
+  Part that uses most. The voice taken fades out in the 3 ms before the new note, not under it, so that the budget holds
+  meanwhile too. A note that comes too late for that starts up to 3 ms later.
 - Each drum sound has one voice: a new hit cuts the previous one, and `hh` always cuts `oh`, even without Strudel's `cut`.
 - More than half of the published patterns use `gm_*` or piano and will play only in part. Documentation must say so.
 - The same pattern sounds narrower on a unit without a usable second core. On one core, dense patterns lose notes.

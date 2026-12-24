@@ -41,11 +41,16 @@ static const float wave_rms[WAVES] = {
 };
 
 /* --------------------------------------------------------------- main loop --- */
+static float wave_loud(uint8_t wave, float width)
+{
+    return wave == W_SQUARE || wave == W_PULSE ? 2.0f * fm_sqrtf(width * (1.0f - width)) : wave_rms[wave];
+}
+
 /* level: the wave's, and `in` what of it is still to be applied: 1 after a filter, which has it already. gain is applied
  * here, before the clip and, in the volume that is kept, after it. */
 static void distort_note(struct distort_note *s, const struct controls *c, uint8_t wave, float width, float level, float in)
 {
-    float shape = fm_minf(c->shape, 0.9999f), drive = 1.0f, loud = wave_rms[wave], hard, into, kept;
+    float shape = fm_minf(c->shape, 0.9999f), drive = 1.0f, loud = wave_loud(wave, width), hard, into, kept;
     s->on = c->distort >= 0.0f || shape >= 0.0f;
     if (!s->on)
         return;
@@ -55,10 +60,8 @@ static void distort_note(struct distort_note *s, const struct controls *c, uint8
         drive *= fm_expf(fm_minf(c->distort, 10.0f));
     drive = fm_minf(drive, DISTORT_DRIVE_MOST);
     hard = loud;
-    if (wave == W_SQUARE || wave == W_PULSE) {
-        loud = 2.0f * fm_sqrtf(width * (1.0f - width));
+    if (wave == W_SQUARE || wave == W_PULSE)
         hard = fm_maxf(loud, 1.155f * (1.0f - width));   /* (a narrow one is quiet, but its peaks are not) */
-    }
     into = DISTORT_KEPT * DISTORT_FULL * c->gain * level * drive;
     kept = into * loud;
     s->drive = DISTORT_FULL * c->gain * in * drive;

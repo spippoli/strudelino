@@ -33,6 +33,7 @@ static int notes_wait(uint32_t clock, int at_once, uint32_t part, uint8_t wave, 
 static void notes_release(void);
 static void lowpass_knob(uint32_t binding, float hz);   /* lowpass.c's */
 #ifdef PLAT_HOST
+static int notes_host_cmd(const char *what, const char *value);
 static void note_read(uint32_t part, uint32_t time, uint32_t sound, uint32_t pitch, uint32_t duration,
                       const uint8_t *controls, uint32_t n);
 #else
@@ -555,6 +556,11 @@ static void note_read(uint32_t part, uint32_t time, uint32_t sound, uint32_t pit
  *   record FILE        what the app plays into FILE (notes.c), "record stop" to end it, then "ok"
  *   record24 FILE      the same with the app's own 24 bits, for measurements
  *   stereo 0|1         supersaws in mono, as with one working core, or in stereo, as with two, then "ok"
+ *   costs              the table of costs.c, a line "cost NAME HUNDREDTHS MEASURED|ESTIMATED" each, then "ok"
+ *   ceiling HUNDREDTHS the budget's ceiling from now on, then "ok": high, to hear a sound that takes nobody's voice
+ *   load               "load MOST CEILING": the most that a frame has cost since the last time, in hundredths, then "ok"
+ *   taken              the voices taken since the last time, a line "taken PART PITCH LEVEL released|held" each, then "ok"
+ *   take quietest|oldest   which released voice a note takes first, then "ok"
  *   pass_ms MS         from now on, MS pass each time the main loop acts on a frame of ours, as when the FM-1's timer
  *                      interrupt comes in the middle of a pass, then "ok". 0, as at the start: none
  *   panic              app_panic, as before an update writes the flash, then "ok"
@@ -602,7 +608,7 @@ int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, c
             printf("FAIL record: cannot write %s\n", value);
             return 1;
         }
-    } else
+    } else if (!notes_host_cmd(what, value))
         return 0;
     printf("ok\n");
     return 1;

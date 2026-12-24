@@ -227,7 +227,8 @@ def render(path, notes, controls, seconds, bits=24, before=()):
         at = round(1000 * (FIRST + start))
         record = protocol.note(4 * at, pitch, duration, gain, **{**controls, **(own[0] if own else {})})
         events.append((at - 100, protocol.bundle(SESSION, seq, record)))
-    lines = [*before, "master 4096", f"{'record24' if bits == 24 else 'record'} {path.name}"]
+    # (what a sound is judged on is not who gives way to it: the budget has tests of its own, in test_budget.py)
+    lines = [*before, "ceiling 100000", "master 4096", f"{'record24' if bits == 24 else 'record'} {path.name}"]
     for at, frame in sorted(events, key=lambda e: e[0]):
         if at > now:
             lines.append(f"wait {at - now}")

@@ -201,7 +201,7 @@ class Volume(unittest.TestCase):
         for name, notes in (("one", [note(45, 0.5, 4, **most)]), ("eight", [note(40 + 3 * k, 0.5, 4, sound="supersaw", **most) for k in range(8)]),
                             ("noise", [note(45, 0.5, 4, sound="white", fuzz=1)])):
             with self.subTest(name):
-                x = play(f"most_{name}", notes, 700)
+                x = play(f"most_{name}", notes, 700, during=[(100, "ceiling 100000")])
                 self.assertLess(sound.peak(x), 0.6)
                 self.assertGreater(sound.peak(x), 0.05)
                 self.assertEqual(max(map(abs, x[RATE * 6 // 10:])), 0, "it ends")
@@ -316,11 +316,11 @@ class NoClicks(unittest.TestCase):
         stop = "sysex " + " ".join(f"{b:02X}" for b in bundle(SESSION, 9, protocol.release()))
         held = [note(33, 1, 0.8, fuzz=0.8, **LOW) for _ in range(8)]
         for name, more, during in (("release", [], [(NOTE_MS + 300, stop)]), ("panic", [], [(NOTE_MS + 300, "panic")]),
-                                   ("taken", [note(33, 0.2, 0, 300, fuzz=0.8)], [])):
+                                   ("taken", [note(33, 0.2, 0, 300, fuzz=0.8)], [(100, "ceiling 3570")])):   # (for eight of them)
             with self.subTest(name):
                 x = play(name, [*held, *more], 600, during=during)
                 self.assertLess(step(x, RATE // 4, len(x)), 1.2 * own)
-                if during:
+                if name != "taken":
                     self.assertEqual(max(map(abs, x[RATE * 400 // 1000:])), 0)
 
     def test_zipper_noise_with_its_controls_jumping_every_10_ms(self):

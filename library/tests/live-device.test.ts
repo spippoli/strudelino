@@ -220,6 +220,9 @@ const CONTROLS: [string, Record<string, number>, string[]?][] = [
   [`${A2}.fold(2).lino()`, { distort: 2 }, ['[lino] The Device has one distort shape, its own: notes with the shape "fold" play with that one.']],
   [`setGainCurve(x => x * x)\n${A2}.distort("2:.5").lino()`, { gain: 0.64, distortvol: 0.25, distort: 2 }],
   [`setGainCurve(x => x)\n${A2}.distort("2:.5").lino()`, { distortvol: 0.5, distort: 2 }],
+  [`${A2}.fuzz(.5).lino()`, { fuzz: 0.5 }],
+  [`${A2}.fuzz(2).pan(.2).postgain(.5).lino()`, { postgain: 0.5, pan: 0.2, fuzz: 1 }],
+  [`${A2}.set(fuzz("<0>")).lino()`, { fuzz: 0 }],
   [`${A2}.penv(12).lino()`, { penv: 12, pattack: 0.2, pdecay: 0 }],
   [`${A2}.penv(-7).pdec(.1).lino()`, { penv: -7, pattack: 0.001, pdecay: 0.1 }],
   [`${A2}.penv(12).patt(.1).pcurve(1).panchor(.5).lino()`, { penv: 12, pattack: 0.1, pdecay: 0 }, [
@@ -415,6 +418,38 @@ test("the guide's examples of the distortion reach the Device with it", async ()
       const control = CONTROL_IDS[code.includes('.shape(') ? 'shape' : 'distort']!.id;
       // (three bytes a control, the id first)
       for (const n of notes) assert.ok(n.controls.some((b, i) => i % 3 === 0 && b === control), code);
+      assert.ok(recording.rms(recording.read(file).x) > 0.005, `${code}: it sounds`);
+      assert.equal(await s.evalError(), undefined, code);
+    }
+    assert.deepEqual(await s.problems(), []);
+    assert.deepEqual(s.errors, []);
+  } finally {
+    await device.stop();
+  }
+});
+
+test("the guide's examples of the fuzz reach the Device with it", async () => {
+  const guide = readFileSync(new URL('../../docs/usage.md', import.meta.url), 'utf8');
+  const section = guide.split('### Fuzz')[1]!.split('\n### ')[0]!;
+  const examples = [...section.matchAll(/```js\n([^]*?)```/g)].flatMap(([, code]) => code!.trim().split('\n'));
+  assert.ok(examples.length >= 5, `${examples.length} examples`);
+  const device = new Simulator();
+  const file = scratch();
+  try {
+    const s = await strudel(device);
+    await s.evaluate(`${LOAD}${A2}.lino()`);
+    await s.connected();
+    for (const code of examples) {
+      await s.evaluate(LOAD + code);
+      await wait(1000); // (notes already sent before the evaluation)
+      const from = device.time;
+      await device.record(file);
+      await wait(2300); // (more than a cycle, of 2 s)
+      await device.stopRecording();
+      const notes = sent(device, s.index, from);
+      assert.ok(notes.length >= 2, `${code}: ${notes.length} notes`);
+      // (three bytes a control, the id first)
+      for (const n of notes) assert.ok(n.controls.some((b, i) => i % 3 === 0 && b === CONTROL_IDS.fuzz!.id), code);
       assert.ok(recording.rms(recording.read(file).x) > 0.005, `${code}: it sounds`);
       assert.equal(await s.evalError(), undefined, code);
     }

@@ -28,7 +28,8 @@ enum { MISMATCH_NONE, MISMATCH_UPDATE_FIRMWARE, MISMATCH_UPDATE_LIBRARY };
 enum { R_NOTE = 0x01, R_DUCK = 0x02, R_SETTINGS = 0x03, R_KNOB = 0x04, R_RELEASE = 0x05 };
 
 /* notes.c's, after this file */
-static int notes_wait(uint32_t clock, int at_once, uint8_t wave, float pitch, float duration, const struct controls *c);
+static int notes_wait(uint32_t clock, int at_once, uint32_t part, uint8_t wave, float pitch, float duration,
+                      const struct controls *c);
 static void notes_release(void);
 static void lowpass_knob(uint32_t binding, float hz);   /* lowpass.c's */
 #ifdef PLAT_HOST
@@ -394,7 +395,7 @@ static void note(const uint8_t *p, uint32_t length)
         counters[C_LATE]++;
         at_once = 1, d = 0;
     }
-    if (!notes_wait(time_clock + d * CLOCK_PER_TICK, at_once, wave_for(sound), from_kind(K_SMALL, pitch),
+    if (!notes_wait(time_clock + d * CLOCK_PER_TICK, at_once, part, wave_for(sound), from_kind(K_SMALL, pitch),
                     from_kind(K_TIME, duration), &c))
         counters[C_FULL]++;
 }

@@ -210,26 +210,28 @@ test('a global lino already taken is named and left alone', () => {
   assert.equal(Pattern.prototype.lino, undefined);
 });
 
-test('the page gets the control drift, once, which Strudel does not have', () => {
+test('the page gets our controls, drift and fuzz, once, which Strudel does not have', () => {
   const { page, Pattern, registered } = fakePage();
   load(page, '1.0.0');
   load(page, '1.0.0');
-  assert.deepEqual(registered, ['drift']);
-  assert.equal(page.drift, (Pattern.prototype as any).drift, 'as a function of the page too, like the others');
+  assert.deepEqual(registered, ['drift', 'fuzz']);
+  for (const name of registered) assert.equal(page[name], (Pattern.prototype as any)[name], 'as a function of the page too, like the others');
 });
 
-for (const [where, take] of [
-  ['a pattern method', (page) => { page.Pattern.prototype.drift = 'theirs'; }],
-  ['a global', (page) => { page.drift = 'theirs'; }],
-] as [string, (page: Record<string, any>) => void][]) {
-  test(`the name drift already taken by ${where} is named, and the page left as it was`, () => {
-    const { page, Pattern, registered } = fakePage();
-    take(page);
-    assert.throws(() => load(page, '1.0.0'), /Strudelino 1\.0\.0 cannot start: .* already uses the name drift$/);
-    assert.deepEqual(registered, []);
-    assert.equal(page.drift ?? (Pattern.prototype as any).drift, 'theirs');
-    assert.equal(Pattern.prototype.lino, undefined);
-  });
+for (const name of ['drift', 'fuzz']) {
+  for (const [where, take] of [
+    ['a pattern method', (page) => { page.Pattern.prototype[name] = 'theirs'; }],
+    ['a global', (page) => { page[name] = 'theirs'; }],
+  ] as [string, (page: Record<string, any>) => void][]) {
+    test(`the name ${name} already taken by ${where} is named, and the page left as it was`, () => {
+      const { page, Pattern, registered } = fakePage();
+      take(page);
+      assert.throws(() => load(page, '1.0.0'), new RegExp(`Strudelino 1\\.0\\.0 cannot start: .* already uses the name ${name}$`));
+      assert.deepEqual(registered, []);
+      assert.equal(page[name] ?? (Pattern.prototype as any)[name], 'theirs');
+      assert.equal(Pattern.prototype.lino, undefined);
+    });
+  }
 }
 
 test('a second copy of the same version changes nothing and says nothing', () => {

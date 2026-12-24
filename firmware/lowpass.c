@@ -7,6 +7,9 @@
  * pole, and back through a high-pass at the same frequency. The way back never carries more than it was given, whatever
  * the clip does, so the filter cannot run away: its feedback stays below 2, where it would sing by itself.
  *
+ * Before a fuzz it keeps the older clip that it was chosen with, harder and not averaged: with the new one the user heard
+ * the punk bass change. It aliases more, but the fuzz (fuzz.c) covers that.
+ *
  * The ladder (ftype 1): 24 dB an octave, four low-pass poles in a row. What comes out goes back to the input, upside down,
  * and the two clip together: no pole ever gets more than the clip lets through. It would sing from a feedback of 4.
  *
@@ -21,6 +24,11 @@
 #define LOWPASS_LEVEL 0.91f              /* an open filter's sawtooth is as loud as without the filter, at lpq(0) and, by */
 #define LOWPASS_MAKEUP 0.6f              /* this power of the drive, nearly so at every lpq */
 
+#define OLD_LEAN 0.00128f                /* before a fuzz, a high-pass at 18 Hz: it leans a low wave, and so changes where that */
+                                         /* crosses the middle, which is what a hard fuzz keeps of it */
+#define OLD_DRIVE_KEPT 3.0f              /* and all of the drive up to this lpq, as the sounds with a fuzz were chosen. It */
+#define OLD_DRIVE_HALF 6.7f              /* then halves every so many dB */
+
 #define LADDER_FEEDBACK 0.13f            /* for each unit of lpq, as in Strudel's ladder, and the most, from lpq(30) up: */
 #define LADDER_FEEDBACK_MOST 3.9f        /* any more and it would sing by itself */
 #define LADDER_DRIVE 1.1f                /* what goes into the clip, for each unit of Strudel's gain, exp(drive), */
@@ -34,6 +42,7 @@
 /* what the filter needs of its note, worked out by the main loop */
 struct lowpass_note {
     uint8_t on, ladder;
+    uint8_t old;                         /* the default filter with its older clip: the note goes into a fuzz */
     uint8_t binding;                     /* whose knob moves the cutoff: NO_BINDING for none */
     uint32_t moves;                      /* knob_moves when the note came: it knows of those */
     float cutoff;                        /* octaves above 1 Hz */
@@ -78,7 +87,8 @@ static float lowpass_wanted(const struct lowpass_note *s)   /* the cutoff, or it
 /* level: the wave's own, which decides how hard it drives the clip */
 static void default_note(struct lowpass_note *s, const struct controls *c, float level)
 {
-    float drive = fm_maxf(LOWPASS_DRIVE * fm_exp2f(c->lpq * -0.25f), LOWPASS_DRIVE_LEAST);
+    float halves = s->old ? fm_maxf(c->lpq - OLD_DRIVE_KEPT, 0.0f) * (1.0f / OLD_DRIVE_HALF) : c->lpq * 0.25f;
+    float drive = fm_maxf(LOWPASS_DRIVE * fm_exp2f(-halves), LOWPASS_DRIVE_LEAST);
     s->feedback = 2.0f - fm_db2lin(-c->lpq);   /* lpq is the peak in dB, as Web Audio's */
     s->drive = drive * level;
     s->level = LOWPASS_LEVEL * fm_powf(LOWPASS_DRIVE / drive, LOWPASS_MAKEUP);
@@ -102,6 +112,7 @@ static void lowpass_note(struct lowpass_note *s, const struct controls *c, float
     s->moves = knob_moves;
     s->cutoff = fm_log2f(c->lpf);
     s->ladder = c->ftype == 1.0f;
+    s->old = !s->ladder && c->fuzz > 0.0f;
     if (s->ladder)
         ladder_note(s, c, level);
     else
@@ -164,6 +175,15 @@ static void default_tune(const struct lowpass_note *s, float turn, float *G, flo
     *D = 1.0f / (1.0f - 0.5f * *k * *G * (1.0f - *G));
 }
 
+/* (the older clip is not late) */
+static void old_tune(const struct lowpass_note *s, float turn, float *G, float *k, float *D)
+{
+    float g = fm_tanf(turn);
+    *G = g / (1.0f + g);
+    *k = s->feedback;
+    *D = 1.0f / (1.0f - *k * *G * (1.0f - *G));
+}
+
 /* (the four poles share what the clip leaves of half a turn) */
 static void ladder_tune(const struct lowpass_note *s, float turn, float *G, float *k, float *D)
 {
@@ -179,6 +199,8 @@ static void lowpass_tune(const struct lowpass_note *s, float octaves, float *G, 
     float turn = fm_exp2f(octaves) * (FM_PI / (2.0f * AUDIO_RATE));
     if (s->ladder)
         ladder_tune(s, turn, G, k, D);
+    else if (s->old)
+        old_tune(s, turn, G, k, D);
     else
         default_tune(s, turn, G, k, D);
 }
@@ -272,6 +294,48 @@ static void default_run(struct lowpass *f, const struct lowpass_note *s, float *
     f->w = w, f->G = G, f->k = k, f->D = D;
 }
 
+/* the older clips. In the loop: straight up to half of 1 and -0.8, then towards them. At the end: smooth, and exactly 1 at 3 */
+static inline float old_clip(float x)
+{
+    float a = x > 0.0f ? x : -1.25f * x, over = a - 0.5f;
+    if (over <= 0.0f)
+        return x;
+    a = 0.5f + over / (1.0f + 2.0f * over);
+    return x > 0.0f ? a : -0.8f * a;
+}
+
+static inline float old_out(float x)
+{
+    x = fm_clampf(x, -3.0f, 3.0f);
+    return x * (27.0f + x * x) / (27.0f + 9.0f * x * x);
+}
+
+static void old_run(struct lowpass *f, const struct lowpass_note *s, float *wave, uint32_t n)
+{
+    float p0 = f->round[0], p1 = f->round[1], z0 = f->pole[0], z1 = f->pole[1], z2 = f->pole[2];
+    float lean = f->pole[3], G = f->G, k = f->k, D = f->D, level = 0.5f * s->level;
+    uint32_t i, j;
+    for (i = 0; i < n; i++) {
+        float two[2];
+        twice(f->up, wave[i], two);
+        for (j = 0; j < 2; j++) {
+            float H = 1.0f - G, t, y;
+            lean += (two[j] - lean) * OLD_LEAN;
+            p0 += (two[j] - lean - p0) * LOWPASS_ROUND;
+            p1 += (p0 - p1) * LOWPASS_ROUND;
+            t = (s->drive * p1 - z0) * G, y = t + z0, z0 = y + t;
+            y = old_clip((y + k * H * (H * z1 - z2)) * D);
+            t = (y - z1) * G, y = t + z1, z1 = y + t;
+            z2 += 2.0f * (y - z2) * G;
+            two[j] = old_out(1.5f * y);
+            G += f->dG, k += f->dk, D += f->dD;
+        }
+        wave[i] = level * once(f->down, two);
+    }
+    f->round[0] = p0, f->round[1] = p1, f->pole[0] = z0, f->pole[1] = z1, f->pole[2] = z2, f->pole[3] = lean;
+    f->G = G, f->k = k, f->D = D;
+}
+
 static void ladder_run(struct lowpass *f, const struct lowpass_note *s, float *wave, uint32_t n)
 {
     float p0 = f->round[0], p1 = f->round[1], z0 = f->pole[0], z1 = f->pole[1], z2 = f->pole[2], z3 = f->pole[3];
@@ -306,6 +370,8 @@ static void lowpass_run(struct lowpass *f, const struct lowpass_note *s, float *
 {
     if (s->ladder)
         ladder_run(f, s, wave, n);
+    else if (s->old)
+        old_run(f, s, wave, n);
     else
         default_run(f, s, wave, n);
 }

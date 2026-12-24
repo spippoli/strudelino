@@ -11,7 +11,7 @@ export type Curve = (level: number) => number;
 export const linear: Curve = (level) => level;
 
 /** The controls that Strudel does not have: load() registers them. */
-export const OURS = ['drift'] as const;
+export const OURS = ['drift', 'fuzz'] as const;
 
 const HIGHEST_CUTOFF = 20000; // Hz: Strudel's, for a filter and for the top of its envelope
 
@@ -145,6 +145,10 @@ const PLAYED: readonly Rule[] = [
     from: ['drift'], // ours: see OURS
     to: ([drift]) => (drift === undefined ? undefined : { drift: Math.max(0, drift) }),
   },
+  {
+    from: ['fuzz'], // ours too: 0 is none
+    to: ([fuzz = 0]) => (fuzz > 0 ? { fuzz: Math.min(1, fuzz) } : undefined),
+  },
 ];
 
 /**
@@ -165,7 +169,7 @@ const names = (list: string) => new Map(list.split(/\s+/).map((entry) => {
 
 /** Controls the Device will play (docs/spec/first-release.md, section 2), but does not yet. */
 const PLANNED = names(
-  'fmi:fm fmh fmenv fmattack fmdecay fmsustain fuzz ' +
+  'fmi:fm fmh fmenv fmattack fmdecay fmsustain ' +
     'delay delaytime delaysync delayfeedback room roomsize size:roomsize duckorbit duckattack duckdepth',
 );
 

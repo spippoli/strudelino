@@ -5,8 +5,8 @@ Each example in this guide was run on the live strudel.cc, with the firmware in 
 
 > **Status: early, not released.** The firmware is not published: it is built from this repository and installed with
 > the developers' tools. The Device plays Strudel's basic synth sounds and supersaws, with their own pitch, length, level,
-> envelope, pan, filters, distortion and Part. What was checked on a real FM-1 is said where it matters; the rest was tested in the
-> simulator only. What is planned is in the [spec of the first release](spec/first-release.md), not here.
+> envelope, pan, filters, distortion, fuzz and Part. What was checked on a real FM-1 is said where it matters; the rest was
+> tested in the simulator only. What is planned is in the [spec of the first release](spec/first-release.md), not here.
 
 **Contents**
 
@@ -427,6 +427,30 @@ play with that one, and the log says so:
 [lino] The Device has one distort shape, its own: notes with the shape "diode" play with that one.
 ```
 
+### Fuzz
+
+`fuzz` grinds all the notes of a Block together, from just above 0, light, to 1, heavy, while part of the lows goes around
+it. It is Strudelino's own control: Strudel does not have it, and Blocks in the browser ignore it.
+
+```js
+note("e1 e1 e1 e2 g1 g1 a1 a2").s("pulse").pw(.24).lpf(650).lpenv(1.6).lpd(.15).fuzz(1).lino()       // a punk bass
+note("e3 ~ e3 g3 ~ e3 d3 ~").s("sawtooth").lpf(3200).lpenv(1).lpd(.44).fuzz(.8).lino()               // a lead
+note("[a2,a3,e4,g4]*4").s("supersaw").unison(3).lpf(1700).lpenv(1.8).lpd(.2).decay(.4).sustain(.2).fuzz(.35).lino()  // a stab
+note("[e2,b2,e3]*4").s("supersaw").unison(3).lpf(2400).lpenv(1.2).lpd(.26).sustain(.6).fuzz(.85).lino()
+note("a1*8").s("sawtooth").lpf(900).fuzz("<0 .3 .6 1>").postgain(.5).lino()                          // half the volume
+```
+
+- **It belongs to the [Part](#8-parts-a-place-for-each-block), not to the note.** With `distort` each note of a chord is
+  distorted by itself; with `fuzz` they make new, rough tones together. Octaves and fifths stay solid, closer notes get dirty.
+- **The latest note decides** how much, and one with `fuzz(0)` or without `fuzz` turns it off, also for the notes that still
+  sound. Give a Block with `fuzz` a label or a number of its own, as Blocks that share a Part share its fuzz too.
+- `pan` and `postgain` are those of the latest note too, for the whole Part. So `jux()` does not spread a Block with
+  `fuzz`: both copies end up on one side. A supersaw in it is in mono.
+- **`postgain` is its volume.** `gain` and the envelope come before it, and mostly change how rough it is: a held note at the
+  default `gain` is about as loud at every `fuzz` above 0, within 3 dB, and a quieter one gets louder with more of it.
+- It comes after the filters and `distort`, whatever the order in the code. The default low-pass clips a little harder
+  before it.
+
 ### Other controls
 
 The Device plays no other control yet, such as `delay` or `room`. The note plays without it, and the log says so
@@ -475,7 +499,7 @@ $: note("a3 ~").s("sawtooth").gain(.4).lino()                   // Part 3
 $: note("~ [c4,e4]").s("sawtooth").gain(.4).lino()              // Part 3 too: no label and the same sound
 ```
 
-For now all Parts sound the same, so the Part makes no difference that you can hear.
+For now all Parts sound the same. The Part makes a difference with [`fuzz`](#fuzz), which belongs to it.
 
 **Choose it by hand** with a number from 1 to 4. The other Blocks leave that Part free, as long as there are others:
 
@@ -600,7 +624,7 @@ evaluation, while a Block with `.lino()` plays.
 | `The Device plays at most 7 oscillators: notes with a higher unison play with 7.` | A `unison` above 7. | Nothing, or lower it. |
 | `The Device plays unison on supersaw only: the notes of other sounds play without it.` | `unison`, `detune` or `spread` on another sound. | Nothing, or use a [supersaw](#supersaw). |
 | `The Device has one distort shape, its own: notes with the shape "fold" play with that one.` | A `distorttype`, or a control such as `fold()` or `soft()`. | Nothing: see [distortion](#distortion). |
-| `pan takes a number, not "x": the notes play without it.` | `pan`, `postgain`, `pw`, `unison`, `detune`, `spread`, `drift` or a part of the envelope, of a filter or of the distortion is not a number. | Fix the value. |
+| `pan takes a number, not "x": the notes play without it.` | `pan`, `postgain`, `pw`, `unison`, `detune`, `spread`, `drift`, `fuzz` or a part of the envelope, of a filter or of the distortion is not a number. | Fix the value. |
 | `The function given to setGainCurve() does not give a number ...` | Your gain curve fails: the levels are played without it. | Fix the function. |
 | `Strudel's gain curve cannot be read on this page ...` | strudel.cc changed, and `setGainCurve()` has no effect on the Device. The rest works. | Look for a newer version of Strudelino. |
 | `"x" is not a note: it is left out.` | A pitch, octave, gain or velocity that is not a number or a note name. | Fix the value. |
@@ -615,7 +639,7 @@ evaluation, while a Block with `.lino()` plays.
 | `Strudelino X is out. To use it, change the import line to: ...` | A newer version is published. | Copy the line when you want it. See [new versions](#15-new-versions). |
 | `Strudelino X is already running. To use Y, reload the page.` | Another version was loaded earlier on this page. | Reload, then evaluate. |
 | `Strudel has changed, and Strudelino X cannot run on it. Missing: ...` | strudel.cc changed in a way this version cannot follow. | Look for a newer version of Strudelino. |
-| `Strudelino X cannot start: something else on this page already uses the name lino` / `... the name drift` | Your code, or another library, defines `lino` or `drift`. | Rename it, and reload the page. |
+| `Strudelino X cannot start: something else on this page already uses the name lino` / `... the name drift` / `... the name fuzz` | Your code, or another library, defines `lino`, `drift` or `fuzz`. | Rename it, and reload the page. |
 
 ## 15. New versions
 
@@ -632,7 +656,7 @@ If the check fails, nothing is said.
 
 ## 16. Limits today
 
-- The basic synth sounds and supersaws only, with level, envelope, pan, the filters, distortion and the controls of
+- The basic synth sounds and supersaws only, with level, envelope, pan, the filters, distortion, fuzz and the controls of
   [sounds](#5-sounds): no drums, FM or other effects yet. Supersaws are in mono.
 - Up to eight notes at once.
 - The FM-1's knobs, buttons and screen do not act on the code yet, and its keys play only their own sawtooth.

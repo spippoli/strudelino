@@ -1,0 +1,150 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* The fuzz of a synth Part (protocol/protocol.md, section 8): one for the sum of its notes, so that they grind together, at
+ * twice the audio rate. Part of the lows goes around it. The sound was chosen in
+ * https://github.com/spippoli/strudelino/issues/7 and tuned, with the averaged clip, in
+ * https://github.com/spippoli/strudelino/issues/31.
+ *
+ * The Part follows its latest note: with `fuzz`, how much, pan and postgain, and without it, no fuzz. While notes sound a
+ * change takes FUZZ_TURN frames, in which the notes go from their own way into the mix to the fuzz, or back. A Part without
+ * fuzz never comes here.
+ *
+ * Included by app.c, after lowpass.c, whose clip and halfband filters it shares. */
+
+#define PARTS 5u                         /* 0 the drums, which have no fuzz, and four synth Parts */
+#define FUZZ_TURN 256u                   /* frames, 6 ms: a change of the Part's fuzz, or of its pan and level */
+#define FUZZ_IN 0.714f                   /* of a sawtooth at gain 1, into the fuzz */
+#define FUZZ_LEAST 3.0f                  /* the drive just above fuzz 0, which is none, */
+#define FUZZ_RANGE 25.0f                 /* and how many times that it is at fuzz 1 */
+#define FUZZ_LOWS 0.0078f                /* two poles at 110 Hz: what goes around, */
+#define FUZZ_LOWS_OUT 0.8f               /* and how much of it, after the first pole, does not go through */
+#define FUZZ_ROUND 0.3926f               /* a pole at 7 kHz before the clip */
+#define FUZZ_OFFSET 0.05f                /* into the clip, for a few even harmonics, and what it makes of it alone */
+#define FUZZ_REST 0.0499376f
+#define FUZZ_STILL 0.00142f              /* a high-pass at 20 Hz after it: what the offset leaves is not constant */
+#define FUZZ_TONE 0.34f                  /* two poles at 5.8 kHz, */
+#define FUZZ_OUT 0.56f                   /* and the level of the two ways: a loud one is as loud as without the fuzz */
+#define FUZZ_LOWS_LEVEL 0.44f
+#define FUZZ_LOUD 0.25f                  /* a Part as loud as this into the fuzz (rms) keeps its volume at any drive */
+#define FUZZ_QUIET 8.0f                  /* where the envelope of every note is below 1 / 8 the output fades with the loudest,
+                                          * as a note's distortion does (distort.c), and for the same reason */
+
+/* what the Part takes from its latest note, worked out by the main loop */
+struct fuzz_note {
+    uint8_t on;
+    float drive, left, right;            /* and the level on each side, the volume kept, postgain and pan in it */
+};
+
+struct fuzz_place { float drive, left, right, wet; };      /* wet: how much of the notes goes through the fuzz, 0..1 */
+
+struct fuzz {
+    struct fuzz_place from, to;          /* on its way from one to the other, */
+    uint32_t turning, start;             /* for so many frames more, beginning at this one of the block; or there */
+    float up[4][2], down[4][2];          /* the halfband filters' */
+    float lows[2], round, still, tone[2];
+    float x, s;                          /* the clip's last sample */
+};
+
+/* the notes of the Part that is being rendered, and its fuzz, a value a frame */
+struct fuzz_bus {
+    float sum[APP_BLOCK];                /* into the fuzz */
+    float loud[APP_BLOCK];               /* how much of the output the loudest envelope lets through, 0..1 */
+    float way[APP_BLOCK];                /* how far `from` is behind, 0..1 */
+    float wet[APP_BLOCK];
+};
+
+static struct fuzz fuzzes[PARTS];        /* the audio interrupt's own, as the bus: one Part after the other */
+static struct fuzz_bus fuzz_bus;
+
+/* --------------------------------------------------------------- main loop --- */
+/* amount: the control, 0 for none. left, right: the level on each side after the fuzz */
+static void fuzz_note(struct fuzz_note *s, float amount, float left, float right)
+{
+    float loud, level;
+    s->on = amount > 0.0f;
+    if (!s->on)
+        return;
+    s->drive = FUZZ_LEAST * fm_powf(FUZZ_RANGE, fm_minf(amount, 1.0f));
+    loud = s->drive * FUZZ_LOUD;
+    level = fm_sqrtf(1.0f + loud * loud) / loud;
+    s->left = left * level;
+    s->right = right * level;
+}
+
+/* --------------------------------------------------------- audio interrupt --- */
+static inline int fuzz_runs(const struct fuzz *f) { return f->to.wet > 0.0f || f->turning; }
+
+static inline float fuzz_at(float from, float to, float way) { return from + (to - from) * way; }
+
+static inline float fuzz_way(uint32_t turning)   /* 0..1, slow at both ends, with so many frames to go */
+{
+    float way = (float)(FUZZ_TURN - turning) * (1.0f / (float)FUZZ_TURN);
+    return way * way * (3.0f - 2.0f * way);
+}
+
+/* The Part's latest note, at frame `at` of this block. sounding: others of its notes still do; if none does, nothing is
+ * heard of a change, and it is made at once. */
+static void fuzz_follow(struct fuzz *f, const struct fuzz_note *note, uint32_t at, int sounding)
+{
+    struct fuzz_place to = f->to;        /* (without a fuzz, its sound stays while it goes) */
+    if (!note->on && !fuzz_runs(f))
+        return;
+    if (note->on)
+        to = (struct fuzz_place){note->drive, note->left, note->right, 1.0f};
+    else
+        to.wet = 0.0f;
+    if (!sounding || !fuzz_runs(f)) {    /* from rest: where the filters and the clip are in silence */
+        *f = (struct fuzz){.from = to, .still = FUZZ_REST, .x = FUZZ_OFFSET, .s = 1.0f + 0.5f * FUZZ_OFFSET * FUZZ_OFFSET};
+        f->from.wet = 0.0f;
+    } else if (f->turning) {             /* another change on the way: from where it is now */
+        float way = fuzz_way(f->turning);
+        f->from.drive = fuzz_at(f->from.drive, f->to.drive, way);
+        f->from.left = fuzz_at(f->from.left, f->to.left, way);
+        f->from.right = fuzz_at(f->from.right, f->to.right, way);
+        f->from.wet = fuzz_at(f->from.wet, f->to.wet, way);
+    }
+    f->to = to;
+    f->turning = sounding ? FUZZ_TURN : 0u;
+    f->start = at;
+}
+
+/* the bus before the Part's notes: empty, with the way of its fuzz */
+static void fuzz_begin(const struct fuzz *f, struct fuzz_bus *b, uint32_t frames)
+{
+    uint32_t i, turning = f->turning;
+    for (i = 0; i < frames; i++) {
+        float way = turning ? fuzz_way(turning) : 1.0f;
+        if (turning && i >= f->start)
+            turning--;
+        b->sum[i] = b->loud[i] = 0.0f;
+        b->way[i] = way;
+        b->wet[i] = fuzz_at(f->from.wet, f->to.wet, way);
+    }
+}
+
+/* the Part's notes, from the bus into the mix */
+static void fuzz_run(struct fuzz *f, const struct fuzz_bus *b, float *left, float *right, uint32_t frames)
+{
+    float lo0 = f->lows[0], lo1 = f->lows[1], p = f->round, still = f->still, t0 = f->tone[0], t1 = f->tone[1];
+    uint32_t i, j, turned = frames > f->start ? frames - f->start : 0u;
+    for (i = 0; i < frames; i++) {
+        float two[2], out, way = b->way[i], drive = fuzz_at(f->from.drive, f->to.drive, way);
+        twice(f->up, b->sum[i], two);
+        for (j = 0; j < 2; j++) {
+            float x = two[j], y;
+            lo0 += (x - lo0) * FUZZ_LOWS, lo1 += (lo0 - lo1) * FUZZ_LOWS;
+            p += (x - FUZZ_LOWS_OUT * lo0 - p) * FUZZ_ROUND;
+            y = clip(drive * p + FUZZ_OFFSET, &f->x, &f->s);
+            still += (y - still) * FUZZ_STILL;
+            t0 += (y - still - t0) * FUZZ_TONE, t1 += (t0 - t1) * FUZZ_TONE;
+            two[j] = FUZZ_OUT * t1 + FUZZ_LOWS_LEVEL * lo1;
+        }
+        out = 0.5f * once(f->down, two) * b->wet[i] * b->loud[i];
+        left[i] += out * fuzz_at(f->from.left, f->to.left, way);
+        right[i] += out * fuzz_at(f->from.right, f->to.right, way);
+    }
+    f->lows[0] = lo0, f->lows[1] = lo1, f->round = p, f->still = still, f->tone[0] = t0, f->tone[1] = t1;
+    f->turning = f->turning > turned ? f->turning - turned : 0u;
+    f->start = 0;
+    if (!f->turning)
+        f->from = f->to;
+}

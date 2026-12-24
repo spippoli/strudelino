@@ -155,6 +155,55 @@ DISTORTED = [
                           for p in (45, 52, 57, 60)]), {"sound": "square", **STILL}, held={"shape": 0.75}),
 ]
 
+# ------------------------------------------------------------------ through a fuzz ---
+# The punk bass and lead of https://github.com/spippoli/strudelino/issues/7, and the two stabs and the two leads with fuzz of
+# https://github.com/spippoli/strudelino/issues/31, without their delay and reverb. Their prototypes' accents make a note
+# louder and open its filter more. The prototype's pulse is a pulse with a sawtooth 7 cents above: two notes here. Measured
+# on one note, with the filter as open as the loudest note opens it.
+RIFF = (52, 0, 52, 55, 0, 52, 50, 0, 47, 0, 50, 52, 0, 64, 62, 59)
+RIFF_STEPS = tuple((2 * k, 3.8 if k % 8 == 6 else 1.9, p, 0.85 if k % 4 else 1) for k, p in enumerate(RIFF) if p)
+PUNK_BASS = tuple((16 * bar + 2 * k, 1.5, root + (12 if k == 7 else 0), 0.6 if k % 2 else 1)
+                  for bar, root in enumerate((28, 31, 33)) for k in range(8))
+
+
+def accents(notes, lpenv, level=0.8, voices=((0, 1, {}),)):
+    """steps() from (step, length, MIDI note, accent). voices: what plays each note, (semitones above it, level, controls)."""
+    return [(at, p + above, length, level * each * (0.45 + 0.55 * accent), {"lpenv": lpenv * accent, **own})
+            for at, length, p, accent in notes for above, each, own in voices]
+
+
+PULSE_AND_SAW = ((0, 1.2, {}), (0.07, 0.5, {"sound": "sawtooth"}))
+
+
+def fuzzed(name, bpm, notes, lowest, controls):
+    opened = controls["lpf"] * 2 ** max(own["lpenv"] for *_, own in notes)
+    return Reference(name, "with fuzz", lowest, steps(bpm, notes), {"lpattack": 0.001, "lpsustain": 0, "attack": 0.001, **controls},
+                     held={**STILL_FILTER, "lpf": opened, "detune": 0}, even=False)
+
+
+FUZZED = [
+    fuzzed("punk_bass", 176, accents(PUNK_BASS, 1.6, voices=PULSE_AND_SAW), 28,
+           {"sound": "pulse", "pw": 0.24, "lpf": 650, "lpq": 1.76, "lpdecay": 0.154, "lprelease": 0.02,
+            "decay": 0.25, "sustain": 0.7, "release": 0.02, "fuzz": 1}),
+    fuzzed("punk_lead", 176, accents(RIFF_STEPS, 1, 0.6, PULSE_AND_SAW), 45,
+           {"sound": "pulse", "pw": 0.24, "lpf": 3200, "lpq": 0, "lpdecay": 0.44, "lprelease": 0.05,
+            "decay": 0.6, "sustain": 0.85, "release": 0.05, "fuzz": 1}),
+    fuzzed("grinding_stab", 134, accents([(at, 1.1, p - (2 if at >= 24 else 0), 0.75 if k % 2 else 1)
+                                          for k, at in enumerate((2, 5, 8, 11, 14, 18, 21, 24, 27, 30)) for p in (45, 57, 64, 67)], 1.8), 43,
+           {"sound": "supersaw", "unison": 3, "lpf": 1700, "lpq": 0, "lpdecay": 0.198, "lprelease": 0.06,
+            "decay": 0.4, "sustain": 0.2, "release": 0.06, "fuzz": 0.35}),
+    fuzzed("wrecked_stab", 176, accents([(at, 1.8, p + up, 0.75 if k % 2 else 1) for k, (at, up) in enumerate(
+        ((0, 0), (3, 0), (6, 0), (8, 0), (12, 0), (16, 3), (19, 3), (22, 3), (26, 5), (28, -2))) for p in (40, 47, 52)], 1.2), 38,
+           {"sound": "supersaw", "unison": 3, "lpf": 2400, "lpq": 0.68, "lpdecay": 0.264, "lprelease": 0.05,
+            "decay": 0.5, "sustain": 0.6, "release": 0.05, "fuzz": 0.85}),
+    fuzzed("fuzz_saw_lead", 176, accents(RIFF_STEPS, 1), 45,
+           {"sound": "sawtooth", "lpf": 3200, "lpq": 0, "lpdecay": 0.44, "lprelease": 0.05,
+            "decay": 0.6, "sustain": 0.85, "release": 0.05, "fuzz": 0.8}),
+    fuzzed("fuzz_pulse_lead", 176, accents(RIFF_STEPS, 1.4, voices=PULSE_AND_SAW), 45,
+           {"sound": "pulse", "pw": 0.24, "lpf": 2600, "lpq": 2.97, "lpdecay": 0.352, "lprelease": 0.05,
+            "decay": 0.6, "sustain": 0.8, "release": 0.05, "fuzz": 0.45}),
+]
+
 REFERENCES = [
     *(Reference(name, "without fuzz", 33, LOW_TO_HIGH, {"sound": name, **STILL})
       for name in ("sawtooth", "triangle", "square", "pulse", "sine")),
@@ -164,6 +213,7 @@ REFERENCES = [
     *LOW_PASS,
     *HIGH_BAND,
     *DISTORTED,
+    *FUZZED,
 ]
 
 

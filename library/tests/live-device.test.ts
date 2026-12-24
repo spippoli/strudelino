@@ -408,7 +408,7 @@ test("the guide's examples of the distortion reach the Device with it", async ()
       await wait(1000); // (notes already sent before the evaluation)
       const from = device.time;
       await device.record(file);
-      await wait(1500);
+      await wait(2300); // (more than a cycle, of 2 s: one has a chord in each)
       await device.stopRecording();
       const notes = sent(device, s.index, from);
       assert.ok(notes.length >= 2, `${code}: ${notes.length} notes`);

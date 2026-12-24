@@ -35,6 +35,9 @@ class Reference(NamedTuple):
     detuned: tuple = ()
     held: dict = {}                                # the controls that differ in the notes measured: a filter held open
     highest: int = 127                             # the last MIDI note it is used for, if before the limit's
+    # Every note is as loud. Not after a high-pass or a band-pass, which take a part away from each one that depends on its
+    # pitch: how much is measured in test_highband.py.
+    even: bool = True
 
 
 LOW_TO_HIGH = ((0, 33, 0.2, 0.8), (0.25, 45, 0.2, 0.8), (0.5, 57, 0.2, 0.8), (0.75, 69, 0.2, 0.8), (1, 88, 0.2, 0.8))
@@ -46,7 +49,7 @@ SUPERSAW = tuple(0.18 * (k / 4 - 0.5) for k in range(5))   # Strudel's 5 sawtoot
 # ------------------------------------------------------------------ through the low-pass ---
 # The patterns of https://github.com/spippoli/strudelino/issues/7 that need the filter, as far as today's controls play
 # them, with the numbers of their prototypes in Strudel's units. Sawtooths stand in for the supersaws, and what no
-# control plays yet is left out: the stab's hpf, delay and reverb, and the garage bass's heavier drive. Measured on held
+# control plays yet is left out: the stab's delay and reverb, and the garage bass's heavier drive. Measured on held
 # notes with the filter as open as the pattern opens it, where it aliases most.
 def steps(bpm, notes):
     """A phrase from (step, MIDI note, length in steps, gain, the note's own controls): 16 steps a bar."""
@@ -111,6 +114,33 @@ LOW_PASS = [
               "penv": -7, "pattack": 0.001, "pdecay": 0.099}, 4400, detune=0)._replace(before=("stereo 1",)),
 ]
 
+# ------------------------------------------------- through the high-pass and the band-pass ---
+# The rave stab and the trance lead of https://github.com/spippoli/strudelino/issues/31, in stereo and without their delay
+# and reverb, and a line through the band-pass. The sawtooths of a supersaw mix inside the low-pass's clip, which makes
+# sounds that are not on a harmonic of any of them: they are measured with detune 0.
+STAB_TIMES = (0, 3, 6, 10, 16, 19, 22, 27)
+LEAD = (69, 72, 76, 81, 76, 72, 69, 76, 69, 72, 77, 81, 77, 72, 69, 77)
+
+
+def high_band(name, bpm, notes, controls, lowest, before=(), **opened):
+    return Reference(name, "without fuzz", lowest, steps(bpm, notes), controls, before,
+                     held={**STILL_FILTER, **opened}, even=False)
+
+
+HIGH_BAND = [
+    high_band("rave_stab", 134, [(at, p + (3 if at >= 22 else 0), 1.1, 0.225 if k % 2 else 0.3, {})
+                                 for k, at in enumerate(STAB_TIMES) for p in (45, 57, 60, 64, 69)],
+              {"sound": "supersaw", "lpf": 2600, "lpq": 0, "lpenv": 1.5, "lpattack": 0.001, "lpdecay": 0.22, "lpsustain": 0,
+               "lprelease": 0.05, "hpf": 160, "attack": 0.001, "decay": 0.5, "sustain": 0.5, "release": 0.05}, 45,
+              ("stereo 1",), lpf=7354, detune=0),
+    high_band("trance_lead", 138, [(2 * k, p, 1.7, 0.68 if k % 4 else 0.8, {}) for k, p in enumerate(LEAD)],
+              {"sound": "supersaw", "lpf": 4200, "lpq": 0, "lpenv": 0.8, "lpattack": 0.001, "lpdecay": 0.44, "lpsustain": 0,
+               "lprelease": 0.1, "hpf": 250, "attack": 0.001, "decay": 0.5, "sustain": 0.6, "release": 0.1}, 57,
+              ("stereo 1",), lpf=7313, detune=0),
+    high_band("band_pass_line", 130, [(k, p, 0.8, 0.8, {"bpf": 300 * 2 ** (3.5 * k / 15)}) for k, p in enumerate(LINE)],
+              {"sound": "sawtooth", "bpq": 5, "attack": 0.001, "decay": 0.3, "sustain": 0.5, "release": 0.05}, 33, bpf=3394),
+]
+
 REFERENCES = [
     *(Reference(name, "without fuzz", 33, LOW_TO_HIGH, {"sound": name, **STILL})
       for name in ("sawtooth", "triangle", "square", "pulse", "sine")),
@@ -118,6 +148,7 @@ REFERENCES = [
       for name, before in (("supersaw", ()), ("supersaw_stereo", ("stereo 1",)))),
     *(Reference(name, None, 60, ((0, 60, 0.5, 0.8),), {"sound": name}) for name in limits.SLOPES),
     *LOW_PASS,
+    *HIGH_BAND,
 ]
 
 
@@ -192,8 +223,9 @@ def noise_misses(name, m):
     return found
 
 
-def misses(kind, aliasing, noise, detuned=()):
-    """The limits that a sound misses, in words. aliasing and noise are {MIDI note: measure()}, detuned the reference's."""
+def misses(kind, aliasing, noise, detuned=(), even=True):
+    """The limits that a sound misses, in words. aliasing and noise are {MIDI note: measure()}, detuned and even the
+    reference's."""
     limit, highest = limits.ALIASING[kind]
     both = [*aliasing.items(), *noise.items()]
     found = [f"aliasing {m['off']:.1f} dB on note {pitch}, limit {limit}" for pitch, m in aliasing.items()
@@ -202,7 +234,7 @@ def misses(kind, aliasing, noise, detuned=()):
               if m["off"] > limits.NOISE]
     found += [f"{m['clipped']} samples at full scale on note {pitch:.2f}" for pitch, m in both if m["clipped"]]
     levels = [m["level"] for _, m in (noise.items() if detuned else both)]
-    if levels and max(levels) - min(levels) > limits.LEVEL_SPREAD:
+    if even and levels and max(levels) - min(levels) > limits.LEVEL_SPREAD:
         found.append(f"levels from {min(levels):.1f} to {max(levels):.1f} dB, limit {limits.LEVEL_SPREAD} dB apart")
     return found
 

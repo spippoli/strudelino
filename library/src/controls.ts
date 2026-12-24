@@ -68,6 +68,21 @@ const PLAYED: readonly Rule[] = [
     words: { ftype: FILTERS },
   },
   {
+    // (their envelopes are not played, and with ftype 24db Strudel doubles these two filters too: here they stay single)
+    from: ['hcutoff', 'hresonance'],
+    to: ([hcutoff, hresonance]) => {
+      if (hcutoff === undefined || hcutoff <= 0) return undefined; // (at 0 it lets everything through)
+      return { hpf: Math.min(hcutoff, HIGHEST_CUTOFF), ...(hresonance !== undefined && { hpq: Math.max(0, hresonance) }) };
+    },
+  },
+  {
+    from: ['bandf', 'bandq'],
+    to: ([bandf, bandq]) => {
+      if (bandf === undefined) return undefined;
+      return { bpf: Math.min(bandf, HIGHEST_CUTOFF), ...(bandq !== undefined && { bpq: Math.max(0, bandq) }) };
+    },
+  },
+  {
     // (getPitchEnvelope in helpers.mjs: without a decay it ends at its top, the note's pitch, which a pdecay of 0 says)
     from: ['penv', 'pattack', 'pdecay'],
     to: ([penv, pattack, pdecay]) => {
@@ -125,13 +140,12 @@ const names = (list: string) => new Map(list.split(/\s+/).map((entry) => {
 
 /** Controls the Device will play (docs/spec/first-release.md, section 2), but does not yet. */
 const PLANNED = names(
-  'hcutoff:hpf hresonance:hpq bandf:bpf bandq:bpq ' +
-    'fmi:fm fmh fmenv fmattack fmdecay fmsustain distort distortvol shape fuzz ' +
+  'fmi:fm fmh fmenv fmattack fmdecay fmsustain distort distortvol shape fuzz ' +
     'delay delaytime delaysync delayfeedback room roomsize size:roomsize duckorbit duckattack duckdepth',
 );
 
 /** Other controls whose name in a note's value is not the one people write: played, or never. */
-const RENAMED = names('cutoff:lpf resonance:lpq phaserrate:phaser');
+const RENAMED = names('cutoff:lpf resonance:lpq hcutoff:hpf hresonance:hpq bandf:bpf bandq:bpq phaserrate:phaser');
 
 /**
  * What a note's value holds besides controls of its sound: what the rest of the Library reads (note, s, gain, clip...),

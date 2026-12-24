@@ -49,7 +49,7 @@ class References(unittest.TestCase):
                     report.append(f"| {reference.name} | {aliasing[worst]['off']:.1f} dB, note {worst} "
                                   f"| {max(m['off'] for m in noise.values()):.1f} dB "
                                   f"| {min(levels):.1f} to {max(levels):.1f} dB | {sum(m['clipped'] for m in measured)} |")
-                    self.assertEqual(misses(reference.aliasing, aliasing, noise, reference.detuned), [])
+                    self.assertEqual(misses(reference.aliasing, aliasing, noise, reference.detuned, reference.even), [])
             report += ["", "| Noise | Slope | Worst octave | Level | Samples at full scale |", "|---|--:|--:|--:|--:|"]
             noises = [r for r in REFERENCES if not r.aliasing]
             for reference, m in zip(noises, pool.map(measure_noise, noises)):

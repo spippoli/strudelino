@@ -133,6 +133,32 @@ test('the other controls of the pitch envelope are named, and the note plays wit
   });
 });
 
+test('the high-pass and the band-pass go to 20 kHz, and without a frequency there is none', () => {
+  assert.deepEqual(played({ hcutoff: 500 }), { hpf: 500 });
+  assert.deepEqual(played({ hcutoff: 22000, hresonance: 8 }), { hpf: 20000, hpq: 8 });
+  assert.deepEqual(played({ bandf: 500 }), { bpf: 500 });
+  assert.deepEqual(played({ bandf: 22000, bandq: 2.5 }), { bpf: 20000, bpq: 2.5 });
+  assert.deepEqual(played({ hcutoff: 500, hresonance: -3, bandf: 900, bandq: -3 }), { hpf: 500, hpq: 0, bpf: 900, bpq: 0 });
+  assert.deepEqual(controls({ ...NOTE, hresonance: 8, bandq: 8 }), { controls: {}, messages: [] });
+});
+
+test('an hpf of 0 lets everything through, as in Strudel: no filter', () => {
+  for (const hcutoff of [0, -100]) assert.deepEqual(controls({ ...NOTE, hcutoff, hresonance: 8 }), { controls: {}, messages: [] });
+});
+
+test('the envelopes of the high-pass and of the band-pass are named, and the filters play without them', () => {
+  const envelopes = ['hpenv', 'hpattack', 'hpdecay', 'hpsustain', 'hprelease', 'bpenv', 'bpattack', 'bpdecay', 'bpsustain', 'bprelease'];
+  const { controls: sent, messages } = controls({ ...NOTE, hcutoff: 500, bandf: 900, ...Object.fromEntries(envelopes.map((name) => [name, 1])) });
+  assert.deepEqual(sent, { hpf: 500, bpf: 900 });
+  assert.deepEqual(messages.map((m) => m.message), envelopes.map((name) => `The Device does not play ${name}: the notes play without it.`));
+});
+
+test('what is not a number in hpf, hpq, bpf or bpq is named as people write it', () => {
+  const { controls: sent, messages } = controls({ ...NOTE, hcutoff: 'a', hresonance: 'b', bandf: 'c', bandq: 'd' });
+  assert.deepEqual(sent, {});
+  assert.deepEqual(messages.map((m) => m.key), ['invalid hpf', 'invalid hpq', 'invalid bpf', 'invalid bpq']);
+});
+
 test('pan goes as it is, also at the centre, which in Strudel is not the same as no pan', () => {
   for (const pan of [0, 0.5, 1]) assert.deepEqual(played({ pan }), { pan });
 });
@@ -189,9 +215,7 @@ test('the text of a number is a number, as in Strudel, and anything else is name
 });
 
 test('controls planned for the Device are "not yet", under the name people write; the others are not played', () => {
-  assert.deepEqual(said({ hcutoff: 500, hresonance: 8, fmi: 2, room: 0.5, size: 2 }), [
-    'The Device does not play hpf yet: the notes play without it.',
-    'The Device does not play hpq yet: the notes play without it.',
+  assert.deepEqual(said({ fmi: 2, room: 0.5, size: 2 }), [
     'The Device does not play fm yet: the notes play without it.',
     'The Device does not play room yet: the notes play without it.',
     'The Device does not play roomsize yet: the notes play without it.',
@@ -215,7 +239,7 @@ test('every planned control of the protocol says "not yet", and every one played
   // Strudel's names for the protocol's controls, where they differ; kit is bank, and orbit is only for ducking
   const strudels: Record<string, string> = { lpf: 'cutoff', lpq: 'resonance', hpf: 'hcutoff', hpq: 'hresonance', bpf: 'bandf', bpq: 'bandq', fm: 'fmi' };
   const silent = ['gain', 'postgain', 'pan', 'orbit', 'attack', 'decay', 'sustain', 'release', 'unison', 'detune', 'spread', 'pw', 'drift', 'kit',
-    'lpf', 'lpq', 'lpenv', 'lpattack', 'lpdecay', 'lpsustain', 'lprelease', 'ftype', 'drive',
+    'lpf', 'lpq', 'lpenv', 'lpattack', 'lpdecay', 'lpsustain', 'lprelease', 'ftype', 'drive', 'hpf', 'hpq', 'bpf', 'bpq',
     'penv', 'pattack', 'pdecay', 'vib', 'vibmod'];
   for (const name of Object.keys(protocol.CONTROLS)) {
     const messages = name === 'kit' ? said({ bank: 'techno' }) : controls({ [strudels[name] ?? name]: 1 }, undefined, 'supersaw').messages.map((m) => m.message);
@@ -240,6 +264,10 @@ const EXAMPLES: [string, Record<string, unknown>][] = [
   ['a stab that slides: with pdecay the pitch starts at the note, goes to penv in 1 ms and comes back', { penv: -7, pdecay: 0.1 }],
   ['a vibrato at its default depth, which is not sent', { vib: 4 }],
   ['a ladder with the least drive: a negative one is sent as 0', { cutoff: 1200, ftype: 'ladder', drive: -1 }],
+  ['the high-pass alone, at its default resonance, which is not sent', { hcutoff: 500 }],
+  ['the high-pass with resonance, as hpf("2000:12") of a pattern gives it', { hcutoff: 2000, hresonance: 12 }],
+  ['the band-pass at 20 kHz, its highest frequency', { bandf: 22000, bandq: 0.5 }],
+  ['the three filters on one note', { cutoff: 3000, resonance: 4, hcutoff: 200, bandf: 1000, bandq: 2.5 }],
 ];
 const { examples } = JSON.parse(readFileSync(new URL('../../protocol/examples.json', import.meta.url), 'utf8'));
 for (const [name, value] of EXAMPLES) {

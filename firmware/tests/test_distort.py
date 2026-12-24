@@ -109,6 +109,14 @@ class Curve(unittest.TestCase):
         bright = harmonics(steady("dark_distort", lpf=200, lpq=0, distort=3), 45, 1, 9)
         self.assertGreater(bright[1] / bright[0], 5 * dark[1] / dark[0])
 
+    def test_it_comes_after_the_high_pass_and_the_band_pass(self):
+        # a band around the fifth harmonic is close to a sine, which gets a third harmonic of its own
+        for name, controls in (("band", {"bpf": 550, "bpq": 10}), ("high_band", {"hpf": 300, "bpf": 550, "bpq": 10})):
+            with self.subTest(name):
+                clean = harmonics(steady(name, **controls), 45, 5, 15)
+                driven = harmonics(steady(f"{name}_distort", distort=3, **controls), 45, 5, 15)
+                self.assertGreater(driven[1] / driven[0], 3 * clean[1] / clean[0])
+
     def test_the_envelope_goes_into_it(self):
         # a note at a quarter of its level clips less, and loses less than that
         for distort, most in ((0, 0.27), (3, 1)):
@@ -146,6 +154,14 @@ class Volume(unittest.TestCase):
             for gain in (0.2, 0.8, 1):
                 with self.subTest(wave, gain=gain):
                     self.assert_kept(self.off(wave, gain, sound=wave))
+
+    def test_a_thin_pulse_that_slides_is_as_loud_as_one_that_does_not(self):
+        # its level follows the pitch while it slides, and the distortion must know it
+        for distort in (0, 2):
+            with self.subTest(distort):
+                still = steady(f"pulse_still_{distort}", 100, sound="pulse", pw=0.9, distort=distort)
+                slides = steady(f"pulse_slides_{distort}", 100, sound="pulse", pw=0.9, distort=distort, vib=5, vibmod=0.01)
+                self.assertLess(abs(level(slides) - level(still)), 0.2)
 
     def test_a_supersaw_in_mono(self):
         # detuned so that it beats fast: any stretch then has the level of the whole

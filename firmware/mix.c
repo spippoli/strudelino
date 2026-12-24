@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* A note's way into the mix: its level, then its place, what each side gets of it. The notes of a Part with the same place are
- * added together at their levels, and go to their place once (render_voices in notes.c). Included by app.c, after costs.c. */
+ * added together at their levels, and go to their place once (render_part in notes.c). The same pan is the same place, but for
+ * a panned supersaw: its place depends on its spread and sawtooths too. Included by app.c, after costs.c. */
 
 #define NOTE_LEVEL (0.25f * 8388607.0f)  /* a note at gain 1, before MASTER: no limiter yet */
 
@@ -18,7 +19,8 @@ static struct mix_bus mix_bus;           /* the audio interrupt's own */
 
 /* ----------------------------------------------------------- simulator only --- */
 /* What each frame of this block really cost by costs.c, counted where the sound is made and not where the budget plans it, and
- * the most since the "load" command last asked (notes_host_cmd in notes.c). */
+ * the most since the "load" command last asked (notes_host_cmd in notes.c). A voice's own cost is the one number that both
+ * use, from voice_cost(): test_budget.py checks it by itself. */
 #ifdef PLAT_HOST
 static uint32_t spent[APP_BLOCK], spent_most;
 static uint8_t spent_once[APP_BLOCK];    /* what is shared has counted here: SHARED_* */

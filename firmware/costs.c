@@ -5,7 +5,9 @@
  * In hundredths of a percent of one core, for as long as a block lasts. MEASURED: on the FM-1, in the prototypes of
  * https://github.com/spippoli/strudelino/issues/8 (voices) and https://github.com/spippoli/strudelino/issues/30 (the rest),
  * whose loops do the same work as ours. ESTIMATED: worked out from those, or from what the code does. A voice there was
- * measured whole, 5.8 with a sawtooth and the default low-pass, so VOICE and LOWPASS share out one measure.
+ * measured whole, 5.8 with a sawtooth and the default low-pass, so VOICE and LOWPASS share out one measure: only their sum is
+ * certain. Other MEASURED ones, as LADDER and SIDES, are the difference between two measures. What the budget itself takes to
+ * plan a note was never measured, and is not here.
  *
  * Included by app.c, after fuzz.c. */
 
@@ -46,7 +48,7 @@ enum {
 #define COST_ALWAYS ((uint32_t)COST_FIXED + COST_KEYS)
 #define COST_WHOLE_FUZZ ((uint32_t)COST_FUZZ + COST_TWICE + COST_CLIP)
 
-/* The cheapest voice and the dearest, its mix included. */
+/* The cheapest voice, that shares its mix, and the dearest with its own. */
 #define COST_LEAST ((uint32_t)COST_VOICE + COST_WHITE)
 #define COST_MOST ((uint32_t)COST_VOICE + SAWS * (COST_SAWTOOTH + COST_SLID_WAVE) + COST_SIDES + COST_SLIDE + COST_VIBRATO + \
                    COST_LOWPASS_ENV + 2u * (COST_LADDER + COST_HIGHPASS + COST_BANDPASS + COST_DISTORT + 2u * COST_TWICE + \

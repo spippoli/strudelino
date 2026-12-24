@@ -189,6 +189,15 @@ class WhoGivesWay(unittest.TestCase):
         self.assertEqual([t[1] for t in taken], [60 + k for k in range(7)])
         self.assertEqual({t[3] for t in taken}, {"released"})
 
+    def test_the_notes_of_a_very_short_chord_do_not_take_each_other(self):
+        # each ends less than a fade after it starts, in the same chord or right after it: still not a released voice
+        tails = [tri(10 * k, 50 + k, 0.05, 0.5, release=1) for k in range(4)]
+        for ms in (0, 1, 2):                       # between one note and the next
+            with self.subTest(ms):
+                chord = [tri(300 + ms * k, 60 + k, 0.002, 0.5, release=0.05) for k in range(4)]
+                taken = play(f"short_chord_{ms}", [*tails, *chord], 600, room_for(4))[2]
+                self.assertEqual(sorted(t[1] for t in taken), [50, 51, 52, 53])
+
     def test_only_as_many_as_needed(self):
         notes = [*(tri(k, 50 + k, 1) for k in range(6)), note(200, 60, 0.3, part=2, sound="sawtooth", lpf=900)]
         # 8.6 and its way into the mix, for 15 of six triangles: four of them go
@@ -260,19 +269,22 @@ class NoClicks(unittest.TestCase):
         sixteenth = 60000 / 138 / 4
         gate = (1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1)
         chord = functools.partial(note, sound="supersaw", lpf=700, attack=0.004, release=0.4)
-        notes = [chord(sixteenth * k, p, 0.7 * sixteenth / 1000, 0.3) for k, on in enumerate(gate) if on for p in (45, 57, 60, 64)]
         ms = round(16 * sixteenth) + 100
-        (x, _), most, taken = play("gate", notes, ms)
-        (free, _), _, none = play("gate_free", notes, ms, ("ceiling 100000",))
-        self.assertLessEqual(most, CEILING)
-        self.assertEqual(none, [])
-        self.assertGreater(len(taken), 20)
-        self.assertEqual({t[3] for t in taken}, {"released"})
-        # what is missing is the tails that were taken: smooth too, where a cut would leave an edge
-        gone = [p - q for p, q in zip(free, x)]
-        self.assertGreater(sound.peak(gone), 0.005)
-        self.assertLess(steps(x, 0, len(x)), 1.1 * steps(free, 0, len(free)))
-        self.assertLess(steps(gone, 0, len(gone)), 1.1 * steps(free, 0, len(free)))
+        for stereo, pitches in ((0, (45, 57, 60, 64)), (1, (45, 57, 60))):   # (each as many as fit)
+            with self.subTest(stereo=stereo):
+                notes = [chord(sixteenth * k, p, 0.7 * sixteenth / 1000, 0.3) for k, on in enumerate(gate) if on for p in pitches]
+                before = (f"stereo {stereo}",)
+                (x, _), most, taken = play(f"gate_{stereo}", notes, ms, before)
+                (free, _), _, none = play(f"gate_free_{stereo}", notes, ms, (*before, "ceiling 100000"))
+                self.assertLessEqual(most, CEILING)
+                self.assertEqual(none, [])
+                self.assertGreater(len(taken), 20)
+                self.assertEqual({t[3] for t in taken}, {"released"})
+                # what is missing is the tails that were taken: smooth too, where a cut would leave an edge
+                gone = [p - q for p, q in zip(free, x)]
+                self.assertGreater(sound.peak(gone), 0.005)
+                self.assertLess(steps(x, 0, len(x)), 1.1 * steps(free, 0, len(free)))
+                self.assertLess(steps(gone, 0, len(gone)), 1.1 * steps(free, 0, len(free)))
 
 
 class MixedTogether(unittest.TestCase):

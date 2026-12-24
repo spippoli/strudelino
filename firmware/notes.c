@@ -244,7 +244,8 @@ static int part_sounds(uint32_t part)
  * always plays. When it does not fit, it takes the quietest released voice, then the oldest of the Part that uses most, until
  * it does. A voice that is taken fades out in the FADE frames before the new note, which are known in time as notes come early:
  * the two never sound together, so the budget holds during the fade too. A note that comes with less notice starts when the
- * fade ends, at most those 3 ms late. */
+ * fade ends, up to those 3 ms late. Only when all VOICES sound or fade do the notes that are left wait for one to end, a
+ * block at a time: a few ms more. */
 #define NOTICE (FADE + SHIFT)            /* frames before a note at which the voices it takes begin to fade */
 #define SHIFT 1u                         /* the timeline can still move a note by this, from one block to the next */
 _Static_assert(VOICES * COST_LEAST > CEILING - COST_ALWAYS, "the budget ends before the voices do");
@@ -363,7 +364,7 @@ static struct load load_at(uint32_t at)
 }
 
 /* The voice to take for `mine`, a new note that starts at its delay. Released: also one whose note ends about then, as the
- * note before in a line does. */
+ * note before in a line does, but not one that has hardly begun: the notes of a very short chord would take each other. */
 static struct voice *weakest(const struct voice *mine, const struct load *l)
 {
     struct voice *best = 0;
@@ -377,7 +378,7 @@ static struct voice *weakest(const struct voice *mine, const struct load *l)
         float level;
         if (v->stage == V_FREE || v == mine || v->cutting || silent_in(v) + SHIFT <= at)
             continue;
-        released = v->stage == V_RELEASE || release_in(v) <= at + FADE;
+        released = v->stage == V_RELEASE || (!v->ahead && v->held > FADE && release_in(v) <= at + FADE);
         level = v->env * v->sound.loud, cost = l->part[v->sound.part];
         if (best) {
             older = (int32_t)(v->serial - best->serial) < 0;
@@ -393,11 +394,12 @@ static struct voice *weakest(const struct voice *mine, const struct load *l)
     return best;
 }
 
-/* Makes room for a new note, which is among the voices already. Each turn takes a voice or moves the note to the end of a fade,
- * so it ends. */
+/* Makes room for a new note, which is among the voices already. Each turn takes a voice or moves the note to the end of the
+ * fades, so two for each voice are enough. */
 static void make_room(struct voice *mine)
 {
-    for (;;) {
+    uint32_t turn;
+    for (turn = 0; turn < 2u * VOICES; turn++) {
         struct load l = load_at(mine->delay);
         struct voice *v;
         uint32_t k, faded = 0;

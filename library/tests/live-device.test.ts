@@ -209,9 +209,13 @@ const CONTROLS: [string, Record<string, number>, string[]?][] = [
   [`${A2}.lpf("500:20:2").ftype('24db').lino()`, { lpf: 500, lpq: 20, ...filter(2, 0.005, 0.14, 0, 0.1), ftype: 1 }],
   [`${A2}.lpf(500).ftype("12db").drive(2).lino()`, { lpf: 500 }],
   [`${A2}.lpf(500).ftype("moog").lino()`, { lpf: 500 }, ['[lino] ftype takes 12db, ladder or 24db, not "moog": the notes play without it.']],
-  [`${A2}.hpf("500:8").vowel("a").orbit(2).color("red")._scope().lino()`, {}, [
-    '[lino] The Device does not play hpf yet: the notes play without it.',
-    '[lino] The Device does not play hpq yet: the notes play without it.',
+  [`${A2}.hpf("500:8").lino()`, { hpf: 500, hpq: 8 }],
+  [`${A2}.hcutoff(500).hresonance(4).bandf(900).bandq(2).lino()`, { hpf: 500, hpq: 4, bpf: 900, bpq: 2 }],
+  [`${A2}.hp(500).hpq(4).bp("900:2").lpf(3000).lino()`, { lpf: 3000, hpf: 500, hpq: 4, bpf: 900, bpq: 2 }],
+  [`${A2}.hpf("500:8:2").bpf(900).bpenv(2).bpd(.1).lino()`, { hpf: 500, hpq: 8, bpf: 900 }, ['hpenv', 'bpenv', 'bpdecay'].map(
+    (name) => `[lino] The Device does not play ${name}: the notes play without it.`)],
+  [`${A2}.room(.5).vowel("a").orbit(2).color("red")._scope().lino()`, {}, [
+    '[lino] The Device does not play room yet: the notes play without it.',
     '[lino] The Device does not play vowel: the notes play without it.',
   ]],
   [`n("0 2 4 7").scale("A1:minor").s("sawtooth").room(.5).lino()`, {}, ['[lino] The Device does not play room yet: the notes play without it.']],
@@ -278,7 +282,7 @@ test("Strudel's names and short aliases choose the sound, and a note without s i
 
 test("the guide's examples of the low-pass reach the Device with their filter", async () => {
   const guide = readFileSync(new URL('../../docs/usage.md', import.meta.url), 'utf8');
-  const section = guide.split('### Low-pass filter')[1]!.split('### Other controls')[0]!;
+  const section = guide.split('### Low-pass filter')[1]!.split('\n### ')[0]!;
   // (acidenv needs its author's script, which has no licence: the values it gives are in CONTROLS)
   const examples = [...section.matchAll(/```js\n([^]*?)```/g)].flatMap(([, code]) => code!.trim().split('\n'))
     .filter((code) => !code.includes('acidenv'));
@@ -299,6 +303,35 @@ test("the guide's examples of the low-pass reach the Device with their filter", 
       // (three bytes a control, the id first)
       const sends = (name: string) => notes.some((n) => n.controls.some((b, i) => i % 3 === 0 && b === CONTROL_IDS[name]!.id));
       for (const name of ['ftype', 'drive']) assert.equal(sends(name), code.includes(`.${name}(`), `${name}: ${code}`);
+      assert.equal(await s.evalError(), undefined, code);
+    }
+    assert.deepEqual(await s.problems(), []);
+    assert.deepEqual(s.errors, []);
+  } finally {
+    await device.stop();
+  }
+});
+
+test("the guide's examples of the high-pass and the band-pass reach the Device with their filters", async () => {
+  const guide = readFileSync(new URL('../../docs/usage.md', import.meta.url), 'utf8');
+  const section = guide.split('### High-pass and band-pass filters')[1]!.split('\n### ')[0]!;
+  const examples = [...section.matchAll(/```js\n([^]*?)```/g)].flatMap(([, code]) => code!.trim().split('\n'));
+  assert.ok(examples.length >= 5, `${examples.length} examples`);
+  const device = new Simulator();
+  try {
+    const s = await strudel(device);
+    await s.evaluate(`${LOAD}${A2}.lino()`);
+    await s.connected();
+    for (const code of examples) {
+      await s.evaluate(LOAD + code);
+      await wait(1000); // (notes already sent before the evaluation)
+      const from = device.time;
+      await wait(1300);
+      const notes = sent(device, s.index, from);
+      assert.ok(notes.length >= 2, `${code}: ${notes.length} notes`);
+      // (three bytes a control, the id first)
+      const sends = (name: string) => notes.every((n) => n.controls.some((b, i) => i % 3 === 0 && b === CONTROL_IDS[name]!.id));
+      for (const name of ['lpf', 'hpf', 'bpf']) assert.equal(sends(name), code.includes(`.${name}(`), `${name}: ${code}`);
       assert.equal(await s.evalError(), undefined, code);
     }
     assert.deepEqual(await s.problems(), []);

@@ -7,7 +7,8 @@ that the Library sends, each from the sample of its time stamp, with their own s
 eight at once. The sounds are sawtooth, supersaw, triangle, square, pulse, sine and white, pink and brown noise (`oscillators.c`).
 Supersaws play in mono until the second core renders; in the simulator, the script command `stereo 1` asks for stereo.
 A note with `lpf` goes through a low-pass (`lowpass.c`), at 2x: 12 dB an octave, clipping inside its resonance, or with
-`ftype` 1 the ladder, 24 dB an octave, with its `drive`.
+`ftype` 1 the ladder, 24 dB an octave, with its `drive`. `hpf` and `bpf` add a high-pass and a band-pass after it, the same as
+Strudel's (`highband.c`).
 A note that takes another's voice fades it out in 3 ms. Checked on one FM-1: the hello, the clock, notes at their time,
 their release, and a key's sawtooth. The rest was tested in the simulator only. How to install it:
 [`bench/README.md`](../bench/README.md#before-installing).

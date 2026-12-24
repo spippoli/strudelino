@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Timed notes (protocol/protocol.md, section 7; docs/adr/0005): the waiting room, where the main loop leaves the notes
  * of the Library's bundles, and the voices, which the audio interrupt starts at the sample of each note's time. Every
- * note has its own oscillator (oscillators.c), low-pass (lowpass.c), envelope, level and pan (controls.c), on one pool of
- * voices. Included by app.c, after link.c, whose clock24 it shares.
+ * note has its own oscillator (oscillators.c), filters (lowpass.c, highband.c), envelope, level and pan (controls.c),
+ * on one pool of voices. Included by app.c, after link.c, whose clock24 it shares.
  *
  * The waiting room has no lock. A slot with `full` 0 belongs to the main loop, which fills it, then sets `full`; one with
  * `full` 1 belongs to the audio interrupt, which reads it, then clears `full`. The audio interrupt never waits for the
@@ -34,6 +34,7 @@ struct sound {
     float sustain;                       /* level, 0..1 */
     uint32_t hold;                       /* frames from the start to the release */
     struct lowpass_note lowpass;
+    struct highband_note highband;
 };
 
 struct waiting {
@@ -59,7 +60,8 @@ struct voice {
     float from, slope, to, at, length;   /* the line that env follows in this stage: at counts its frames */
     struct oscillator osc;
     struct lowpass lowpass, lowpass_right;   /* (the second, of a stereo sound only) */
-    uint8_t two_sides;                   /* lowpass_right is in use */
+    struct highband highband, highband_right;
+    uint8_t two_sides;                   /* the second ones are in use */
     struct sound sound;
 };
 static struct voice voices[VOICES];      /* the audio interrupt's own, as everything below */
@@ -137,6 +139,7 @@ static int notes_wait(uint32_t clock, int at_once, uint8_t wave, float pitch, fl
     s->sustain = fm_minf(c->sustain, 1.0f);
     s->release = frames_of(c->release);
     lowpass_note(&s->lowpass, c, level, (float)s->hold);
+    highband_note(&s->highband, c);
     place(s, c, s->lowpass.on ? 1.0f : level);   /* (the filter has the wave's level already) */
     PUBLISH();
     room[k].full = 1;
@@ -294,6 +297,7 @@ static void start_notes(uint32_t frames)
         oscillator_start(&v->osc, v->serial);
         if (v->sound.lowpass.on)
             lowpass_start(&v->lowpass, &v->sound.lowpass);
+        v->highband = (struct highband){{0}, {0}};
         v->two_sides = 0;
         v->cutting = 0;
         v->fade = 1.0f;
@@ -325,20 +329,26 @@ static float envelope(struct voice *v)
     return v->env;
 }
 
-/* The next n frames through the low-pass: in stereo each side has a filter of its own, and y is 0 in mono. The right one
- * starts as a copy of the left one, as both sides are the same until then. On the way back to mono the two filters may
- * still differ when the sides no longer do, so the right side also moves over to the left one's: neither way clicks. */
-static void voice_lowpass(struct voice *v, float *x, float *y, uint32_t n, float wide, float widen)
+/* The next n frames through the note's filters: in stereo each side has its own, and y is 0 in mono. The right ones
+ * start as a copy of the left ones, as both sides are the same until then. On the way back to mono the two sides' may
+ * still differ when the sides no longer do, so the right side also moves over to the left one: neither way clicks. */
+static void voice_filters(struct voice *v, float *x, float *y, uint32_t n, float wide, float widen)
 {
+    const struct sound *s = &v->sound;
     uint32_t k;
     if (y) {
         if (!v->two_sides)
-            v->lowpass_right = v->lowpass;
-        lowpass_follow(&v->lowpass_right, &v->lowpass);
-        lowpass_run(&v->lowpass_right, &v->sound.lowpass, y, n);
+            v->lowpass_right = v->lowpass, v->highband_right = v->highband;
+        if (s->lowpass.on) {
+            lowpass_follow(&v->lowpass_right, &v->lowpass);
+            lowpass_run(&v->lowpass_right, &s->lowpass, y, n);
+        }
+        highband_run(&v->highband_right, &s->highband, y, n);
     }
     v->two_sides = y != 0;
-    lowpass_run(&v->lowpass, &v->sound.lowpass, x, n);
+    if (s->lowpass.on)
+        lowpass_run(&v->lowpass, &s->lowpass, x, n);
+    highband_run(&v->highband, &s->highband, x, n);
     if (y)
         for (k = 0; k < n; k++)
             y[k] += (x[k] - y[k]) * (1.0f - (wide + widen * (float)k));
@@ -360,8 +370,8 @@ static void voice_render(struct voice *v, float *left, float *right, uint32_t fr
         n = frames - i < v->osc.straight ? frames - i : v->osc.straight;
         wide = v->osc.wide, widen = v->osc.widen;
         stereo = oscillate(&v->osc, wave, wave_right, n);
-        if (v->sound.lowpass.on)
-            voice_lowpass(v, wave, stereo ? wave_right : 0, n, wide, widen);
+        if (v->sound.lowpass.on || highband_on(&v->sound.highband))
+            voice_filters(v, wave, stereo ? wave_right : 0, n, wide, widen);
         for (k = 0; k < n && v->stage != V_FREE; k++, i++) {
             float level = envelope(v), x;
             if (v->cutting && i >= v->cut) {

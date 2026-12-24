@@ -279,7 +279,11 @@ the trial version `0.0.1-trial.1` from jsDelivr and from unpkg.com, both identic
 ([publication](https://github.com/spippoli/strudelino/issues/49)). Still open:
 
 - In the first 40 seconds after play, notes are up to 11 ms off, and up to 19 ms with a heavy page. After that they
-  stay within 0.5 ms (2 ms with the heavy page). Whether this comes from Strudel's own estimate or from our clock.
+  stay within 0.5 ms (2 ms with the heavy page). In the simulator, with a muted Chrome, errors like these come from
+  Strudel's conversion of audio time, not from our clock: Chrome's first readings of its output are up to about 20 ms
+  off, and Strudel starts from the first one and forgets it with a time constant of 10 s
+  ([issue 81](https://github.com/spippoli/strudelino/issues/81)). Still open: the same measurement on the FM-1 with
+  real sound (`bench/start.ts`), and whether the Library should use a conversion of its own.
 - Once, after a stop of about 7 seconds, nothing reached the page from the Device for 10 seconds, so the Device ended
   the session and the notes after play were silent. Not seen again, on the FM-1 or in a test.
 

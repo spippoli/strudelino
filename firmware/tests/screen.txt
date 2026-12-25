@@ -1,3 +1,5 @@
-# The first screen, after the boot splash.
+# The splash, and the first screen after it.
 wait 300
+splashshot splash.png
 shot screen.png
+canvas

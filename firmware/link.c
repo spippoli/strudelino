@@ -602,6 +602,7 @@ static void note_read(uint32_t part, uint32_t time, uint32_t sound, uint32_t pit
  *   take quietest|oldest   which released voice a note takes first, then "ok"
  *   pass_ms MS         from now on, MS pass each time the main loop acts on a frame of ours, as when the FM-1's timer
  *                      interrupt comes in the middle of a pass, then "ok". 0, as at the start: none
+ *   canvas             fails if a drawing since the start was taller than the canvas, else "ok"
  *   panic              app_panic, as before an update writes the flash, then "ok"
  *   queue HEX          a frame, F0 to F7 in hex without spaces, as the platform's own SysEx queue would hand it to the
  *                      app on the FM-1 (from_queue), then "ok" */
@@ -629,6 +630,11 @@ int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, c
         supersaws_wide = value[0] == '1';
     } else if (!strcmp(what, "pass_ms")) {
         pass_ms = (uint32_t)strtoul(value, 0, 10);
+    } else if (!strcmp(what, "canvas")) {
+        if (cv_cuts) {
+            printf("FAIL canvas: %u drawings taller than its %u rows\n", cv_cuts, CV_MAX / 240u);
+            return 1;
+        }
     } else if (!strcmp(what, "panic")) {
         app_panic();
     } else if (!strcmp(what, "queue")) {

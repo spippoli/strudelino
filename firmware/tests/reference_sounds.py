@@ -4,6 +4,7 @@
 A new sound of the Synth is one more entry in REFERENCES. Run as a program, by `make approve-sounds`, it renders them and
 puts those that changed in approved/: only once the maintainer has heard and approved them.
 """
+import json
 import shutil
 import subprocess
 import sys
@@ -273,6 +274,45 @@ DRUM_LOOPS = [
               "cr": "x............... ................ ................ ................"}, kit=3),
 ]
 
+# --------------------------------------------------------------------- whole ---
+# The six patterns, the six stabs and the five leads that were chosen in the two issues above, with their drums, delay and
+# reverb, as section 17 of docs/usage.md writes them: whole.json is what strudel.cc and the Library make of those lines. What
+# is approved is their first half: two bars.
+WHOLE = json.loads((HERE / "whole.json").read_text())
+WHOLE_KINDS = {"fuzz": "with fuzz", "fm": "FM"}
+NOT_MEASURED = {"gain", "postgain", "pan", "lpf", "lpenv", "penv", "pattack", "pdecay", "delay", "delaytime", "delayfeedback",
+                "room", "roomsize"}
+
+
+def whole_phrase(notes, seconds):
+    return tuple((at, pitch, duration, c["gain"], {"part": part, "sound": name, **{k: x for k, x in c.items() if k != "gain"}})
+                 for at, part, name, pitch, duration, c in notes if at < seconds)
+
+
+def whole_voices(name, notes):
+    """Each synth sound of a whole one, to be measured on the notes it plays there, with its filter as open as it gets."""
+    found = {}
+    for _, part, wave, pitch, _, c in notes:
+        if not part:
+            continue
+        held = {k: x for k, x in c.items() if k not in NOT_MEASURED}
+        pitches, opened, _ = found.setdefault((wave, *sorted(held.items())), ([], [], held))
+        pitches.append(pitch)
+        opened.append(c["lpf"] * 2 ** max(c.get("lpenv", 0), 0) if "lpf" in c else None)
+    for (wave, *_), (pitches, opened, held) in found.items():
+        kind = next((WHOLE_KINDS[k] for k in WHOLE_KINDS if held.get(k)), "without fuzz")
+        still = {**STILL_FILTER, "detune": 0, **({"lpf": min(20000, max(opened))} if opened[0] else {})}
+        if kind == "FM":
+            still.update(STRONGEST, lpf=still["lpf"])
+        yield Reference(f"whole_{name}, {wave}" + (", mono" if held.get("spread") == 0 else ""), kind, round(min(pitches)), (),
+                        {"sound": wave, **held}, ("stereo 1",), held=still, highest=round(max(pitches)), even=False,
+                        root=-12 if held.get("fmh") == 0.5 else 0)
+
+
+WHOLE_SOUNDS = [Reference(f"whole_{name}", None, 0, whole_phrase(whole["notes"], whole["seconds"] / 2), {}, ("stereo 1",),
+                          seconds=whole["seconds"] / 2) for name, whole in WHOLE.items()]
+WHOLE_VOICES = [voice for name, whole in WHOLE.items() for voice in whole_voices(name, whole["notes"])]
+
 REFERENCES = [
     *(Reference(name, "without fuzz", 33, LOW_TO_HIGH, {"sound": name, **STILL})
       for name in ("sawtooth", "triangle", "square", "pulse", "sine")),
@@ -285,32 +325,49 @@ REFERENCES = [
     *FUZZED,
     *FM,
     *DRUM_LOOPS,
+    *WHOLE_SOUNDS,
 ]
 
 
-def render(path, notes, controls, seconds, bits=24, before=()):
+# (what a sound is judged on is not who gives way to it: the budget has tests of its own, in test_budget.py)
+FREE = ("cores 1", "ceiling 100000", "guard 0")
+
+
+def render(path, notes, controls, seconds, bits=24, before=(), budget=FREE, end=()):
     """Records `seconds` of the Device playing notes, as in a Reference's phrase, into a WAV. before: script lines at the
-    start."""
+    start. end: at the end, and what the simulator answers is left beside the WAV, in a .log."""
     path.parent.mkdir(parents=True, exist_ok=True)
     now, events = 0, [(100, protocol.hello(0, 1, SESSION))]
     events += [(t, protocol.answer(SESSION, 99, 0)) for t in range(2000, int(1000 * seconds), 2000)]
-    for seq, (start, pitch, duration, gain, *own) in enumerate(notes):
+    # (a negative wait would never end)
+    assert all(FIRST + start <= seconds for start, *_ in notes), "a note after the end of the recording"
+    # The notes go together, every fifth of a second, as each wait of a script takes a little more than it says: hundreds of them
+    # would bring the last notes too late
+    together = {}
+    for start, pitch, duration, gain, *own in notes:
         at = round(1000 * (FIRST + start))
         record = protocol.note(4 * at, pitch, duration, gain, **{**controls, **(own[0] if own else {})})
-        events.append((at - 100, protocol.bundle(SESSION, seq, record)))
-    # (what a sound is judged on is not who gives way to it: the budget has tests of its own, in test_budget.py)
-    lines = ["cores 1", *before, "ceiling 100000", "guard 0", "master 4096", f"{'record24' if bits == 24 else 'record'} {path.name}"]
+        together.setdefault(max(150, at // 200 * 200 - 200), []).append(record)
+    bundles = []
+    for at, records in together.items():
+        for record in records:                     # a frame has 240 bytes at most, and the Device keeps few that it has not read
+            if not bundles or bundles[-1][0] < at or sum(map(len, bundles[-1][1])) + len(record) > 230:
+                bundles.append((max(at, bundles[-1][0] + 1 if bundles else 0), []))
+            bundles[-1][1].append(record)
+    events += [(at, protocol.bundle(SESSION, seq, *records)) for seq, (at, records) in enumerate(bundles)]
+    lines = [*budget, *before, "master 4096", f"{'record24' if bits == 24 else 'record'} {path.name}"]
     for at, frame in sorted(events, key=lambda e: e[0]):
         if at > now:
             lines.append(f"wait {at - now}")
             now = at
         lines.append("sysex " + " ".join(f"{b:02X}" for b in frame))
-    lines += [f"wait {round(1000 * seconds) - now}", "record stop"]
+    lines += [f"wait {round(1000 * seconds) - now}", *end, "record stop"]
     script = path.with_suffix(".txt")
     script.write_text("\n".join(lines) + "\n")
     r = subprocess.run([SIMULATOR, script.name, "."], cwd=path.parent, capture_output=True, text=True, timeout=120)
     if r.returncode or not path.exists():
         raise AssertionError(f"{script} failed:\n{r.stdout}{r.stderr}")
+    path.with_suffix(".log").write_text(r.stdout)
     return path
 
 

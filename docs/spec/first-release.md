@@ -311,8 +311,8 @@ By ear, the same day, through the USB audio: the reference patterns, stabs and l
 the punk bass, nor the quietest and the oldest released voice, could be told apart: the new fuzz and the quietest stay. The acid
 line and the trance gate sound as the browser's, the acid line 3.6 dB quieter. The change to one core has no click. Still open:
 
-- The analogue output, with its noise. This FM-1's socket has a bad contact: which tones are lost changes when the plug is moved,
-  with the same firmware, while the internal speaker plays them steadily. It needs a repaired socket or another FM-1.
+- The noise of the analogue output. The tones that were lost there on 2026-12-25 came from a faulty lead, as the user found: while it
+  held, the left, the right and what is equal on both sides all arrived.
 - What the analogue output does in the one late block when the second core stops.
 
 **Stage 3**

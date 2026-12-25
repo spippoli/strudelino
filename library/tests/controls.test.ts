@@ -354,7 +354,9 @@ test('a drum has its own envelope, level and pan, and names what it does not pla
   assert.deepEqual(messages({ attack: 0.1, cutoff: 500, fmi: 3, fuzz: 0.5, unison: 3 }),
     ['attack', 'lpf', 'unison', 'fm', 'fuzz'].map((name) => `The Device does not play ${name} on drums: the hits play without it.`));
   assert.deepEqual(messages({ bank: 'RolandTR909' }), ['The Device has no Kit "RolandTR909": its drums play with techno.']);
-  assert.deepEqual(messages({ bank: 'Techno' }), []);
+  for (const [bank, kit] of [['Techno', {}], ['trance', { kit: 1 }], ['Garage', { kit: 2 }], ['punk', { kit: 3 }]] as const) {
+    assert.deepEqual(drum({ bank }), { controls: kit, messages: [] });
+  }
 });
 
 test('a send to the reverb goes with its size, unless it is 2, and the gain curve does not touch it', () => {

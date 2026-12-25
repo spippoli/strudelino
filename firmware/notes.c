@@ -294,6 +294,39 @@ static uint32_t silent_in(const struct voice *v)
     return v->cutting && cut < end ? cut : end;
 }
 
+/* What the budget asks of every voice, over and over while it makes room for a note: worked out once for all the notes of a block,
+ * and again only for a voice that starts or is cut. Without it, twelve notes struck together took a fifth of a block. */
+static struct {
+    uint32_t n;                          /* the voices that are not free: */
+    uint8_t slot[VOICES];
+    uint32_t silent[VOICES], release[VOICES];   /* by slot: their silent_in() and release_in() */
+} seen;
+
+static void see_voice(const struct voice *v)
+{
+    uint32_t k = (uint32_t)(v - voices);
+    seen.silent[k] = silent_in(v), seen.release[k] = release_in(v);
+}
+
+static void see_voices(void)             /* before load_at(), weakest_of() and what calls them */
+{
+    uint32_t k;
+    seen.n = 0;
+    for (k = 0; k < VOICES; k++)
+        if (voices[k].stage != V_FREE)
+            seen.slot[seen.n++] = (uint8_t)k, see_voice(&voices[k]);
+}
+
+static void see_new_voice(const struct voice *v)
+{
+    uint32_t i, k = (uint32_t)(v - voices);
+    for (i = 0; i < seen.n && seen.slot[i] != k; i++)
+        ;                                /* (its slot can be there: of a note that was taken before it began) */
+    if (i == seen.n)
+        seen.slot[seen.n++] = (uint8_t)k;
+    see_voice(v);
+}
+
 struct load {
     uint32_t core[CORES];                /* without the new note's own cost, */
     uint32_t own[CORES];                 /* which depends on what it would share there */
@@ -310,15 +343,13 @@ static struct load load_at(uint32_t at, const struct voice *mine)
     uint8_t sounds[PARTS] = {0}, asks[PARTS] = {0}, clean[PARTS] = {0};   /* notes ahead with a fuzz, and without */
     uint8_t shared[CORES][VOICES] = {{0}}, counted[PARTS] = {0};
     uint32_t begins[PARTS];              /* the first frame of the block in which the first note ahead starts, or `at` is */
-    uint32_t k, p, c, fuzzed = 0;
+    uint32_t i, p, c, fuzzed = 0;
     for (p = 0; p < PARTS; p++)
         begins[p] = at / APP_BLOCK * APP_BLOCK;
-    for (k = 0; k < VOICES; k++) {
-        const struct voice *v = &voices[k];
-        if (v->stage == V_FREE)
-            continue;
+    for (i = 0; i < seen.n; i++) {
+        const struct voice *v = &voices[seen.slot[i]];
         p = v->sound.part;
-        if (!v->ahead)
+        if (v->stage == V_FREE || !v->ahead)
             continue;
         if (v->delay < APP_BLOCK)
             begins[p] = 0;
@@ -327,17 +358,19 @@ static struct load load_at(uint32_t at, const struct voice *mine)
         else
             clean[p] = 1;
     }
-    for (k = 0; k < VOICES; k++)         /* (a Part that is silent when a block begins has its new fuzz, or none, at once) */
-        if (voices[k].stage != V_FREE && !voices[k].ahead && silent_in(&voices[k]) > begins[voices[k].sound.part])
-            sounds[voices[k].sound.part] = 1;
-    for (k = 0; k <= VOICES; k++) {      /* (the new note at the end, when it is known what it can share) */
-        const struct voice *v = k < VOICES ? &voices[k] : mine;
+    for (i = 0; i < seen.n; i++) {       /* (a Part that is silent when a block begins has its new fuzz, or none, at once) */
+        const struct voice *v = &voices[seen.slot[i]];
+        if (v->stage != V_FREE && !v->ahead && seen.silent[seen.slot[i]] > begins[v->sound.part])
+            sounds[v->sound.part] = 1;
+    }
+    for (i = 0; i <= seen.n; i++) {      /* (the new note at the end, when it is known what it can share) */
+        const struct voice *v = i < seen.n ? &voices[seen.slot[i]] : mine;
         const struct oscillator *o;
         const struct fuzz *f;
         uint32_t cost, way = 0;
         int sides, wide = 0, turns = 0;
         uint8_t as;
-        if (!v || (k < VOICES && v == mine) || v->stage == V_FREE || silent_in(v) + SHIFT <= at)
+        if (!v || (i < seen.n && v == mine) || v->stage == V_FREE || seen.silent[v - voices] + SHIFT <= at)
             continue;
         o = &v->osc;
         p = v->sound.part;
@@ -385,7 +418,7 @@ static struct load load_at(uint32_t at, const struct voice *mine)
  * hardly begun: the notes of a very short chord would take each other. */
 static int released_by(const struct voice *v, uint32_t at)
 {
-    return v->stage == V_RELEASE || (!v->ahead && v->held > FADE && release_in(v) <= at + FADE);
+    return v->stage == V_RELEASE || (!v->ahead && v->held > FADE && seen.release[v - voices] <= at + FADE);
 }
 
 /* The voice to take at frame `at` among those of one core, or of ANY. mine: the new note, which is not one of them, or 0.
@@ -394,16 +427,17 @@ static int released_by(const struct voice *v, uint32_t at)
 static struct voice *weakest_of(const struct voice *mine, uint32_t at, const uint32_t *part, uint32_t core, const uint8_t *not)
 {
     struct voice *best = 0;
-    uint32_t k, best_cost = 0;
+    uint32_t i, best_cost = 0;
     int best_released = 0;
     float best_level = 0.0f;
-    for (k = 0; k < VOICES; k++) {
+    for (i = 0; i < seen.n; i++) {
+        uint32_t k = seen.slot[i];
         struct voice *v = &voices[k];
         uint32_t cost;
         int released, older;
         float level;
         if ((core != ANY && v->core != core) || v->stage == V_FREE || v == mine || v->cutting || (not && not[k]) ||
-            silent_in(v) + SHIFT <= at)
+            seen.silent[k] + SHIFT <= at)
             continue;
         released = released_by(v, at);
         level = v->env * v->sound.loud, cost = part[v->sound.part];
@@ -465,11 +499,14 @@ static void make_room(struct voice *mine)
             mine->core = (uint8_t)core;
             return;
         }
-        for (k = 0; k < VOICES; k++)
-            if (voices[k].stage != V_FREE && voices[k].cutting && silent_in(&voices[k]) > faded)
-                faded = silent_in(&voices[k]);
+        for (k = 0; k < seen.n; k++) {
+            const struct voice *o = &voices[seen.slot[k]];
+            if (o->stage != V_FREE && o->cutting && seen.silent[seen.slot[k]] > faded)
+                faded = seen.silent[seen.slot[k]];
+        }
         if (faded + SHIFT > mine->delay) {
             mine->delay = faded + SHIFT, mine->moved = 1;
+            see_voice(mine);
             continue;
         }
         v = next_to_take(mine, &l, from);
@@ -479,6 +516,7 @@ static void make_room(struct voice *mine)
         figures.taken++;
         taken(v, released_by(v, mine->delay));
         cut_voice(v, mine->delay > NOTICE ? mine->delay - NOTICE : 0u);
+        see_voice(v);
     }
 }
 
@@ -491,6 +529,7 @@ static void lose_core(void)
     supersaws_wide = 0;
     for (k = 0; k < VOICES; k++)
         voices[k].core = 0;
+    see_voices();
     for (k = 0; k < VOICES; k++) {
         struct load l = load_at(NOTICE, 0);
         struct voice *v = l.core[0] > ceiling ? weakest(0, NOTICE, &l, 0) : 0;
@@ -498,6 +537,7 @@ static void lose_core(void)
             return;
         taken(v, released_by(v, NOTICE));
         cut_voice(v, 0);
+        see_voice(v);
     }
 }
 
@@ -560,6 +600,7 @@ static int start_voice(const struct waiting *w, uint32_t at)
     v->fade = 1.0f;
     go(v, V_ATTACK, 1.0f, v->sound.attack);
     v->together = together_with(v);
+    see_new_voice(v);
     make_room(v);
     return 1;
 }
@@ -633,6 +674,8 @@ static void take_in_notes(uint32_t frames)
             due[j] = due[j - 1u];
         due[j].at = at, due[j].slot = k;
     }
+    if (n)
+        see_voices();
     for (k = 0; k < n; k++) {
         struct waiting *w = &room[due[k].slot];
         if (!start_voice(w, due[k].at))
@@ -899,6 +942,7 @@ static void plan_voices(void)
         block.part[k] = 0;
     for (c = 0; c < CORES; c++)
         block.cost[c] = 0.0f, block.took[c] = 0;
+    see_voices();                        /* (they have begun: also for keep_in_time) */
     for (k = 0; k < VOICES; k++) {
         const struct voice *v = &voices[k];
         if (v->stage == V_FREE)

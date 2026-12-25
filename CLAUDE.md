@@ -22,6 +22,9 @@ core that fails, is tested in `test_cores.py`: a change to what a core writes wh
 and is kept before it is changed (`keep_voice` in `notes.c`, `undo.c`). State that only some voices use, and that the costs limit, goes
 in a store as the filters' (`sides.c`), not in `struct voice`, where a byte takes 48.
 
+What comes after the voices is planned by `after_voices()` in `costs.c` and shared out by `share_after()` in `notes.c`: they must agree. The songs with
+everything on are in `tests/dense_songs.py`, for `test_dense.py`, which also checks the guide's table of how many notes fit, and for `bench/load.py`.
+
 The simulator's processor takes the time that `costs.c` says: `slow PERCENT` makes it slower, to test late blocks (`test_late.py`).
 A test that lifts the ceiling, to hear every note, also needs `guard 0`.
 

@@ -290,7 +290,7 @@ class NoClicks(unittest.TestCase):
                 notes = [chord(sixteenth * k, p, 0.7 * sixteenth / 1000, 0.3) for k, on in enumerate(gate) if on for p in pitches]
                 before = (f"stereo {stereo}",)
                 (x, _), most, taken = play(f"gate_{stereo}", notes, ms, before)
-                (free, _), _, none = play(f"gate_free_{stereo}", notes, ms, (*before, "ceiling 100000"))
+                (free, _), _, none = play(f"gate_free_{stereo}", notes, ms, (*before, "ceiling 100000", "guard 0"))
                 self.assertLessEqual(most, CEILING)
                 self.assertEqual(none, [])
                 self.assertGreater(len(taken), 20)

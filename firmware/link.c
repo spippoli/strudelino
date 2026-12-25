@@ -33,6 +33,7 @@ static int notes_wait(uint32_t clock, int at_once, uint32_t part, uint8_t wave, 
 static void notes_release(void);
 static void lowpass_knob(uint32_t binding, float hz);   /* lowpass.c's */
 static uint32_t cores_working(void);     /* cores.c's */
+static uint32_t voices_dropped(void), late_blocks(void);   /* late.c's */
 #ifdef PLAT_HOST
 static int notes_host_cmd(const char *what, const char *value, const char *more);
 static void note_read(uint32_t part, uint32_t time, uint32_t sound, uint32_t pitch, uint32_t duration,
@@ -184,6 +185,18 @@ static int from_queue(const uint8_t *p, uint32_t n)
     return 1;
 }
 
+#ifdef PLAT_HOST
+static void log_line_send(const char *t)
+{
+    uint8_t f[96] = {0xF0u, 0x7Du, 0x4Cu, 0x47u};
+    uint32_t n = 4;
+    while (*t && n < sizeof f - 1u)
+        f[n++] = (uint8_t)*t++;
+    f[n++] = 0xF7u;
+    (void)plat_sysex_send(f, n);
+}
+#endif
+
 /* Frames the platform does not take, whole, in the main loop. Ours never come here on the FM-1 (keep_from_platform). */
 int app_sysex(const uint8_t *p, uint32_t n)
 {
@@ -192,6 +205,11 @@ int app_sysex(const uint8_t *p, uint32_t n)
      * goes through app_sysex_byte now. A script's "sysex" does both, and once is enough. */
     uint32_t i, seen = rx_whole;
     rx_whole = 0;
+    if (n == 3u && p[0] == 0x7Du && p[1] == 0x4Cu && p[2] == 0x47u) {
+        app_log(log_line_send);          /* (fm1-base's readout, which only the FM-1 has: its bench scripts work here too) */
+        log_line_send("end");
+        return 1;
+    }
     if (!ours(p, n))
         return 0;
     if (!seen) {
@@ -505,6 +523,8 @@ static void link_poll(void)
     counters[C_DAMAGED] += d - damaged_seen, damaged_seen = d;
     counters[C_FULL] += full - full_seen, full_seen = full;
     counters[C_QUEUED] = queued;
+    counters[C_DROPPED_VOICES] = voices_dropped();
+    counters[C_LATE_BLOCKS] = late_blocks();
     while (frames_out != frames_in) {
         PUBLISH();
         FRAME_TAKES_TIME();
@@ -565,6 +585,11 @@ static void note_read(uint32_t part, uint32_t time, uint32_t sound, uint32_t pit
  *   ceiling HUNDREDTHS the budget's ceiling from now on, then "ok": high, to hear a sound that takes nobody's voice
  *   load               "load MOST CEILING FIRST SECOND BLOCK": the most that a frame has cost a core since the last time, the
  *                      ceiling, the most of each core, and of a whole block, in hundredths, then "ok"
+ *   slow PERCENT       from now on the work takes that many percent of what costs.c says, then "ok": 100 at the start
+ *   guard 0            no voice is dropped to be in time from now on, then "ok". 1: again, as at the start
+ *   work               "work WORST LATE DROPPED": the longest block since the last time, in hundredths of a percent of its time,
+ *                      and the late blocks and dropped voices since the start, then "ok"
+ *   load_log           app_log's lines, as the FM-1 sends them, then "ok"
  *   taken              the voices taken since the last time, a line "taken PART PITCH LEVEL released|held" each, then "ok"
  *   take quietest|oldest   which released voice a note takes first, then "ok"
  *   pass_ms MS         from now on, MS pass each time the main loop acts on a frame of ours, as when the FM-1's timer

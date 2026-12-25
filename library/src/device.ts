@@ -30,6 +30,10 @@ const GROWN: Record<string, (n: number) => string> = {
   late: (n) => `${n === 1 ? '1 note' : `${n} notes`} reached the Device late, and played late.`,
   'too late': (n) => `${n === 1 ? '1 note' : `${n} notes`} reached the Device too late to play.`,
   full: (n) => `${n === 1 ? '1 note was' : `${n} notes were`} left out: too many were waiting on the Device.`,
+  'dropped voices': (n) =>
+    `${n === 1 ? '1 note was' : `${n} notes were`} cut short: the Device had too much to render to be on time.`,
+  'late blocks': (n) =>
+    `The Device was late with its sound${n === 1 ? '' : ` ${n} times`}: you may have heard a crackle.`,
   queued: (n) =>
     `${n === 1 ? '1 frame' : `${n} frames`} reached the Device by the wrong path, and were left out: ` +
     'a fault of this firmware, please report it at https://github.com/spippoli/strudelino/issues',

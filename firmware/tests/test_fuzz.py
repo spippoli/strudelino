@@ -201,7 +201,7 @@ class Volume(unittest.TestCase):
         for name, notes in (("one", [note(45, 0.5, 4, **most)]), ("eight", [note(40 + 3 * k, 0.5, 4, sound="supersaw", **most) for k in range(8)]),
                             ("noise", [note(45, 0.5, 4, sound="white", fuzz=1)])):
             with self.subTest(name):
-                x = play(f"most_{name}", notes, 700, during=[(100, "ceiling 100000")])
+                x = play(f"most_{name}", notes, 700, during=[(100, "guard 0"), (100, "ceiling 100000")])
                 self.assertLess(sound.peak(x), 0.6)
                 self.assertGreater(sound.peak(x), 0.05)
                 self.assertEqual(max(map(abs, x[RATE * 6 // 10:])), 0, "it ends")

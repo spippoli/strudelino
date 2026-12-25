@@ -18,6 +18,8 @@ enum { OBJ_PANEL, OBJ_NOBJ };
 
 void app_init(void);                     /* at start, before audio */
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12);   /* audio interrupt: n stereo frames, 24-bit */
+#define APP_USB_CAPTURE
+const int32_t *app_usb_capture(const int32_t *lr, uint32_t n);   /* audio interrupt: the USB recording's frames (speaker.c) */
 void app_panic(void);                    /* silence now, before an update writes the flash */
 void app_ui_init(void);                  /* the first screen, after the splash */
 void app_frame(void);                    /* main loop, about 60 times a second */

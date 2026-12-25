@@ -1,32 +1,40 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """What the Synth costs on the FM-1, against the table in firmware/costs.c, and its worst blocks when it is full.
 
-    uv run --with mido --with python-rtmidi python bench/load.py costs OUT    every row of the table, on one core. A minute
-    ... load.py full OUT                 dense songs on one core and on two, some with everything on, without the guard of late blocks and with it, while the
-                                         screen draws, the USB audio is recorded and 100 frames a second arrive. Six minutes
-    ... load.py fail OUT                 a chord and an arpeggio of supersaws: after 8 s the second core stops in the middle of a
-                                         voice. Then listen for 8 s more. Two cores again only after a power-off
+    uv run --with mido --with python-rtmidi python bench/load.py costs OUT    every row of the table, on one core. A minute.
+                                         What it found goes in OUT/table.json, as a table
+    ... load.py set OUT                  from now on the budget counts with OUT/table.json, until power-off, so that the rest of a
+                                         check needs no other install. `unset OUT` goes back to the table of costs.c
+    ... load.py full OUT                 dense songs on one core and on two, some with everything on, without the guard of late
+                                         blocks and with it, while the screen draws, the USB audio is recorded and 100 frames a
+                                         second arrive. Six minutes
+    ... load.py usb OUT                  is a frame of the USB recording ever lost? Dense songs again, on one core and on two, while
+                                         the recording gets the number of each frame instead of the sound. Five minutes
+    ... load.py fail OUT                 a dense song, recorded: after 8 s the second core stops in the middle of a voice. How long
+                                         was the longest silence? Two cores again only after a power-off
     --sim                                the simulator instead: the table then says the same as the measures, or the script is wrong
 
-It needs the package that `make package-bench` builds, and the session: close Strudel's tab. costs and full are silent: their notes
-play at a postgain of 0.003, which costs the same as any other. Only fail is there to be heard.
+It needs the package that `make package-bench` builds, and the session: close Strudel's tab. All but fail are silent: their notes
+play at a postgain of 0.003, which costs the same as any other. fail is heard, if MASTER is not at zero: the recording does not
+follow it.
 The figures go in OUT/WHAT.json too. Shares of a core, or of a block, in %.
 """
 import argparse
+import array
 import json
-import re
-import subprocess
+import math
 import sys
+import wave
 from pathlib import Path
 
-from device import device, FIRMWARE
+from device import COSTS, device
 import dense_songs
 from protocol import duck, note
 
-TABLE = {name: (int(cost), how) for name, cost, how in
-         re.findall(r"^    X\((\w+), (\d+), (MEASURED|ESTIMATED)\)", (FIRMWARE / "costs.c").read_text(), re.M)}
+TABLE = {name: (int(cost), how) for name, cost, how in COSTS}
 
 
+RATE = 44117.647                         # frames a second in the USB recording: the FM-1's own
 SILENT = {"postgain": 0.003}               # (after the fuzz, which would make a low gain loud again)
 
 
@@ -73,13 +81,19 @@ class Bench:
 
 
 def costs(b):
-    d, rows = b.d, {}
+    d, rows, found = b.d, {}, {}
 
     def row(name, value, *parts):
         """parts: the rows of the table that this measure adds up, with how many times each."""
         want = sum(TABLE[p][0] * n for p, n in parts)
         how = "/".join(sorted({TABLE[p][1].lower() for p, _ in parts}))
         rows[name] = {"measured": round(value / 100, 2), "table": want / 100, "how": how}
+        # What is off goes to the first part, the others stay as they are: only their sum is measured. One that was measured before
+        # stays too, unless it is well off. Rounded up, and the dearer one if two rows measure the same
+        first, times = parts[0]
+        off = (value - want) / times
+        if abs(off) > (2 if TABLE[first][1] == "ESTIMATED" else 10):
+            found[first] = max(found.get(first, 0), 5, 5 * math.ceil((TABLE[first][0] + off - 1) / 5))
         print(f"  {name:44}{value / 100:7.2f}  table {want / 100:6.2f}  {(value - want) / 100:+6.2f}  {how}", flush=True)
 
     d.switch("one_core", 1)
@@ -176,7 +190,9 @@ def costs(b):
     print(f"  the second core's stack: {r['stack']} of 2816 bytes")
     if b.wrong:
         print("NOT VALID, as voices were left out or blocks late:", ", ".join(b.wrong))
-    return {"rows": rows, "not valid": b.wrong}
+    new = {name: cost for name, cost in found.items() if cost != TABLE[name][0]}
+    print("the table would change:", ", ".join(f"{name} {TABLE[name][0]} to {cost}" for name, cost in new.items()) or "nowhere")
+    return {"rows": rows, "not valid": b.wrong, "table": {**{name: cost for name, (cost, _) in TABLE.items()}, **new}}
 
 
 # dense songs, each more than fits: (Part, sound, notes struck together, seconds between them, how long they last, controls)
@@ -206,7 +222,7 @@ def coming(lines, level):
                 yield when, lambda at, n=(pitch, duration), c={"part": part, "sound": sound, **c}: note(at, *n, **c)
         turn += 1
     turns = [0] * len(lines)
-    while True:
+    while lines:
         k = min(range(len(lines)), key=lambda k: turns[k] * lines[k][3])
         part, sound, many, every, long, controls = lines[k]
         for n in range(many):
@@ -215,20 +231,26 @@ def coming(lines, level):
         turns[k] += 1
 
 
-def song(b, lines, secs, level=SILENT):
-    """Plays it for secs, and says what the FM-1 measured after the first half second."""
+NOTHING = (float("inf"), None)             # no more records
+
+
+def song(b, lines, secs, level=SILENT, then=None):
+    """Plays it for secs, and says what the FM-1 measured after the first half second. then: (after so many seconds, do this)."""
     d = b.d
     base = d.ticks(0.4)
     records = coming(lines, level)
-    after, record = next(records)
+    after, record = next(records, NOTHING)
     started = None
     while d.ticks(0) < base + secs * 4000:
         now, due = d.ticks(0.25), []
         while base + after <= now:
             due.append(record(base + after))
-            after, record = next(records)
+            after, record = next(records, NOTHING)
         d.play(due)
         d.wait(0.01)
+        if then and d.ticks(0) > base + then[0] * 4000:
+            then[1]()
+            then = None
         if started is None and d.ticks(0) > base + 2000:
             started = d.load()
     r = d.load()
@@ -236,16 +258,9 @@ def song(b, lines, secs, level=SILENT):
     return {**r, "late": r["late"] - started["late"], "dropped": r["dropped"] - started["dropped"]}
 
 
-def recorder(simulated):
-    """The computer reads the FM-1's USB audio, which its firmware must then send."""
-    if simulated:
-        return None
-    return subprocess.Popen(["arecord", "-q", "-D", "hw:CARD=FM1,DEV=0", "-f", "S16_LE", "-r", "44100", "-c", "2", "/dev/null"])
-
-
-def full(b, simulated, secs):
+def full(b, secs):
     d, found = b.d, {}
-    recording = recorder(simulated)
+    stop = d.record("/dev/null")         # (the FM-1 sends its USB audio only when a computer reads it)
     d.switch("redraw", 1)
     print("each song: the average and the worst block, late blocks and dropped voices\n"
           f"  {'':18}{'':10}{'without the guard':>26}{'with it':>30}")
@@ -264,61 +279,122 @@ def full(b, simulated, secs):
                     if r["blocks"] < 0.7 * (secs - 0.5) * 172:
                         text += " (too few blocks)"
                 print(text + f"  taken {r['taken']}, costs said {max(r['cost']) / 100:.1f}", flush=True)
-        if recording and recording.poll() is not None:
-            print("NOT VALID: the USB audio was not recorded meanwhile")
     finally:
-        if recording:
-            recording.terminate()
+        wrong = stop()
+    if wrong:
+        print(f"the recording: {wrong}")
+    return {**found, "recording": wrong}
+
+
+def frames(path):
+    """A WAV as two lists, left and right, of whole numbers."""
+    with wave.open(str(path)) as w:
+        x = array.array("h", w.readframes(w.getnframes()))
+    return x[::2], x[1::2]
+
+
+ROUND = (251, 241)                        # what number_frames() in speaker.c counts to, on each side
+
+
+def numbers(left, right):
+    """Which frame each one is, up to 60,491, from the two remainders. None: no number, as in silence."""
+    # (one number leaves both remainders: left + 251 k, and 251 is 10 more than 241)
+    tenth = pow(10, -1, 241)
+    for p, q in zip(left, right):
+        yield p + 251 * ((q - p) * tenth % 241) if 0 <= p < 251 and 0 <= q < 241 else None
+
+
+def breaks(path):
+    """Where a recording of numbered frames does not go on: (second, frames lost; below 0 they came twice). The first one is where the
+    recording began, if there was sound before the numbers."""
+    found, before = [], None
+    for k, n in enumerate(numbers(*frames(path))):
+        if before is not None and n != (before + 1) % (251 * 241):
+            lost = None if n is None else (n - before - 1 + 30000) % (251 * 241) - 30000
+            found.append((round(k / RATE, 2), lost))
+        before = n
     return found
 
 
-def fail(b):
+def usb(b, secs, out):
+    d, found = b.d, {}
+    d.switch("numbered", 1)
+    d.wait(0.3)
+    print("a recording of each song: what the load was, and the frames that were lost")
+    for name, cores in (("nothing playing", 2), *((n, c) for c in (1, 2) for n in ("dense trance", "dense punk", "dense everything"))):
+        d.switch("one_core", 2 - cores)
+        d.switch("redraw", int(name != "nothing playing"))
+        for turn in (1, 2):
+            path = out / "usb.wav"
+            stop = d.record(path)
+            r = song(b, SONGS.get(name, []), secs)
+            wrong = stop()
+            lost = breaks(path)
+            seconds = len(frames(path)[0]) / RATE
+            path.unlink()                # (only what was found is kept: a song's is 5 MB)
+            if seconds < secs:
+                wrong = f"{wrong} only {seconds:.0f} s were recorded".strip()
+            found[f"{name}, {cores}, {turn}"] = {**r, "breaks": lost, "seconds": seconds, "computer": wrong}
+            print(f"  {name:18}{cores} core{'s' if cores > 1 else ' '} {r['avg'] / 100:6.1f} {r['worst'] / 100:6.1f}  late {r['late']:<3}"
+                  f"{seconds:5.0f} s, {len(lost)} breaks {lost[:6] or ''}  {wrong}", flush=True)
+    return found
+
+
+def silences(path, quiet=0.001):
+    """The longest stretch of a recording in which both sides stay below `quiet`, from the first sound to the last: (ms, second)."""
+    left, right = frames(path)
+    longest, at, last = 0, 0, None
+    for k, (p, q) in enumerate(zip(left, right)):
+        if abs(p) > 32768 * quiet or abs(q) > 32768 * quiet:
+            if last is not None and k - last > longest:
+                longest, at = k - last, last
+            last = k
+    return round(1000 * longest / RATE, 1), round(at / RATE, 2)
+
+
+def fail(b, secs, out):
     d = b.d
     if d.load()["cores"] != 2:
         sys.exit("The FM-1 already renders on one core: switch it off and on first")
-    lines = [(1, "supersaw", 3, 2.0, 1.9, {"lpf": 2500, "release": 0.4}), (2, "supersaw", 1, 0.25, 0.2, {"release": 0.3})]
-    print("both cores, in stereo", flush=True)
-    before = song(b, lines, 8, {})
-    start = d.load()
-    base = d.ticks(0.4)
-    print("now the second core stops", flush=True)
-    turn = [0, 0]
-    failed = False
-    while d.ticks(0) < base + 9 * 4000:
-        due = []
-        for k, (part, sound, many, every, long, controls) in enumerate(lines):
-            while (at := base + round(turn[k] * every * 4000)) <= d.ticks(0.25):
-                due += [note(at, 45 + (5 * turn[k]) % 24 + 4 * n, long, 0.1, part, sound, **controls) for n in range(many)]
-                turn[k] += 1
-        d.play(due)
-        d.wait(0.01)
-        if not failed and d.ticks(0) > base + 4000:
-            d.switch("fail_second", 1)
-            failed = True
-    after = d.load()
-    print(f"cores {after['cores']}, why {after['why']} (2: it was late), late blocks {after['late'] - start['late']}, "
-          f"worst block {after['worst'] / 100:.1f} %, voices taken {after['taken']}, dropped {after['dropped'] - start['dropped']}")
-    return {"before": before, "after": after}
+    print(f"a dense song on both cores, in stereo. After {secs:g} s the second core stops", flush=True)
+    stop = d.record(out / "fail.wav")
+    r = song(b, SONGS["dense trance"], 2 * secs, {}, (secs, lambda: (print("now it stops", flush=True), d.switch("fail_second", 1))))
+    wrong = stop()
+    ms, at = silences(out / "fail.wav")
+    print(f"cores {r['cores']}, why {r['why']} (2: it was late), late blocks {r['late']}, worst block {r['worst'] / 100:.1f} %, voices "
+          f"dropped {r['dropped']}. The longest silence: {ms} ms, {at} s into OUT/fail.wav. {wrong}")
+    return {**r, "silence": ms, "computer": wrong}
 
 
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("what", choices=["costs", "full", "fail"])
+    a.add_argument("what", choices=["costs", "set", "unset", "full", "usb", "fail"])
     a.add_argument("out", type=Path)
-    a.add_argument("--secs", type=float, default=8, help="how long each song of full is")
+    a.add_argument("--secs", type=float, help="how long each song is: 8 for full, before and after for fail; 20 for usb")
     a.add_argument("--sim", action="store_true", help="the simulator, to try this script")
     a.add_argument("--slow", type=int, default=100, help="with --sim: its processor takes this many percent of what costs.c says")
     o = a.parse_args()
     o.out.mkdir(parents=True, exist_ok=True)
     d = device(o.sim, o.slow)
+    if o.what in ("set", "unset"):
+        table = json.loads((o.out / "table.json").read_text()) if o.what == "set" else {}
+        now = d.table(table)
+        print("the budget counts with", ", ".join(f"{name} {now[name]}" for name, (cost, _) in TABLE.items() if now[name] != cost) or
+              "the table of costs.c")
+        return
     d.switch(reset=True)
+    if o.what == "costs":
+        d.table({})
     d.connect()
     b = Bench(d)
     try:
-        found = costs(b) if o.what == "costs" else full(b, o.sim, o.secs) if o.what == "full" else fail(b)
+        found = costs(b) if o.what == "costs" else full(b, o.secs or 8) if o.what == "full" else \
+            usb(b, o.secs or 20, o.out) if o.what == "usb" else fail(b, o.secs or 8, o.out)
     finally:
         d.switch(reset=True)
         d.close()
+    if o.what == "costs":
+        (o.out / "table.json").write_text(json.dumps(found.pop("table"), indent=1) + "\n")
     (o.out / f"{o.what}.json").write_text(json.dumps(found, indent=1) + "\n")
 
 

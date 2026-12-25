@@ -646,3 +646,37 @@ test('.lino() with a Part that is not one stops the evaluation with a message', 
   load(page, '1.0.0');
   assert.throws(() => line(Pattern, 5), /^Error: \[lino\] \.lino\(\) takes a Part from 1 to 4/);
 });
+
+test("the browser's sound is never quite silent while a pattern plays, once for each audio context", async () => {
+  const { page, repl, log } = fakePage();
+  const context = () => {
+    const made: { offset: { value: number }; to?: unknown; started: boolean }[] = [];
+    return {
+      made,
+      destination: {},
+      createConstantSource() {
+        const source = { offset: { value: 1 }, to: undefined as unknown, started: false, connect(to: unknown) { this.to = to; }, start() { this.started = true; } };
+        made.push(source);
+        return source;
+      },
+    };
+  };
+  let now = context();
+  const first = now;
+  page.getAudioContext = () => now;
+  load(page, '1.0.0');
+  assert.equal(first.made.length, 0);
+  await repl.evaluate('a');
+  await repl.evaluate('b');
+  now = context(); // (Strudel made another)
+  await repl.evaluate('c');
+  for (const c of [first, now]) {
+    assert.equal(c.made.length, 1);
+    const [source] = c.made;
+    assert.ok(source!.started && source!.to === c.destination);
+    assert.ok(source!.offset.value > 0 && source!.offset.value < 2 ** -16 / 100, 'not silence, and far below what can be heard');
+  }
+  page.getAudioContext = () => { throw new Error('gone'); };
+  await repl.evaluate('d');
+  assert.ok(!log.some((m) => /error/.test(m)), 'the pattern plays all the same');
+});

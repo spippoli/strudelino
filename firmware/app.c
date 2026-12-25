@@ -100,13 +100,27 @@ static void read_keys(void)
 }
 
 /* ----------------------------------------------------------------- screen --- */
+/* Drawn in strips no taller than the canvas (APP_CANVAS_PX): one that is taller would lose its foot, which the simulator's
+ * "canvas" command finds. */
+
+void app_splash(void)                    /* as fm1-base's own, whose canvas has 64 rows */
+{
+    const uint16_t paper = RGB(250, 244, 232);
+    lcd_fill(0, 0, 240, 240, paper);
+    cv_begin(240, 42, paper);
+    cv_text((240 - text_w(&APP_BIG_FONT, APP_NAME)) / 2, 0, &APP_BIG_FONT, APP_NAME, APP_SPLASH_RGB);
+    cv_blit(0, 92);
+}
+
 void app_ui_init(void)
 {
     lcd_fill(0, 0, 240, 240, C_BLACK);
-    cv_begin(240, 64, C_BLACK);
+    cv_begin(240, 44, C_BLACK);
     cv_text((240 - text_w(&FONT_L, APP_NAME)) / 2, 0, &FONT_L, APP_NAME, C_HI);
-    cv_text((240 - text_w(&FONT_B, APP_VERSION)) / 2, 44, &FONT_B, APP_VERSION, C_GRAY);
     cv_blit(0, 88);
+    cv_begin(240, 20, C_BLACK);
+    cv_text((240 - text_w(&FONT_B, APP_VERSION)) / 2, 0, &FONT_B, APP_VERSION, C_GRAY);
+    cv_blit(0, 132);
 }
 
 void app_frame(void)

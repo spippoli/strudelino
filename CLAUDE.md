@@ -98,6 +98,8 @@ The first release is settled in `docs/spec/first-release.md` and `docs/adr/`. If
 - JieLi AC791N/WL82, `pi32v2` CPU, about 464 KB of usable RAM, 1 MB flash, 240×240 LCD, 27 keys. Audio runs at about 44.1 kHz.
 - Seven relative, detented encoders (KNOB 1–4, SELECT, ALGORITHM, PRESETS) and one absolute pot (MASTER).
 - Two flash chips exist: JEDEC `0x856014` and `0xB36014`. Support both. The user's unit has `0xB36014`.
+- The canvas has 48 rows, to save RAM (`APP_CANVAS_PX`): draw taller things in strips. The simulator's `canvas` command
+  fails if a drawing did not fit.
 - On Felucca, a full-screen redraw takes about 87 ms and limited SysEx writes to 11 per second. Never make parameter handling or audio wait for the screen.
 
 ### Strudel

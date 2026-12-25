@@ -6,6 +6,7 @@
 
 #define APP_NAME "STRUDELINO"
 #define APP_BLOCK 256u                   /* frames per audio block: 5.8 ms */
+#define APP_CANVAS_PX (240u * 48u)       /* what is drawn before it goes to the screen: a strip of it, as 144 rows would take 67 KB */
 #ifdef PLAT_HOST
 #define AUDIO_RATE 44100.0f              /* the simulator renders its blocks at 44.1 kHz */
 #else
@@ -21,6 +22,8 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12);   /* audio interr
 #define APP_USB_CAPTURE
 const int32_t *app_usb_capture(const int32_t *lr, uint32_t n);   /* audio interrupt: the USB recording's frames (speaker.c) */
 void app_panic(void);                    /* silence now, before an update writes the flash */
+#define APP_SPLASH
+void app_splash(void);                   /* the screen while the FM-1 starts */
 void app_ui_init(void);                  /* the first screen, after the splash */
 void app_frame(void);                    /* main loop, about 60 times a second */
 void app_input_only(void);               /* main loop, between frames */

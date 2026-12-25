@@ -3,7 +3,7 @@
 An app on [fm1-base](https://github.com/charlesvestal/fm1-base). For now each key plays a plain sawtooth, one note at a
 time, and the screen shows the name and version. It answers the Library's hello, asks its question every second, and
 sends the keys to the page as plain MIDI on channel 16 ([protocol](../protocol/protocol.md)). It plays the timed notes
-that the Library sends, each from the sample of its time stamp, with their own sound, envelope, level and pan. The sounds are sawtooth, supersaw, triangle, square, pulse, sine and white, pink and brown noise (`oscillators.c`).
+that the Library sends, each from the sample of its time stamp, with their own sound, envelope, level and pan. The sounds are sawtooth, supersaw, triangle, square, pulse, sine, white, pink and brown noise, and FM of two sines (`oscillators.c`).
 Supersaws are in stereo, and in mono when only one core works.
 A note with `lpf` goes through a low-pass (`lowpass.c`), at 2x: 12 dB an octave, clipping inside its resonance, or with
 `ftype` 1 the ladder, 24 dB an octave, with its `drive`. `hpf` and `bpf` add a high-pass and a band-pass after it, the same as

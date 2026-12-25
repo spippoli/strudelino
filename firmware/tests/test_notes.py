@@ -207,7 +207,7 @@ class Sound(unittest.TestCase):
         self.assertEqual(max(map(abs, x[int(0.9 * RATE):])), 0)
 
     def test_a_sound_the_device_lacks_or_on_another_part_is_silent_and_counted(self):
-        x, counters = play("other_sound", [(START_MS, bundle(SESSION, 0, note(2000, 57, 0.3, 0.8, sound="fm"),
+        x, counters = play("other_sound", [(START_MS, bundle(SESSION, 0, note(2000, 57, 0.3, 0.8, sound="bd"),
                                                              note(2000, 57, 0.3, 0.8, part=0)))], ms=1000)
         self.assertEqual(max(map(abs, x)), 0)
         self.assertEqual(counted(counters), {"skipped": 2})

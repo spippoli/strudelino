@@ -85,6 +85,12 @@ static const uint8_t control_kind[] = {
     X(29, spread, 0.6f)  \
     X(30, pw, 0.5f)      \
     X(31, drift, 5.0f)   \
+    X(32, fm, 0.0f)      \
+    X(33, fmh, 1.0f)     \
+    X(34, fmenv, 0.0f)   \
+    X(35, fmattack, UNSET) \
+    X(36, fmdecay, UNSET) \
+    X(37, fmsustain, UNSET) \
     X(38, distort, UNSET) \
     X(39, distortvol, 1.0f) \
     X(40, shape, UNSET)  \

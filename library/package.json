@@ -38,7 +38,7 @@
     "build": "node build.mjs",
     "prepack": "npm run build",
     "check": "tsc",
-    "test": "node --test tests/unit.test.ts tests/newer.test.ts tests/protocol.test.ts tests/device.test.ts tests/clock.test.ts tests/clocks.test.ts tests/notes.test.ts tests/parts.test.ts tests/controls.test.ts tests/package.test.ts",
+    "test": "node --test tests/unit.test.ts tests/newer.test.ts tests/protocol.test.ts tests/device.test.ts tests/clock.test.ts tests/clocks.test.ts tests/output.test.ts tests/notes.test.ts tests/parts.test.ts tests/controls.test.ts tests/package.test.ts",
     "test:live": "node --test tests/live.test.ts",
     "test:device": "node --test --test-concurrency=1 tests/stops.test.ts tests/simulated.test.ts",
     "test:live-device": "node --test --test-concurrency=1 tests/live-device.test.ts tests/live-parts.test.ts",

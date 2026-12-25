@@ -16,12 +16,14 @@ Needs Node 24 with `npm ci` and `npm run build` in `library/`, `make setup packa
 | `start.ts` | the first seconds after play: every clock logged, and which side each error comes from |
 | `frames.py` | that every frame of ours is read in the USB interrupt and none reaches the platform's SysEx queue |
 | `analyse.py` | the recordings of `strudel.ts`: `clicks` (evenness and shared clock), `delay` and `levels` (against the browser's sound) |
-| `load.py` | what each row of `firmware/costs.c` costs, the worst blocks of dense songs, and a second core that fails |
+| `load.py` | what each row of `firmware/costs.c` costs, the worst blocks of dense songs, frames lost by the USB recording, and a second core that fails |
+| `silent.py` | all the measures of stage 3 that make no sound, one after the other |
+| `listen.py` | all that is to be heard at the check of stage 3, step by step, each with its question |
 | `phrases.py` | the reference sounds of `firmware/tests/`, played on the FM-1 to hear them, also as a blind comparison |
 | `tell.py` | moves the switches of the package for the checks while Strudel plays, and reads the load |
 
-`load.py`, `phrases.py` and `tell.py` run with `uv run --with mido --with python-rtmidi python`. With `--sim` they talk to the
-simulator, which is how they were tested: `device.py` has both.
+`load.py`, `phrases.py`, `tell.py` and `listen.py` run with `uv run --with mido --with python-rtmidi python`. With `--sim` they talk to the
+simulator, which is how they were tested: `device.py` has both. `silent.py` and `strudel.ts` with `play`, `song` and `clicks` take `--sim` too.
 
 `analyse.py` needs NumPy and SciPy: `uv run --with numpy --with scipy python bench/analyse.py ...`. Keep OUT outside the
 repo.
@@ -92,6 +94,28 @@ how the switches are, and `set reset` puts them back.
 
 At the end the FM-1 goes back to the backup, or to the package without switches: another write, with its own go-ahead. Results go in
 the issue, and the spec's "Not verified yet" list is updated.
+
+## Stage 3: drums, FM and effects
+
+Issue [#122](https://github.com/spippoli/strudelino/issues/122), with the list of what waits for the user. Not run yet: every step has run in the
+simulator only.
+
+`make -C firmware package-bench` first, from the last branch of the stack, then everything in [Before installing](#before-installing), and
+with the go-ahead `m-flasher firmware firmware/build/strudelino-bench.fwsc`. One install does for all of it: after the costs are measured, the
+budget counts with them until power-off, without another package. Below, `PY` is `uv run --with mido --with python-rtmidi python`, and OUT
+the same folder for every step, outside the repo.
+
+| | Acceptance criterion | How |
+|--:|---|---|
+| 1 | The new RAM layout starts, also after power-off | Switch the FM-1 off and on. The screen comes, a key plays, `PY bench/tell.py show` lists the switches and `PY bench/tell.py load` says `cores 2` |
+| 2 | Every estimated cost; worst and late blocks with everything on; the USB recording; the notes on time under load; the second core that fails | MASTER at zero, headphones off, Strudel closed, then nobody is needed for half an hour: `uv run --with mido --with python-rtmidi --with numpy --with scipy python bench/silent.py OUT`. What was found is in `OUT/summary.txt`. `late` and the breaks must be 0, and no click missing. If a block is late with the guard, the ceiling is settled with the user: `PY bench/tell.py set ceiling 7000`, and `load.py full` again |
+| 3 | Two cores again | Switch the FM-1 off and on: after the failure it stays on one |
+| 4 | By ear | `PY bench/listen.py list`, then `PY bench/listen.py play STEP OUT`, in their order. `level` comes first, with MASTER at zero: nothing after it is louder. Before each sound it says what comes and for how long, and at the end it asks. After the answer to an A or B, `PY bench/listen.py key STEP OUT`. If `sides` tells that the lead is bad, or there is none, add `--computer 0.2` and leave out `noise` |
+| 5 | The same from Strudel | `PY bench/load.py set OUT`, then `node bench/strudel.ts song OUT`: drums, FM, delay, reverb, fuzz and ducking from the live strudel.cc. It ends when its window is closed |
+
+Then, without the FM-1: `OUT/table.json` goes into `firmware/costs.c`, its rows marked `MEASURED`, the simulator's tests run again, and the guide's table
+of how many notes play at once follows them (`test_dense.py` fails until it does). The FM-1 goes back to the backup, or to the package without
+switches: another write, with its own go-ahead. Results go in the issue, and the spec's "Not verified yet" list is updated.
 
 ## The first seconds after play
 

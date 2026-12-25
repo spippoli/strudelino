@@ -73,7 +73,9 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         lr[2 * i] = (int32_t)(mix_left[i] * gain_now);
         lr[2 * i + 1] = (int32_t)(mix_right[i] * gain_now);
     }
-    record(lr, n);
+    if (numbered)                        /* (bench.c) */
+        number_frames(usb_out, n);
+    record(lr, usb_out, n);
     to_speaker(lr, n);
     block_ends();
 }

@@ -591,7 +591,7 @@ static void link_init(void) { firmware_version(); }
 static uint32_t plain_kept[256], plain_n;
 static char notes_kept[64][512];
 static uint32_t notes_n;
-static int record_start(const char *path, int bytes);
+static int record_start(const char *path, int bytes, int usb);
 static void record_stop(void);
 
 static void note_read(uint32_t part, uint32_t time, uint32_t sound, uint32_t pitch, uint32_t duration,
@@ -619,6 +619,7 @@ static void note_read(uint32_t part, uint32_t time, uint32_t sound, uint32_t pit
  *   device_time TICKS  Device time from now on, as if the Device had been on that long, then "ok"
  *   record FILE        what the app plays into FILE (notes.c), "record stop" to end it, then "ok"
  *   record24 FILE      the same with the app's own 24 bits, for measurements
+ *   record_usb FILE    what a computer records over USB
  *   stereo 0|1         supersaws in mono, as with one working core, or in stereo, as with two, then "ok"
  *   cores 1|2          one core from now on, as if the second had failed between two blocks, or both again, then "ok"
  *   core2 WHAT         the second core's next jobs, then "ok". "later": they run after the first core's share, and not before it
@@ -686,10 +687,10 @@ int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, c
             printf("FAIL queue: not a frame of ours: %s\n", value);
             return 1;
         }
-    } else if (!strcmp(what, "record") || !strcmp(what, "record24")) {
+    } else if (!strcmp(what, "record") || !strcmp(what, "record24") || !strcmp(what, "record_usb")) {
         if (!strcmp(value, "stop"))
             record_stop();
-        else if (!record_start(value, what[6] ? 3 : 2)) {
+        else if (!record_start(value, what[6] == '2' ? 3 : 2, what[6] == '_')) {
             printf("FAIL record: cannot write %s\n", value);
             return 1;
         }

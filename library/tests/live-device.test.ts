@@ -997,7 +997,7 @@ test('lino.latencyMs() shifts the whole song while playing, refuses a value out 
       pressed.push(device.time);
       await s.evaluate(LOAD + line + PATTERN);
       if (!k) await s.connected();
-      if (!k) await wait(2000); // (the clock settles)
+      if (!k) await wait(12_000); // (the clock settles, and most of how late Chrome says that its sound is heard: src/output.ts)
       if (ms === undefined) {
         assert.match((await s.evalError()) ?? '', /lino\.latencyMs\(\) takes a number of milliseconds from -100 to 1000/);
       } else {
@@ -1017,8 +1017,8 @@ test('lino.latencyMs() shifts the whole song while playing, refuses a value out 
     for (const [k, places] of placed.entries()) {
       assert.ok(places.length >= 3, `stage ${k}: ${places.length} notes`);
       const shift = median(places) - base;
-      // (the shifts differ by 30 ms at least; the simulator's clock may wander by a few ms over the stages)
-      assert.ok(Math.abs(shift - expected[k]!) <= 10, `stage ${k}: the notes ${shift} ms later, not ${expected[k]}`);
+      // (the shifts differ by 30 ms at least. For half a minute Chrome's answers still move by some ms, and the notes follow them)
+      assert.ok(Math.abs(shift - expected[k]!) < 15, `stage ${k}: the notes ${shift} ms later, not ${expected[k]}`);
       for (const p of places) assert.ok(Math.abs(p - base - expected[k]!) <= JUMP_MS, `stage ${k}: a note ${p - base} ms later`);
     }
     assert.deepEqual(await s.problems(), []);

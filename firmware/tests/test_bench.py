@@ -1,6 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The switches of bench.c, which the simulator has as the package for the checks on the FM-1. bench/tell.py uses them."""
+import array
+import json
+import re
+import subprocess
+import sys
+import tempfile
 import unittest
+import wave
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import sound
 from reference_sounds import REFERENCES, render
@@ -10,8 +19,14 @@ from test_late import crowd, work
 from test_link import BUILD, Device
 from test_notes import RATE
 
-NAMES = ["ceiling", "take_oldest", "old_fuzz", "guarded", "one_core", "fail_second", "redraw", "limited", "delay_move"]
-FIRSTS = [CEILING, 0, 0, 1, 0, 0, 0, 1, 20]
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.append(str(ROOT / "bench"))
+import listen  # noqa: E402
+import load  # noqa: E402
+from device import COSTS, Simulated  # noqa: E402
+
+NAMES = ["ceiling", "take_oldest", "old_fuzz", "guarded", "one_core", "fail_second", "redraw", "limited", "delay_move", "numbered"]
+FIRSTS = [CEILING, 0, 0, 1, 0, 0, 0, 1, 20, 0]
 
 
 def switch(name=None, value=0, which=None):
@@ -87,26 +102,85 @@ class Switches(unittest.TestCase):
             self.assertEqual((late > 0, dropped > 0), (not guarded, bool(guarded)))
 
 
+class Costs(unittest.TestCase):
+    """The table that the budget counts with can change in the package for the checks: one install does for a whole check."""
+
+    def test_it_is_told_changed_and_put_back(self):
+        device = Simulated()
+        self.addCleanup(device.end)
+        device.wait(0.02)
+        table = {name: int(cost) for name, cost, _ in COSTS}
+        self.assertEqual(device.table(), table)
+        for name in ("FIXED", "KICK", "REVERB"):
+            self.assertEqual(device.table({name: 1000}), {**table, name: 1000})
+        self.assertEqual(device.table({}), table)
+
+    def test_the_budget_counts_with_it(self):
+        notes = [note(0, 40 + k, 0.3, 0.05, sound="triangle") for k in range(30)]
+        taken = []
+        for cost in (190, 600):
+            at = [name for name, *_ in COSTS].index("TRIANGLE") + 1
+            frame = bytes([0xF0, 0x7D, 0x43, at, cost >> 7, cost & 127, 0xF7])
+            _, out = record(f"bench_cost_{cost}", notes, 400, ("sysex " + frame.hex(" "),))
+            taken.append(len(taken_in(out)))
+            self.assertLessEqual(max(max(loads(out)[c]) for c in (0, -1)), CEILING)
+        self.assertEqual(taken[0], 0)
+        self.assertGreater(taken[1], 5)
+
+
 class Scripts(unittest.TestCase):
+    def test_the_frames_lost_by_a_recording_are_found(self):
+        with tempfile.TemporaryDirectory() as folder:
+            device = Simulated()
+            self.addCleanup(device.end)
+            device.switch("numbered", 1)
+            device.wait(0.1)
+            path = Path(folder) / "a.wav"
+            stop = device.record(path)
+            device.wait(2)
+            self.assertEqual(stop(), "")
+            self.assertEqual(load.breaks(path), [])
+            left, right = load.frames(path)
+            self.assertLess(max(left), 32768 / 100, "very quiet, for who may be listening")
+            both = [x for pair in zip(left, right) for x in pair]
+            for gone in (1, 44, 256, 251 * 7, 20000):
+                with wave.open(str(path), "wb") as w:
+                    w.setparams((2, 2, 44100, 0, "NONE", ""))
+                    w.writeframes(array.array("h", both[:2 * 30000] + both[2 * (30000 + gone):]).tobytes())
+                self.assertEqual(load.breaks(path), [(round(30000 / load.RATE, 2), gone)])
+
+    def test_every_step_of_the_listening_plays_and_the_first_is_the_loudest(self):
+        def loudest(step):
+            with tempfile.TemporaryDirectory() as out:
+                tape = Path(out) / "a.wav"
+                r = subprocess.run([sys.executable, ROOT / "bench" / "listen.py", "play", step.name, out, "--sim", "--tape", tape],
+                                   capture_output=True, text=True, timeout=120)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertIn(step.asks, r.stdout)
+                left, right = load.frames(tape)
+            self.assertAlmostEqual(len(left) / RATE, listen.lasts(step), delta=0.1 * listen.lasts(step) + 1)
+            half = RATE // 2
+            return max(sum(x * x for side in (left, right) for x in side[a:a + 2 * half]) for a in range(0, len(left) - half, half)) ** 0.5
+
+        with ThreadPoolExecutor(8) as pool:
+            level, *others = pool.map(loudest, listen.STEPS)
+        for step, found in zip(listen.STEPS[1:], others):
+            with self.subTest(step.name):
+                self.assertGreater(found, 0)
+                self.assertLessEqual(found, 1.06 * level)      # (half a dB)
+
     def test_the_measure_of_every_cost_finds_the_table(self):
         # (the simulator's processor takes what the table says)
-        import json
-        import re
-        import subprocess
-        import sys
-        import tempfile
-        from pathlib import Path
-        root = Path(__file__).resolve().parents[2]
         with tempfile.TemporaryDirectory() as out:
-            r = subprocess.run([sys.executable, root / "bench" / "load.py", "costs", out, "--sim"], capture_output=True, text=True, timeout=120)
+            r = subprocess.run([sys.executable, ROOT / "bench" / "load.py", "costs", out, "--sim"], capture_output=True, text=True, timeout=120)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             found = json.loads((Path(out) / "costs.json").read_text())
         self.assertEqual(found["not valid"], [])
         for name, row in found["rows"].items():
             with self.subTest(name):
                 self.assertAlmostEqual(row["measured"], row["table"], delta=0.03)
-        script = (root / "bench" / "load.py").read_text()
-        for name in re.findall(r"^    X\((\w+),", (root / "firmware" / "costs.c").read_text(), re.M):
+        script = (ROOT / "bench" / "load.py").read_text()
+        for name in re.findall(r"^    X\((\w+),", (ROOT / "firmware" / "costs.c").read_text(), re.M):
             self.assertTrue(f'"{name}"' in script, f"{name} is measured too")
 
 

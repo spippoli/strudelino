@@ -3,6 +3,8 @@
 script without one. Both read our frames, fm1-base's development readout (firmware/late.c) and the switches of the package that
 `make package-bench` builds (firmware/bench.c)."""
 import re
+import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -16,6 +18,7 @@ from protocol import answer, bundle, goodbye, hello, read  # noqa: E402
 PORT = "Strudelino FM-1"
 SESSION = 5466                           # any number but 0; this one is easy to tell from a page's in a trace
 TICKS_PER_S = 4000                       # Device time: ticks of 0.25 ms (protocol.md, section 3)
+COSTS = re.findall(r"^    X\((\w+), (\d+), (MEASURED|ESTIMATED)\)", (FIRMWARE / "costs.c").read_text(), re.M)   # (name, cost, how)
 SWITCHES = re.findall(r"^    X\((\w+), (\d+), \"(.*)\"\)", (FIRMWARE / "bench.c").read_text(), re.M)   # (name, at the start, what)
 
 
@@ -25,7 +28,7 @@ class Device:
     def __init__(self):
         self.time = None                 # (Device ticks, our seconds) at the last question
         self.status, self.welcome = [], None
-        self.lines, self.values = [], None
+        self.lines, self.values, self.costs = [], None, None
         self.seq = 0
 
     def heard(self, frame, at):
@@ -34,6 +37,9 @@ class Device:
         elif frame[1:3] == b"\x7d\x42":
             b = frame[3:-1]
             self.values = {name: b[2 * k] << 7 | b[2 * k + 1] for k, (name, *_) in enumerate(SWITCHES) if 2 * k + 1 < len(b)}
+        elif frame[1:3] == b"\x7d\x43":
+            b = frame[3:-1]
+            self.costs = {name: b[2 * k] << 7 | b[2 * k + 1] for k, (name, *_) in enumerate(COSTS) if 2 * k + 1 < len(b)}
         elif frame[1:3] == b"\x7d\x55":
             f = read(frame)
             if f.get("type") in ("welcome", "question"):
@@ -109,6 +115,21 @@ class Device:
         self.until(lambda: self.values, 2, "No switches: the FM-1 does not run the package that `make package-bench` builds")
         return self.values
 
+    def table(self, costs=None):
+        """The table of costs that the budget counts with, by name: first back to the one of costs.c, then with these. None only asks."""
+        def ask(which, value=0):
+            self.costs = None
+            self.send(bytes([0xF0, 0x7D, 0x43, which, value >> 7 & 127, value & 127, 0xF7]))
+            self.until(lambda: self.costs, 2, "No table: the FM-1 does not run the package that `make package-bench` builds, of this stage")
+            return self.costs
+        if costs is None:
+            return ask(0)
+        now = ask(127)
+        for k, (name, *_) in enumerate(COSTS):
+            if name in costs and costs[name] != now[name]:
+                ask(k + 1, costs[name])
+        return ask(0)
+
 
 LOAD = {"load": r"^load n (\d+) avg (\d+) worst (\d+)$", "plan": r"^plan avg (\d+) worst (\d+)$",
         "second": r"^second avg (\d+) worst (\d+)$", "cost": r"^cost first (\d+) second (\d+)$",
@@ -138,6 +159,19 @@ class Fm1(Device):
     def send(self, frame):
         self.out.send(self.mido.Message("sysex", data=list(frame[1:-1])))
 
+    def record(self, path):
+        """The FM-1's USB audio into a WAV, until the function that this returns is called: it says what went wrong at the computer."""
+        tape = subprocess.Popen(["arecord", "-D", "hw:CARD=FM1,DEV=0", "-f", "S16_LE", "-r", "44100", "-c", "2", str(path)],
+                                stderr=subprocess.PIPE, text=True)
+
+        def stop():
+            if tape.poll() is not None:
+                return "it ended by itself: " + tape.stderr.read().strip()
+            tape.send_signal(signal.SIGINT)      # (so that arecord ends the file well)
+            said = tape.communicate(timeout=10)[1]
+            return f"{said.count('overrun')} overruns" if "overrun" in said else ""
+        return stop
+
     def wait(self, s):
         end = self.now() + s
         while True:
@@ -162,11 +196,31 @@ class Simulated(Device):
         self.p.stdin.write(f"expect slow {slow}\n")
         self.p.stdout.readline()
 
+    def end(self):
+        self.p.stdin.write("quit\n")
+        self.p.communicate()
+        self.folder.cleanup()
+
     def now(self):
         return self.ms / 1000
 
     def send(self, frame):
         self.p.stdin.write(f"sx {bytes(frame).hex().upper()}\n")
+
+    def record(self, path):
+        short = Path(self.folder.name) / "usb.wav"        # (it takes 63 letters)
+        self.p.stdin.write(f"expect record_usb {short}\n")
+        if (line := self.p.stdout.readline().strip()) != "ok":
+            sys.exit(line)
+
+        def stop():
+            self.p.stdin.write("expect record stop\n")
+            if self.p.stdout.readline().strip() != "ok":
+                return "it did not end"
+            if str(path) != "/dev/null":
+                shutil.copyfile(short, path)
+            return ""
+        return stop
 
     def wait(self, s):
         end = self.ms + max(1, round(1000 * s))

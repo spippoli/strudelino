@@ -359,8 +359,10 @@ static int part_sounds(uint32_t part)
 #define NOTICE (FADE + SHIFT)            /* frames before a note at which the voices it takes begin to fade */
 #define SHIFT 1u                         /* the timeline can still move a note by this, from one block to the next */
 _Static_assert(CEILING == 7500u, "the switch in bench.c starts there too");
+#if !BENCH                               /* (there they can change) */
 _Static_assert(COST_SECOND <= COST_ALWAYS, "the first core has the least room");
 _Static_assert(COST_MOST + COST_WHOLE_FUZZ + COST_DUCK + COST_DRUMS + COST_EFFECTS <= CEILING - COST_ALWAYS - COST_SECOND, "the dearest note fits, alone");
+#endif
 _Static_assert(VOICES <= 256u, "voice.together counts them");
 
 #ifdef PLAT_HOST
@@ -1396,7 +1398,7 @@ static void share_after(uint32_t sends)
             last[n].cost = works[p] * (COST_WHOLE_FUZZ + COST_DUCK) / block.frames, last[n++].core = &block.fuzz_core[p];
     for (i = 0; i < SENDS; i++)
         if (sends >> i & 1u)
-            last[n].cost = effect_cost[i], last[n++].core = &block.effect_core[i];
+            last[n].cost = effect_cost(i), last[n++].core = &block.effect_core[i];
     for (mask = 1u << n; mask--;) {      /* (all on the second core first, as the first has more to do besides) */
         uint32_t cost[CORES] = {block.drums ? COST_DRUMS : 0u, 0};
         for (i = 0; i < n; i++)
@@ -1709,7 +1711,7 @@ static void notes_render(float *left, float *right, uint32_t frames)
  * has none. "record FILE" starts, "record stop" ends it (link.c's app_host_cmd). 16 bits, or with "record24 FILE" the
  * app's own 24, unchanged: 16 bits have more noise of their own than the Synth may have (tests/limits.py). */
 static FILE *recording;
-static int record_bytes;                 /* a sample's: 2 or 3 */
+static int record_bytes, record_usb;     /* a sample's: 2 or 3; the USB recording, not what the app plays */
 
 static void record_word(uint32_t v, int bytes)
 {
@@ -1728,12 +1730,12 @@ static void record_header(void)
     fwrite("data", 1, 4, recording), record_word(recorded * frame, 4);
 }
 
-static int record_start(const char *path, int bytes)
+static int record_start(const char *path, int bytes, int usb)
 {
     if (recording)
         return 0;
     recording = fopen(path, "wb");
-    recorded = 0, record_bytes = bytes;
+    recorded = 0, record_bytes = bytes, record_usb = usb;
     if (recording)
         record_header();
     return recording != 0;
@@ -1748,13 +1750,14 @@ static void record_stop(void)
     recording = 0;
 }
 
-static void record(const int32_t *lr, uint32_t n)
+static void record(const int32_t *lr, const int32_t *usb, uint32_t n)
 {
     uint32_t i;
     if (!recording)
         return;
     for (i = 0; i < 2u * n; i++)
-        record_word(record_bytes == 3 ? (uint32_t)lr[i]
+        record_word(record_usb ? (uint32_t)((usb[i] + 128) >> 8)       /* (as the FM-1 sends it) */
+                    : record_bytes == 3 ? (uint32_t)lr[i]
                                       : (uint32_t)(int16_t)((float)lr[i] / 8388608.0f * 32767.0f), record_bytes);
     recorded += n;
 }
@@ -1813,5 +1816,5 @@ static int notes_host_cmd(const char *what, const char *value, const char *more)
     return 1;
 }
 #else
-#define record(lr, n) ((void)0)
+#define record(lr, usb, n) ((void)0)
 #endif

@@ -61,10 +61,8 @@ Plug in the FM-1, open strudel.cc in Chrome or Edge, and start your code with th
 await import('https://cdn.jsdelivr.net/npm/strudelino@VERSION')
 ```
 
-`VERSION` is an exact version of the Library. The only one published so far is the trial `0.0.1-trial.1`, which is older
-than parts of this guide: it plays only `sawtooth`, has no `all(lino)`, no notice of newer versions, and does not find
-the Device again after the cable is pulled. Until the next version is published, the Library of this repository is built
-with `npm run build` in `library/`.
+`VERSION` is an exact version of the Library. The one that goes with this guide is the trial `0.0.1-trial.2`. The older
+`0.0.1-trial.1` plays only `sawtooth`, has no `all(lino)`, and does not find the Device again after the cable is pulled.
 
 - **Single quotes only.** Strudel reads text in double quotes or backticks as mini-notation.
 - **MIDI permission.** The first time, Chrome asks whether strudel.cc may use MIDI devices. Allow it: the Library needs
@@ -74,7 +72,7 @@ with `npm run build` in `library/`.
 Press Ctrl+Enter. Strudel's log (the console panel under the editor) then says:
 
 ```text
-[lino] Connected to the Device: Strudelino FM-1 firmware a development build, protocol 0.1, Library 0.0.1-trial.1.
+[lino] Connected to the Device: Strudelino FM-1 firmware a development build, protocol 0.1, Library 0.0.1-trial.2.
 ```
 
 with the versions of the firmware (a firmware built from this repository is "a development build"), of the protocol
@@ -707,6 +705,6 @@ If the check fails, nothing is said.
   [sounds](#5-sounds): no drums, FM or other effects yet.
 - From about 4 to 44 notes at once, by [what each one uses](#how-many-notes-at-once).
 - The FM-1's knobs, buttons and screen do not act on the code yet, and its keys play only their own sawtooth.
-- No release: the firmware is installed with the developers' tools, and the only published Library is a trial.
+- No release: the firmware is installed with the developers' tools, and the published Libraries are trials.
 
 What comes next, and in which order: the [spec of the first release](spec/first-release.md).

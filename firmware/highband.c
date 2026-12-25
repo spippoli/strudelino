@@ -22,9 +22,9 @@ struct highband { float high[2], band[2]; };       /* the integrators */
 
 /* --------------------------------------------------------------- main loop --- */
 /* k: 1 over the resonance, as a ratio */
-static struct two_poles two_poles(float hz, float k)
+static struct two_poles two_poles(float hz, float k, float rate)
 {
-    float g = fm_tanf(FM_PI * hz / AUDIO_RATE), a1 = 1.0f / (1.0f + g * (g + k));
+    float g = fm_tanf(FM_PI * hz / rate), a1 = 1.0f / (1.0f + g * (g + k));
     return (struct two_poles){k, a1, g * a1, g * g * a1};
 }
 
@@ -33,9 +33,9 @@ static void highband_note(struct highband_note *s, const struct controls *c)
     s->high = c->hpf > 0.0f;
     s->band = c->bpf > 0.0f && c->bpq > 0.0f;      /* at bpq 0 Web Audio's band is everything */
     if (s->high)
-        s->high_at = two_poles(c->hpf, fm_db2lin(-c->hpq));   /* (Web Audio takes this one in dB, */
+        s->high_at = two_poles(c->hpf, fm_db2lin(-c->hpq), AUDIO_RATE);   /* (Web Audio takes this one in dB, */
     if (s->band)
-        s->band_at = two_poles(c->bpf, 1.0f / c->bpq);        /* and this one as a ratio) */
+        s->band_at = two_poles(c->bpf, 1.0f / c->bpq, AUDIO_RATE);        /* and this one as a ratio) */
 }
 
 /* --------------------------------------------------------- audio interrupt --- */

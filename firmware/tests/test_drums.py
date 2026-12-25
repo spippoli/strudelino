@@ -5,6 +5,7 @@ import itertools
 import math
 import random
 import unittest
+from concurrent.futures import ProcessPoolExecutor
 
 import limits
 import protocol
@@ -39,6 +40,14 @@ EVERY = list(itertools.product(range(4), SOUNDS))
 
 def hit(ms, name, gain=1, duration=0, **controls):
     return ms, protocol.note(round(4 * (START_MS + ms)), 0, duration, gain, sound=name, part=0, **controls)
+
+
+def volumes(job):
+    """How far from its own volume, in dB, distort takes a hit."""
+    kit, name, gain = job
+    plain, *dirty = (energy(play(f"drum_volume_{kit}_{name}_{gain}", [hit(0, name, gain, kit=kit, **c)], 3900)[0])
+                     for c in ({}, *({"distort": d} for d in (0, 1, 2, 3))))
+    return [e - plain for e in dirty]
 
 
 def energy(x):
@@ -174,6 +183,32 @@ class Notes(unittest.TestCase):
             for x, share in ((left, math.cos(pan * math.pi / 2)), (right, math.sin(pan * math.pi / 2))):
                 self.assertAlmostEqual(sound.rms(x) / sound.rms(whole), share, delta=0.02)
 
+    def test_the_high_pass_is_strudels_at_the_rate_of_each_drum(self):
+        # (quiet, so that the Part's saturation adds nothing. An hpq is not a drum's)
+        for name, hz in (("sd", 3000), ("cp", 1200), ("cr", 7000)):
+            plain, high = sound.spectra(*(play("drum_hpf", [hit(0, name, 0.02, **c)], 250)[0][:8192] for c in ({}, {"hpf": hz, "hpq": 20})))
+            for f in (hz / 2, hz / 1.4, hz, 2 * hz):
+                with self.subTest(name, f=f):
+                    w, w0, q = 2 * math.pi * f / RATE, 2 * math.pi * hz / RATE, 10 ** (1 / 20)
+                    z, alpha, c = complex(math.cos(w), -math.sin(w)), math.sin(w0) / (2 * q), math.cos(w0)
+                    want = abs((1 + c) / 2 * (1 - z) ** 2 / (1 + alpha - 2 * c * z + (1 - alpha) * z * z))
+                    a, b = (sum(x[round(0.97 * f / RATE * 8192):round(1.03 * f / RATE * 8192) + 1]) for x in (plain, high))
+                    found = math.sqrt(b / a)
+                    self.assertAlmostEqual(20 * math.log10(found / want), 0, delta=1)
+
+    def test_delay_and_room_take_a_hit_after_its_postgain_wherever_its_pan_is(self):
+        def sent(name, **c):
+            left, right, _ = play("drum_send", [hit(0, "rim", 0.3, delaytime=0.3, delayfeedback=0, roomsize=1, **c)], 700)
+            return [p - q for p, q in zip(left, play("drum_unsent", [hit(0, "rim", 0.3, **{k: v for k, v in c.items() if k in ("pan", "postgain")})], 700)[0])]
+        dry = at(play("drum_unsent", [hit(0, "rim", 0.3)], 100)[0], 0)
+        whole = sent("delay", delay=0.5)
+        self.assertAlmostEqual(sound.rms(at(whole, 0.3)) / sound.rms(dry), 0.5, delta=0.06)
+        self.assertAlmostEqual(sound.rms(at(sent("delay", delay=0.5, postgain=0.5), 0.3)) / sound.rms(at(whole, 0.3)), 0.5, delta=0.02)
+        self.assertAlmostEqual(sound.rms(at(sent("delay", delay=0.5, pan=1), 0.3)) / sound.rms(at(whole, 0.3)), 1, delta=0.02)
+        rooms = [sound.rms(at(sent("room", room=r), 0.1, 0.3)) for r in (0.8, 0.4)]
+        self.assertGreater(rooms[0], 1e-4)
+        self.assertAlmostEqual(rooms[1] / rooms[0], 0.5, delta=0.01)
+
     def test_what_drums_do_not_have_is_ignored(self):
         whole = play("drum_plain", [hit(0, "sd")], 300)[:2]
         ignored = {"attack": 0.1, "sustain": 0.1, "release": 1, "lpf": 300, "bpf": 300, "fuzz": 1, "vib": 5, "penv": 12, "fm": 3, "drift": 50, "unison": 7,
@@ -187,6 +222,17 @@ class Notes(unittest.TestCase):
             with self.subTest(name, part=part):
                 x = play("drum_part", [(0, protocol.note(4 * START_MS, 57, 0.2, 1, sound=name, part=part))], 300)[0]
                 self.assertEqual(sound.peak(x), 0)
+
+    def test_the_shared_example_of_the_controls(self):
+        frame, meaning = protocol.example("a distorted kick, a hat through the high-pass, a clap into the delay and the reverb")
+        mine = [hit(0, r["sound"], None, **r["controls"]) for r in meaning["records"]]
+        records, k = [], 7
+        while k < len(frame) - 2:
+            length = 3 + (frame[k + 1] << 7 | frame[k + 2])
+            records.append([*frame[k:k + 4], *protocol.u14(4 * START_MS), *frame[k + 6:k + length]])
+            k += length
+        self.assertEqual(len(records), 3)
+        self.assertEqual(play("drum_shared", [(0, r) for r in records], 900)[:2], play("drum_shared_mine", mine, 900)[:2])
 
     def test_the_shared_example_plays_every_sound(self):
         records = protocol.example("every drum sound once, in the four Kits; natural length unless decay or clip")[1]["records"]
@@ -202,6 +248,42 @@ class Notes(unittest.TestCase):
         self.assertGreater(sound.rms(x), sound.rms(silent))
 
 
+class Distortion(unittest.TestCase):
+    def test_it_keeps_the_volume(self):
+        jobs = [(kit, name, gain) for kit, name in EVERY for gain in (0.4, 0.8)]
+        with ProcessPoolExecutor() as pool:
+            for job, off in zip(jobs, pool.map(volumes, jobs)):
+                with self.subTest(job):
+                    self.assertLess(max(map(abs, off)), 2.2)
+
+    def test_it_acts_on_its_hit_only(self):
+        # the hat on the other side is the same to the bit
+        hats = [hit(125 * k, "hh", 0.5, pan=1) for k in range(1, 5)]
+        kick = lambda **c: [hit(0, "bd", pan=0, **c), hit(250, "bd", pan=0, **c)]
+        (soft, plain), (hard, beside) = (play("drum_beside", sorted(hats + kick(**c), key=lambda n: n[0]), 700)[:2] for c in ({}, {"distort": 3}))
+        self.assertGreater(max(abs(p - q) for p, q in zip(soft, hard)), 0.02)
+        self.assertLess(max(abs(p - q) for p, q in zip(plain, beside)), 1e-6)
+
+    def test_its_volume_and_shape(self):
+        base = play("drum_dirt", [hit(0, "sd", 0.2, distort=2)], 300)[0]
+        half = play("drum_dirt", [hit(0, "sd", 0.2, distort=2, distortvol=0.5)], 300)[0]
+        self.assertAlmostEqual(energy(half) - energy(base), 20 * math.log10(0.5), delta=0.2)
+        shape = play("drum_dirt", [hit(0, "sd", 0.2, shape=math.tanh(1))], 300)[0]   # (a drive of exp(2))
+        self.assertAlmostEqual(energy(shape), energy(base), delta=0.05)
+
+    def test_it_neither_clicks_nor_leaves_anything_at_0_hz(self):
+        for kit, name in EVERY:
+            for more in ({}, {"decay": 0.08}, {"decay": 0.3, "hpf": 200}):
+                with self.subTest(name, kit=kit, **more):
+                    left, right, _ = play("drum_dirty", [hit(50, name, distort=3, kit=kit, **more)], 4300)
+                    self.assertEqual(sound.clipped(left, right), 0)
+                    first, last = (f(i for i, s in enumerate(left) if abs(s) > 1e-5) for f in (min, max))
+                    loud = highs(left[first:last])
+                    self.assertLess(highs(left[last - 1000:last + 100]), 0.05 * loud, "at the end")
+                    self.assertLess(highs(left[first - 100:first + 20]), 1.05 * highs(left[first:first + 2000]), "at the start")
+                    self.assertLess(abs(sum(left)) / RATE, 1e-4)
+
+
 class Budget(unittest.TestCase):
     def test_each_costs_what_the_table_says(self):
         for kit, name in EVERY:
@@ -209,6 +291,20 @@ class Budget(unittest.TestCase):
                 out = play("drum_cost", [hit(0, name, kit=kit)], 40, (*OPEN, "cores 1"))[2]
                 own = COSTS[MODEL[name]] + COSTS["HIT"] + (0 if MODEL[name] == "METAL" else COSTS["ONCE"])
                 self.assertEqual(loads(out)[-1][0], ALWAYS + COSTS["DRUMS"] + MIX + own)
+
+    def test_its_filters_cost_twice_as_much_at_twice_the_rate(self):
+        for name in ("lt", "rim", "cp", "oh"):
+            loads_with = [loads(play("drum_filters", [hit(0, name, **c)], 40, (*OPEN, "cores 1"))[2])[-1][0]
+                          for c in ({}, {"hpf": 300}, {"distort": 1}, {"shape": 0.2, "hpf": 300})]
+            high, dirt = COSTS["HIT_HIGHPASS"], COSTS["HIT_DISTORT"]
+            rate = 1 if name == "oh" else 2
+            self.assertEqual([n - loads_with[0] for n in loads_with], [0, rate * high, rate * dirt, rate * (high + dirt)], name)
+
+    def test_with_the_same_pan_and_sends_they_are_mixed_once(self):
+        def many(**c):
+            return loads(play("drum_sends", [hit(0, n, delay=0.2, room=0.1, **{k: v * i for k, v in c.items()}) for i, n in enumerate(SOUNDS)], 20,
+                              (*OPEN, "cores 1"))[2])[-1][0]
+        self.assertEqual(many(pan=0.1) - many(), 10 * (MIX + 2 * COSTS["SEND"]))
 
     def test_with_the_same_pan_they_are_mixed_once(self):
         same, apart = (loads(play("drum_mix", [hit(0, n, pan=p * k) for k, n in enumerate(SOUNDS)], 20, (*OPEN, "cores 1"))[2])[-1][0]
@@ -221,7 +317,8 @@ class Budget(unittest.TestCase):
 
             def one(ms):
                 if dice.random() < 0.6:
-                    return hit(ms, dice.choice(SOUNDS), 0.3, dice.choice((0, 0, 0.05)), pan=dice.choice((0.5, dice.random())))
+                    return hit(ms, dice.choice(SOUNDS), 0.3, dice.choice((0, 0, 0.05)), pan=dice.choice((0.5, dice.random())),
+                               **({"distort": 2, "hpf": 100} if dice.random() < 0.3 else {}), **({"delay": 0.2} if dice.random() < 0.2 else {}))
                 return note(ms, dice.randrange(33, 80), dice.choice((0.05, 0.4)), 0.2, part=dice.randrange(1, 5), lpf=900,
                             sound=dice.choice(("sawtooth", "supersaw", "fm")), release=dice.choice((0.01, 0.6)), fm=2,
                             **({"fuzz": 0.4} if dice.random() < 0.1 else {}))

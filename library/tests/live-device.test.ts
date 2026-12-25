@@ -594,7 +594,7 @@ test("the guide's drums reach the drum Part, and take no Part of the synths", as
       await device.stopRecording();
       const notes = sent(device, s.index, from);
       const drums = notes.filter((n) => n.part === 0);
-      assert.ok(drums.length >= 4, `${code}: ${drums.length} hits`);
+      assert.ok(drums.length >= 2, `${code}: ${drums.length} hits`);
       assert.deepEqual([...new Set(notes.filter((n) => n.part).map((n) => n.part))], [1], code);
       assert.equal(drums.every((n) => n.duration === 0), !code.includes('clip'), code);
       assert.ok(recording.rms(recording.read(file).x) > 0.003, `${code}: it sounds`);

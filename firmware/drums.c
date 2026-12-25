@@ -12,13 +12,17 @@
  * `decay` and `clip` ask for. All the hits together go through one more saturation, the Part's (drums_out). It leans to one side, so what
  * it leaves at 0 Hz is taken away after it.
  *
- * Included by app.c, after lowpass.c, whose halfband filter it shares. */
+ * hpf and distort (protocol.md, section 8) act on a hit before it comes back to the audio rate, so they need no way there and back of
+ * their own.
+ *
+ * Included by app.c, after distort.c: it shares its clip, and the other filters. */
 
 #define DRUM_UNIT (NOTE_LEVEL / 0.4f)    /* 1 in here, before the limiter: as loud against a note of the Synth as in the prototype */
 #define DRUM_FRAMES 16u                  /* a hit's envelopes move in straight lines this long: 0.4 ms */
 #define DRUM_ENDS 7.6f                   /* time constants after which a hit has fallen by 66 dB, and ends */
 #define DRUM_BRIGHT 0.55f                /* of the snare's noise above its band */
 #define DRUM_DULL 9000.0f                /* Hz, where the metal's highs begin to fall */
+#define DRUM_TAIL 0.1f                   /* what is left of a hit when only its tail is, which nobody misses */
 #define DRUM_PART_DRIVE 2.5f             /* the Part's saturation: into it, */
 #define DRUM_PART_LEAN 0.25f             /* off its middle, */
 #define DRUM_PART_LEVEL 0.4f             /* and out of it */
@@ -108,6 +112,8 @@ struct drum {                            /* a hit that sounds: a voice's, in a s
     uint32_t left;                       /* frames of the line to go */
     float G, D, low, middle, dull, dulls;   /* the noise's filter; the metal's first one */
     float down[4][2];                    /* the halfband filter's, back to the audio rate */
+    float high[2], x, s;                 /* the note's high-pass, and its clip's last sample */
+    float quiet, quiet_by;               /* how much of a distorted hit goes out, as it gets quiet (DISTORT_QUIET) */
 };
 
 static struct {                          /* the drum Part, the audio interrupt's own */
@@ -135,6 +141,42 @@ static float drum_length(const struct drum_sound *s)
     }
 }
 
+/* How hard a drum goes into its own saturation at its loudest, squared; that of a metal one, which has none, is its power. */
+static float drum_power(const struct drum_sound *s)
+{
+    switch (s->model) {
+    case D_KICK: return 0.5f * s->drive * s->drive;
+    case D_SNARE: return 0.5f * s->drive * s->drive * (1.0f + s->second_level * s->second_level) + 0.25f * s->noise * s->noise;
+    case D_CLAP: return 0.035f * s->noise * s->noise;       /* (little of its noise is in the band) */
+    default: return 0.007f + 0.05f * s->second_level * s->second_level;
+    }
+}
+
+/* The energy of a sound that falls from this power through a clip, but for the time it takes: out of the clip it is x / (1 + x).
+ * fades: it goes out as DISTORT_QUIET says. */
+static float drum_energy(float power, int fades)
+{
+    const float quiet = 1.0f / (DISTORT_QUIET * DISTORT_QUIET);
+    float low = power * quiet;
+    return fades ? fm_logf((1.0f + power) / (1.0f + low)) + low / (1.0f + low) : fm_logf(1.0f + power);
+}
+
+/* distort on a hit, into which it goes as a sample does in Strudel, where a loud one reaches 1. Its volume, which is its energy, stays that
+ * of the hit without it. Two clips in a row are one, with the squares of their drives added up. */
+static void drum_distort(struct distort_note *n, const struct controls *c, const struct drum_sound *s)
+{
+    float drive = distort_drive(c), into = c->gain * drive * s->level, more = into * into, power = drum_power(s), kept;
+    n->on = drive > 0.0f;
+    if (!n->on)
+        return;
+    if (s->model == D_METAL)
+        kept = more * power / fm_maxf(drum_energy(more * power, 1), 1e-9f);
+    else
+        kept = (1.0f + more) * drum_energy(power, 0) / drum_energy((1.0f + more) * power, 1);
+    n->drive = c->gain * drive;
+    n->level = c->distortvol * fm_sqrtf(kept) / drive;
+}
+
 /* --------------------------------------------------------- audio interrupt --- */
 static float drum_clip(float x)          /* x (27 + x*x) / (27 + 9 x*x), which reaches 1 at 3 */
 {
@@ -151,7 +193,12 @@ static uint32_t drum_step(float hz, float rate) { return (uint32_t)(int32_t)(hz 
 /* How strong what is left of a hit is, 1 at its start. */
 static float drum_left(const struct drum *d)
 {
-    return d->sound->model == D_KICK ? d->body : d->sound->model == D_SNARE ? fm_maxf(d->body, d->noise) : d->noise;
+    switch (d->sound->model) {
+    case D_KICK: return d->body;
+    case D_SNARE: return fm_maxf(d->body, d->noise);
+    case D_CLAP: return d->body == 1.0f ? 1.0f : d->noise;   /* (its tail has not begun) */
+    default: return d->noise;
+    }
 }
 
 /* The next straight line of its envelopes and its pitch. */
@@ -161,6 +208,7 @@ static void drum_line(struct drum *d)
     float samples = (float)(DRUM_FRAMES * drum_rate(s)), rate = AUDIO_RATE * (float)drum_rate(s);
     float body = d->body, noise = d->noise, noisy = s->noise * (s->model == D_METAL ? 1.0f : 1.41421356f);   /* (as strong at twice the rate) */
     float hz = s->hz * (1.0f + s->drop[0] * d->drop[0] + s->drop[1] * d->drop[1]), to;
+    float quiet = fm_minf(DISTORT_QUIET * drum_left(d), 1.0f);
     d->seconds += d->line;
     d->drop[0] *= d->drop_falls[0], d->drop[1] *= d->drop_falls[1];
     d->noise *= d->noise_falls;
@@ -181,6 +229,7 @@ static void drum_line(struct drum *d)
         d->step[0] = drum_step(hz, rate), d->step[1] = drum_step(hz * s->second, rate);
         d->bend = (int32_t)((to - hz) * (4294967296.0f / rate) / samples);
     }
+    d->quiet = quiet, d->quiet_by = (fm_minf(DISTORT_QUIET * drum_left(d), 1.0f) - quiet) / (float)DRUM_FRAMES;
     d->left = DRUM_FRAMES;
 }
 
@@ -190,7 +239,7 @@ static void drum_start(struct drum *d, uint8_t wave, uint32_t number)
     const struct drum_sound *s = drum_of(wave);
     float rate = AUDIO_RATE * (float)drum_rate(s), g = fm_tanf(FM_PI * s->cutoff / rate);
     uint32_t k;
-    *d = (struct drum){.sound = s, .dice = chance_for(number), .drop = {1.0f, 1.0f}, .body = 1.0f, .noise = 1.0f};
+    *d = (struct drum){.sound = s, .dice = chance_for(number), .drop = {1.0f, 1.0f}, .body = 1.0f, .noise = 1.0f, .s = 1.0f};
     d->line = (float)DRUM_FRAMES / AUDIO_RATE;
     for (k = 0; k < 2u; k++)
         d->drop_falls[k] = fm_expf(-d->line / s->drop_time[k]);
@@ -250,8 +299,22 @@ static inline float drum_metal(struct drum *d)
     return d->noise_at * drum_filter(d, d->dull, &middle);
 }
 
-/* the next n frames of a hit, before the envelope that its note asks for */
-static void drum_run(struct drum *d, float *wave, uint32_t n)
+/* the note's high-pass and distortion on one sample. envelope: its note's, which goes into the clip */
+static inline float drum_filters(struct drum *d, float x, const struct highband_note *high, const struct distort_note *dirt, float envelope)
+{
+    if (high->high) {
+        float low, middle = two_poles_run(&high->high_at, d->high, x, &low);
+        x -= high->high_at.k * middle + low;
+    }
+    if (!dirt->on)
+        return x;
+    x *= dirt->drive * envelope;
+    return d->sound->model == D_METAL ? x / fm_sqrtf(1.0f + x * x) : clip(x, &d->x, &d->s);   /* (averaged at 1x, it would dull a hat) */
+}
+
+/* The next n frames of a hit. envelope: what its note's makes of them, and here what is left of it to apply after a distortion */
+static void drum_run(struct drum *d, const struct highband_note *high, const struct distort_note *dirt, float *wave, float *envelope,
+                     uint32_t n)
 {
     const struct drum_sound *s = d->sound;
     uint32_t i, j;
@@ -261,16 +324,19 @@ static void drum_run(struct drum *d, float *wave, uint32_t n)
             drum_line(d);
         d->left--;
         if (s->model == D_METAL) {
-            wave[i] = s->level * drum_metal(d);
+            wave[i] = drum_filters(d, s->level * drum_metal(d), high, dirt, envelope[i]);
             d->noise_at += d->noise_by;
-            continue;
+        } else {
+            for (j = 0; j < 2u; j++) {
+                two[j] = s->model == D_KICK ? drum_kick(d) : s->model == D_SNARE ? drum_snare(d) : drum_clap(d);
+                two[j] = drum_filters(d, s->level * two[j], high, dirt, envelope[i]);
+                d->turn[0] += d->step[0], d->turn[1] += d->step[1], d->step[0] += (uint32_t)d->bend;
+                d->body_at += d->body_by, d->noise_at += d->noise_by;
+            }
+            wave[i] = 0.5f * once(d->down, two);
         }
-        for (j = 0; j < 2u; j++) {
-            two[j] = s->model == D_KICK ? drum_kick(d) : s->model == D_SNARE ? drum_snare(d) : drum_clap(d);
-            d->turn[0] += d->step[0], d->turn[1] += d->step[1], d->step[0] += (uint32_t)d->bend;
-            d->body_at += d->body_by, d->noise_at += d->noise_by;
-        }
-        wave[i] = 0.5f * s->level * once(d->down, two);
+        if (dirt->on)
+            envelope[i] = dirt->level * d->quiet * fm_minf(DISTORT_QUIET * envelope[i], 1.0f), d->quiet += d->quiet_by;
     }
 }
 

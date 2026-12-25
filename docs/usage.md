@@ -239,8 +239,18 @@ $: s("bd*4, [~ sd]*2, hh*8").bank("<trance garage punk>").lino()               /
 | `garage` | a short, round bass drum, a thin snare with a ring, ticking hats. The quietest |
 | `punk` | hard, dirty and close |
 
-- `note`, `n`, `speed`, the filters, `distort`, `delay`, `room` and the other controls of the synths do nothing on them, and the
-  log names them. `hpf`, `distort`, `shape`, `delay` and `room` are planned.
+**Each hit takes `hpf`, `distort`, `shape`, `delay` and `room`**, with its own values:
+
+```js
+$: s("bd*4").distort("<1 2 3>").lino()                                         // about as loud at each one
+$: s("bd*4, hh*16").hpf("0 3000").lino()                                       // without the lows in the second half
+$: s("~ cp ~ cp").bank("trance").delay(.3).room(.4).lino()
+```
+
+- They are those of [`hpf`](#high-pass-and-band-pass-filters), [distortion](#distortion), [delay](#delay) and [reverb](#reverb), without
+  `hpq`. A distorted kick leaves the hats alone.
+- `fuzz` would grind all the drums together, so they have none: use `distort`.
+- `note`, `n`, `speed`, `lpf`, `bpf` and the other controls of the synths do nothing on them, and the log names them.
 
 ## 6. Pitch, length, level, envelope, pan and filter
 
@@ -766,7 +776,7 @@ evaluation, while a Block with `.lino()` plays.
 | `The Device speaks protocol X (firmware Y) and Strudelino Z speaks W: update ...` | Firmware and Library do not speak the same protocol. Nothing is sent. | Update the side the message names. |
 | `The Device has no sound "gm_piano": its notes are silent.` | A Block with `.lino()` uses a sound that the Device does not have. | Choose one of [these](#5-sounds). |
 | `The Device does not play duckdepth yet: the notes play without it.` / `... does not play vowel: ...` | A control that the Device does not have, yet or at all. | Nothing: see [other controls](#other-controls). |
-| `The Device does not play note on drums: the hits play without it.` | A control that other sounds have, on a [drum](#drums). | Nothing, or remove it. |
+| `The Device does not play note on drums: the hits play without it.` | A control that other sounds have, on a [drum](#drums). | Nothing, or remove it. For `fuzz`, use `distort`. |
 | `The Device has no Kit "RolandTR909": its drums play with techno.` | A `bank` that is not one of the Device's Kits. | Nothing, or remove it. |
 | `The Device plays at most 7 oscillators: notes with a higher unison play with 7.` | A `unison` above 7. | Nothing, or lower it. |
 | `The Device plays unison on supersaw only: the notes of other sounds play without it.` | `unison`, `detune` or `spread` on another sound. | Nothing, or use a [supersaw](#supersaw). |
@@ -808,7 +818,7 @@ If the check fails, nothing is said.
 ## 16. Limits today
 
 - The basic synth sounds, supersaws, FM and drums only, with level, envelope, pan, the filters, distortion, fuzz, delay, reverb
-  and the controls of [sounds](#5-sounds): no ducking yet, and few of those controls on drums.
+  and the controls of [sounds](#5-sounds): no ducking yet.
 - From about 4 to 44 notes at once, by [what each one uses](#how-many-notes-at-once).
 - The FM-1's knobs, buttons and screen do not act on the code yet, and its keys play only their own sawtooth.
 - No release: the firmware is installed with the developers' tools, and the only published Library is a trial.

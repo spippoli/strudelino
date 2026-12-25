@@ -3,6 +3,7 @@ import { keepAwake } from './awake.ts';
 import { type Curve, controls, OURS } from './controls.ts';
 import { connect, type Device } from './device.ts';
 import { sound } from './notes.ts';
+import { Output } from './output.ts';
 import { byHand, type Line, Parts, PARTS } from './parts.ts';
 
 /** The parts of Strudel's page that the Library uses. They are not a versioned API: `load` checks them first. */
@@ -16,8 +17,11 @@ interface Page {
   getClockBridge(): { getPerformanceTime(seconds: number): number | undefined };
   /** The curve that setGainCurve() set, on one level. Not in NEEDS: without it, levels are taken as they are. */
   applyGainCurve?(level: number): unknown;
-  /** Strudel's audio context. Not in NEEDS: without it, notes only move by 10 ms after 30 s of silence in the browser. */
-  getAudioContext?(): BaseAudioContext;
+  /** Strudel's audio context. Not in NEEDS: without it, notes are only up to 20 ms off in the first half minute, and move by
+   * 10 ms after 30 s of silence in the browser. */
+  getAudioContext?(): AudioContext;
+  /** The browser's. Not there in a page that may not keep anything. */
+  localStorage?: Pick<Storage, 'getItem' | 'setItem'>;
   /** The browser's, not Strudel's: missing ones are reported when the Library looks for the Device. */
   navigator?: { requestMIDIAccess?(options: { sysex: boolean }): Promise<MIDIAccess> };
   addEventListener?(type: 'pagehide', listener: () => void): void;
@@ -74,6 +78,10 @@ interface PatternState {
 }
 
 type Lino = ((this: Pattern, part?: unknown) => Pattern) & { [VERSION]?: string };
+
+/** How long after the audio clock the sound is heard, in ms: output.ts. */
+const DELAY_KEPT = 'strudelino.outputDelay';
+const LOOK_EVERY = 50; // ms
 
 const NEEDS = [
   'Pattern.prototype.onSchedule', 'Pattern.prototype.withHap', 'Pattern.prototype.withState', 'Pattern.prototype.queryArc',
@@ -206,10 +214,39 @@ export function load(
     }
   }
 
-  const stayAwake = () => {
+  // Chrome's sound: kept awake, and looked at often, to know when it is heard. If any of it fails, the notes play all the
+  // same, at the times that Strudel gives.
+  const output = new Output({
+    read: () => {
+      try {
+        const kept = Number.parseFloat(page.localStorage?.getItem(DELAY_KEPT) ?? '');
+        return kept >= 0 && kept < 1000 ? kept : undefined;
+      } catch {
+        return undefined;
+      }
+    },
+    write: (delay) => {
+      try {
+        page.localStorage?.setItem(DELAY_KEPT, delay.toFixed(1));
+      } catch {}
+    },
+  });
+  const look = () => {
     try {
-      if (page.getAudioContext) keepAwake(page.getAudioContext());
-    } catch {} // (the notes play all the same)
+      const context = page.getAudioContext!();
+      const current = context.currentTime * 1000;
+      const { performanceTime, contextTime } = context.getOutputTimestamp();
+      output.look({ now: performance.now(), current, heardAt: performanceTime ?? 0, heard: (contextTime ?? 0) * 1000 });
+    } catch {}
+  };
+  let looking: ReturnType<typeof setInterval> | undefined;
+  const stayAwake = () => {
+    if (!page.getAudioContext) return;
+    try {
+      keepAwake(page.getAudioContext());
+    } catch {}
+    looking ??= setInterval(look, LOOK_EVERY);
+    (looking as { unref?(): void }).unref?.(); // (in Node, for the tests)
   };
 
   // lino.latencyMs(): what the evaluation under way asks for, and what plays
@@ -239,7 +276,8 @@ export function load(
     const s = sound(value, curve);
     if ('missing' in s) return warn(`sound ${s.missing}`, `The Device has no sound "${s.missing}"${s.planned ? ' yet' : ''}: its notes are silent.`);
     if ('invalid' in s) return warn(`invalid ${s.invalid}`, `"${s.invalid}" is not a note: it is left out.`);
-    const at = page.getClockBridge().getPerformanceTime(seconds);
+    const strudels = page.getClockBridge().getPerformanceTime(seconds); // (always asked: it goes on settling)
+    const at = output.at(seconds, performance.now()) ?? strudels;
     if (at === undefined || !Number.isFinite(at)) return; // (the page's clocks are not yet compared)
     const { part, sharing } = parts.place(hap.context?.lino ?? {}, s.sound);
     if (sharing) {

@@ -69,7 +69,7 @@ Details: [ADR 0002](../adr/0002-engines-parts-and-shared-voices.md), [ADR 0004](
 
 - About 44.1 kHz, in blocks of 256 frames.
 - With nothing in the headphone jack, both sides go to the FM-1's speaker, at half each: by itself it plays the left one only. With a
-  plug in, and over USB, the sound is in stereo. Tested in the simulator only.
+  plug in, and over USB, the sound is in stereo: with a plug in, tested in the simulator only.
 - The computer records one stereo mix over USB, taken after the limiter and before MASTER, with the longer buffer on
   ([USB recording](https://github.com/spippoli/strudelino/issues/33)).
 
@@ -288,8 +288,12 @@ Settled on the FM-1 on 2026-12-24:
 - **Notes in the first seconds after play** ([results](https://github.com/spippoli/strudelino/issues/81)). The error comes
   from the browser's side, Chrome's audio clock and Strudel's conversion of it: up to 6 ms in the first 10 seconds, then
   within 3 ms. Our clock stays within 0.5 ms. With nothing playing in the browser, Chrome's audio clock steps by up to 10 ms
-  after 30 s of silence, and the notes with it. The Library keeps Strudel's conversion, so that a Block with `.lino()`
-  stays with those in the browser.
+  after 30 s of silence, and the notes with it. The Library kept Strudel's conversion then. Since 2026-12-25 it has its own
+  ([why](https://github.com/spippoli/strudelino/issues/80)): Chrome's answers about its output are up to 20 ms off in the first
+  half minute, and the pace of its audio clock is not. The Library remembers the delay between the two from one page to the
+  next, in the browser's `localStorage`, and a constant at -140 dB keeps the sound card on. The first time, and on another
+  sound card, it still starts with Strudel's conversion. By the microphone, a Block with `.lino()` then stays within 2 ms of
+  those in the browser from the first seconds.
 - **The session lost once after a stop** ([findings](https://github.com/spippoli/strudelino/issues/82)). It did not come
   back in 293 stops on the FM-1, nor in over 2,000 with the simulated Device. The cause is not known. After such a silence
   the Library connects again by itself, and the log says where the messages stopped: tested in the simulator only. A fault
@@ -309,10 +313,7 @@ line and the trance gate sound as the browser's, the acid line 3.6 dB quieter. T
 
 - The analogue output, with its noise. This FM-1's socket has a bad contact: which tones are lost changes when the plug is moved,
   with the same firmware, while the internal speaker plays them steadily. It needs a repaired socket or another FM-1.
-- The internal speaker plays the left side only: what is panned right is not heard there. Whether to send it both sides is not
-  decided.
 - What the analogue output does in the one late block when the second core stops.
-- The first 40 seconds after play: up to 12 ms off in these recordings, more than the 6 ms of 2026-12-24.
 
 **Stage 3**
 - The cost of the delay crossfade, and its length by ear.

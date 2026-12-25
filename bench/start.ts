@@ -5,8 +5,9 @@
 //
 //   node bench/start.ts OUT [--runs N] [--secs S] [--heavy] [--silent] [--wait S]
 //
-// Each run is a fresh Chrome: a click in the browser on each beat and a short sawtooth on the Device a third of a
-// second later, recorded by the computer's default microphone from before play into OUT/start-*.wav, with the clocks
+// Each run is a fresh Chrome, which keeps from the run before what the page remembers: the first run has no output delay to
+// start from (library/src/output.ts), the others do. In each, a click in the browser on each beat and a short sawtooth on
+// the Device a third of a second later, recorded by the computer's default microphone from before play into OUT/start-*.wav, with the clocks
 // in OUT/start-*.json. It prints the worst error of each part by seconds after play: library/tests/clocks.ts.
 //
 // --runs N   how many runs (default 3). --secs S: how long each plays (default 90, at least 60)
@@ -51,12 +52,13 @@ $: note("<[c4,eb4,g4,bb4] [ab3,c4,eb4,g4]>*2").s('supersaw').lpf(1200).release(.
 const code = `await import('${ADDRESS}')\nsetcps(1)\n${values.silent ? SILENT : CLICK}${values.heavy ? HEAVY : ''}`;
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+let kept: Awaited<ReturnType<import('playwright-core').BrowserContext['storageState']>> | undefined; // what the page keeps in the browser
 for (let run = 1; run <= runs; run++) {
   const kind = values.heavy ? 'heavy' : values.silent ? 'silent' : 'idle';
   const name = join(out, `start-${kind}-${new Date().toISOString().replace(/[:.]/g, '-')}`);
   const browser = await chromium.launch({ channel: 'chrome', headless: false });
   try {
-    const context = await browser.newContext({ serviceWorkers: 'block', viewport: null });
+    const context = await browser.newContext({ serviceWorkers: 'block', viewport: null, storageState: kept });
     await context.grantPermissions(['midi', 'midi-sysex'], { origin: 'https://strudel.cc' });
     await context.route(`${ADDRESS}**`, (route) =>
       route.fulfill({ path: FILE, contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' } }),
@@ -83,6 +85,7 @@ for (let run = 1; run <= runs; run++) {
     await ended; // the WAV is whole only when the recorder has ended
     const log = await page.evaluate(() => (globalThis as any).strudelinoClocks as Log);
     await page.keyboard.press('Control+.');
+    kept = await context.storageState();
     await wait(500);
     writeFileSync(`${name}.json`, JSON.stringify({ from, code, ...log }));
     console.log(`${name}.json`);

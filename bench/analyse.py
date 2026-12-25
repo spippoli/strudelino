@@ -34,7 +34,7 @@ def load(path):
 def starts(x, quiet=1000):
     """Where each note starts: the first sample past a tenth of the loudest after at least `quiet` silent samples."""
     a = np.abs(x)
-    th = max(a.max() * 0.1, 200)
+    th = max(a.max() * 0.1, 2)                # (the FM-1's USB audio is exactly 0 in silence)
     loud = np.flatnonzero(a > th)
     if not len(loud):
         return loud

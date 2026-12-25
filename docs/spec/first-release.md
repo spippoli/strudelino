@@ -299,10 +299,11 @@ Checked on the user's FM-1 on 2026-12-25 ([results](https://github.com/spippoli/
 filter and effect costs, the reference patterns by ear, and the acid line and trance gate against the browser's. The quietest
 released voice goes first, and the new fuzz stays: by ear neither could be told from the other choice. The analogue output is
 clean. When the second core stops, the music goes on with one. With the measured costs the 75 % ceiling holds: no late block in
-20,000, in the two hardest songs on two cores. Still open:
+20,000, in the two hardest songs on two cores. It is confirmed with the user. Under a dense song no note in 14,400 was missing, and
+after the first minute they stayed within 1.3 ms, on two cores, with a heavy page and on one core. Still open:
 
 - How much quieter one core is than two: 1 dB in the USB audio of a dense song, but much quieter by ear.
-- The notes on time under a dense song.
+- The first 40 seconds after play: up to 12 ms off in these recordings, more than the 6 ms of 2026-12-24.
 
 **Stage 3**
 - The cost of the delay crossfade, and its length by ear.

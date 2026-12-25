@@ -45,7 +45,7 @@ Issue [#48](https://github.com/spippoli/strudelino/issues/48). Close every other
 |---|---|
 | The pattern is heard from the Device, a key plays a sawtooth | `node bench/strudel.ts play OUT`, then a key, by ear |
 | Frames all read in the interrupt, none in the platform's queue | `uv run --with mido --with python-rtmidi python bench/frames.py`, at the default 100 frames a second and again with `--rate 250`. Repeat after any update of `fm1-base` |
-| Gap between time-stamped notes, against the prototype's 0.05 ms | MASTER at its top: the USB recording is taken after it. `node bench/strudel.ts clicks OUT`, then `analyse.py clicks`: `gap sd` |
+| Gap between time-stamped notes, against the prototype's 0.05 ms | MASTER at a quarter or more: the USB recording is taken after it, and the notes are hardly heard. `node bench/strudel.ts clicks OUT`, then `analyse.py clicks`: `gap sd` |
 | Shared clock, worst error over ten minutes, idle and with a heavy page | `node bench/strudel.ts clicks OUT --secs 600` and again with `--heavy`, then `analyse.py clicks`: `worst` against the line |
 | The fixed correction against Strudel's own sound | The FM-1 beside the computer's speakers, MASTER at half: `node bench/strudel.ts delay OUT --secs 60`, three fresh runs, then `analyse.py delay`. The median should be within about 1 ms of 0. `FIXED_LATENCY_MS` in `library/src/device.ts` is the one place to change |
 | No note hangs after stop, closing the page, pulling the cable | `node bench/strudel.ts hang OUT` each time: press stop, close the tab, pull the cable while a note sounds. The notes last 8 s, so a note that stops at once was released |
@@ -54,7 +54,7 @@ The recordings of `delay` are of a room: they are not published.
 
 ## Stage 2: the whole Synth
 
-Issue [#80](https://github.com/spippoli/strudelino/issues/80). Run on 2026-12-25, all but number 7: the results are in the issue.
+Issue [#80](https://github.com/spippoli/strudelino/issues/80). Run on 2026-12-25: the results are in the issue.
 Numbers 1 and 2 were run again with the costs measured then.
 
 One install does for all of it: `make -C firmware package-bench` builds `firmware/build/strudelino-bench.fwsc`, the same firmware with
@@ -72,7 +72,7 @@ In this order:
 | 4 | The old and the new fuzz on the punk bass | `PY bench/phrases.py blind punk_bass old_fuzz 0 1`: is A or B better, or are they the same? Then open the key |
 | 5 | The acid line and the trance gate, against the browser's | `node bench/strudel.ts acid OUT`, then `gate`: a cycle each in turn. Then MASTER at its top, the computer's volume at 100 %, nothing else playing: `node bench/strudel.ts levels OUT --secs 16` and `analyse.py levels OUT` |
 | 6 | Which released voice to take | `node bench/strudel.ts song OUT`, and meanwhile `PY bench/tell.py blind take_oldest 0 1 --secs 8` |
-| 7 | The notes on time under load | MASTER low, as `analyse.py clicks` gives the same figures down to 30 dB below its top, and half an hour of it is loud: `node bench/strudel.ts clicks OUT --dense --secs 600`, again with `--heavy`, and again after `PY bench/tell.py set one_core 1`. Then `analyse.py clicks`, against the figures of stage 1. `set one_core 0` |
+| 7 | The notes on time under load | MASTER at a quarter or more, and then not moved: the notes are hardly heard, as they go on for half an hour. `node bench/strudel.ts clicks OUT --dense --secs 600`, again with `--heavy`, and again after `PY bench/tell.py set one_core 1`. Then `analyse.py clicks`, against the figures of stage 1. `set one_core 0` |
 | 8 | The analogue output, and its noise | Headphones or speakers on the FM-1: silence with MASTER at its top, then low, then `PY bench/phrases.py play sine garage_bass`, for hum, hiss, and whistles that change with the sound |
 | 9 | From two cores to one while playing | The change by itself: `node bench/strudel.ts gate OUT`, and `PY bench/tell.py set one_core 1`, then `0`, a few times. Then a real failure: `PY bench/load.py fail OUT`. No silence; is the change heard? |
 

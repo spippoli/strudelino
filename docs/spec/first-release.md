@@ -84,6 +84,9 @@ Details: [ADR 0002](../adr/0002-engines-parts-and-shared-voices.md), [ADR 0004](
 | Noise | -90 dB |
 | Zipper noise, cutoff jumping every 10 ms | -80 dB |
 
+A drum loop has no aliasing limit: its hats alias on purpose, and no hit has a pitch to measure it on. Its level stays within 1 dB
+of the prototype's that the user chose, nothing clips, and its hits end in silence.
+
 The reference sounds are the six patterns, the six stabs, the five leads, a drum pattern and an FM sound.
 
 ### 2. Controls a pattern can use

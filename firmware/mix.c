@@ -1,9 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* A note's way into the mix: its level, then its place, what each side gets of it. The notes of a Part with the same place are
- * added together at their levels, and go to their place once (render_part in notes.c). The same pan and sends are the same
+ * added together at their levels, and go to their place once (render_voices in notes.c). The same pan and sends are the same
  * place, but for a panned supersaw: its place depends on its spread and sawtooths too. Included by app.c, after costs.c. */
-
-#define NOTE_LEVEL (0.25f * 8388607.0f)  /* a note at gain 1, before the limiter and MASTER */
 
 /* what the left and the right get */
 struct place {
@@ -22,6 +20,7 @@ struct mix_bus {                         /* the notes of one Part with one place
 /* What a core writes while it renders its share of a block (cores.c): each has its own, and the first adds them up. */
 struct desk {
     float *left, *right;                 /* its mix */
+    float drums[2][APP_BLOCK];           /* and that of the drum Part, before its saturation */
     float sends[SENDS][APP_BLOCK];       /* for the effects that run in this block (block.effects in notes.c) */
     struct mix_bus mix;
     struct fuzz_bus fuzz[PARTS];         /* its notes of the Parts with a fuzz */
@@ -169,11 +168,10 @@ static void mix_note(struct desk *d, const struct place *p, const float *x, cons
     }
 }
 
-/* the bus to its place, and empty again */
-static void mix_out(struct desk *d, const struct place *p, uint32_t frames)
+/* the bus to its place, in left and right and in what the effects get, and empty again */
+static void mix_out(struct desk *d, const struct place *p, float *left, float *right, uint32_t frames)
 {
     struct mix_bus *b = &d->mix;
-    float *left = d->left, *right = d->right;
     uint32_t i, e;
     for (e = 0; e < SENDS && p->sends; e++) {
         float *to = d->sends[e], send = p->send[e], both = send * p->both;

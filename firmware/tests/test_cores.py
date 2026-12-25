@@ -18,6 +18,7 @@ import sound
 from protocol import answer
 from test_budget import ALWAYS, CEILING, COSTS, MIX, PLAIN, START_MS, loads, note, record, taken_in, tri
 from test_link import HELLO, SESSION, Device, of
+from test_drums import hit
 from test_notes import FULL, LOWEST, RATE, steps
 
 FREE = "guard 0\nceiling 100000"           # (so that late.c takes no note either)
@@ -31,14 +32,15 @@ def apart(a, b, first=0, last=None):
 
 
 def song(supersaws=True):
-    """Some of everything, on four Parts, two of them with a fuzz."""
+    """Some of everything, on the five Parts, two of them with a fuzz."""
     wide = "supersaw" if supersaws else "square"
     return sorted([
         *(note(125 * k, 33 + k % 5, 0.1, 0.4, part=1, sound="sawtooth", lpf=700, lpq=8, lpenv=2, fuzz=0.6) for k in range(6)),
         *(note(250 * k, p, 0.2, 0.2, part=2, sound=wide, lpf=1500, release=0.3, pan=0.3, drift=6) for k in range(3) for p in (57, 60, 64)),
         *(note(60 * k, 50 + k, 0.05, 0.3, part=3, sound="square", distort=1, hpf=300, fuzz=0.3, pan=0.8) for k in range(10)),
         *(note(125 * k, 72 - k, 0.1, 0.3, part=4, sound=s, bpf=900, vib=5, ftype=1, lpf=3000) for k, s in
-          enumerate(("sine", "triangle", "pulse", "pink", "white", "sawtooth")))], key=lambda n: n[0])
+          enumerate(("sine", "triangle", "pulse", "pink", "white", "sawtooth"))),
+        *(hit(100 * k, s, 0.4, pan=0.2 + 0.1 * (k % 3)) for k, s in enumerate(("bd", "oh", "sd", "hh", "cp", "rim", "cr")))], key=lambda n: n[0])
 
 
 class SoundAsOne(unittest.TestCase):

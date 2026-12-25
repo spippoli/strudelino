@@ -20,6 +20,7 @@
 #include "undo.c"
 #include "late.c"
 #include "notes.c"
+#include "space.c"
 #include "speaker.c"
 
 #define LOWEST_KEY 53                    /* key 0 is F3 */

@@ -13,7 +13,7 @@ None of them talks to an FM-1, except those in `bench/`.
 - `make setup`: once per clone or worktree. Fetches the submodule and the toolchain pinned in `fm1-base/tools/toolchain.lock`.
 - `make test`: builds the simulator and runs every test. One file: `fm1-base/.venv/bin/python tests/test_simulator.py`, after `make simulator`.
 - `make approve-sounds`: keeps the changed renders of the reference sounds in `tests/approved/`. Only once the user has heard and approved them.
-- `make package`: builds `build/strudelino.fwsc`, and fails past the RAM or flash limits or without the update loader.
+- `make package`: builds `build/strudelino.fwsc`, says how much RAM is free, and fails past the RAM or flash limits or without the update loader.
 - `make package-bench`: `build/strudelino-bench.fwsc`, only for the checks on the FM-1: the same firmware with the switches of `bench.c`,
   which `bench/tell.py` moves while it plays. The simulator has them too.
 
@@ -100,6 +100,8 @@ The first release is settled in `docs/spec/first-release.md` and `docs/adr/`. If
 - JieLi AC791N/WL82, `pi32v2` CPU, about 464 KB of usable RAM, 1 MB flash, 240×240 LCD, 27 keys. Audio runs at about 44.1 kHz.
 - Seven relative, detented encoders (KNOB 1–4, SELECT, ALGORITHM, PRESETS) and one absolute pot (MASTER).
 - Two flash chips exist: JEDEC `0x856014` and `0xB36014`. Support both. The user's unit has `0xB36014`.
+- All of the RAM is one budget (`ram_layout = "packed"`), and `make package` says what is free: about 100 KB with the delay's and
+  the reverb's memory reserved (`space.c`). 8 KB must stay.
 - The canvas has 48 rows, to save RAM (`APP_CANVAS_PX`): draw taller things in strips. The simulator's `canvas` command
   fails if a drawing did not fit.
 - On Felucca, a full-screen redraw takes about 87 ms and limited SysEx writes to 11 per second. Never make parameter handling or audio wait for the screen.

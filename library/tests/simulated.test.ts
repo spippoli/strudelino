@@ -224,14 +224,14 @@ test("a note's envelope and pan reach the Device's voice, and a control it does 
     await connected(page);
     await new Promise((resolve) => setTimeout(resolve, 300));
     await device.record(file);
-    // note("a2").s("sawtooth").clip(.4).attack(.1).release(.3).pan(.2).lpf(500).room(.5), at a cycle a second, for three cycles
-    const haps = [[0, 0.4, { note: 'a2', s: 'sawtooth', attack: 0.1, release: 0.3, pan: 0.2, cutoff: 500, room: 0.5 }]];
+    // note("a2").s("sawtooth").clip(.4).attack(.1).release(.3).pan(.2).lpf(500).duckorbit(2), at a cycle a second, for three cycles
+    const haps = [[0, 0.4, { note: 'a2', s: 'sawtooth', attack: 0.1, release: 0.3, pan: 0.2, cutoff: 500, duckorbit: 2 }]];
     await page.evaluate((h) => (globalThis as any).test.play(h, 1, 3), haps);
     await new Promise((resolve) => setTimeout(resolve, 4500));
     await device.stopRecording();
     assert.equal(recording.slowAndLeft(file, 400), 3);
     assert.deepEqual((await log(page)).filter((line) => /does not play/.test(line)), [
-      '[lino] The Device does not play room yet: the notes play without it.',
+      '[lino] The Device does not play duckorbit yet: the notes play without it.',
     ]);
   } finally {
     await device.stop();

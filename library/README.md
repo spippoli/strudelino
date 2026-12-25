@@ -1,16 +1,15 @@
 # Strudelino library
 
-> **This is a trial version, not for use yet.** Version 0.0.1-trial.1 exists to check that strudel.cc loads the
-> Library from jsDelivr. It needs the Strudelino firmware on an M-VAVE FM-1, which is not released, and plays only
-> plain sawtooth notes. Keep it out of patterns you share: trial versions stay on npm, but nothing will keep them
-> working. Where the project stands: [github.com/spippoli/strudelino](https://github.com/spippoli/strudelino).
+> **This is a trial version, not for use yet.** Version 0.0.1-trial.2 exists to try the synth sounds on an FM-1 from
+> strudel.cc. It needs the Strudelino firmware on an M-VAVE FM-1, which is not released: build it from the same commit.
+> Keep it out of patterns you share: trial versions stay on npm, but nothing will keep them working. Where the project stands: [github.com/spippoli/strudelino](https://github.com/spippoli/strudelino).
 
 ```js
-await import('https://cdn.jsdelivr.net/npm/strudelino@0.0.1-trial.1')
+await import('https://cdn.jsdelivr.net/npm/strudelino@0.0.1-trial.2')
 note("a1 a2").s("sawtooth").lino()
 ```
 
-If jsDelivr is down, the same file is at `https://unpkg.com/strudelino@0.0.1-trial.1`. How to use it, with examples:
+If jsDelivr is down, the same file is at `https://unpkg.com/strudelino@0.0.1-trial.2`. How to use it, with examples:
 the [usage guide](../docs/usage.md).
 
 Loads into the unmodified [strudel.cc](https://strudel.cc) and adds `.lino()` to patterns. When it loads, it asks for

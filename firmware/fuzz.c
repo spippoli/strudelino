@@ -8,6 +8,8 @@
  * change takes FUZZ_TURN frames, in which the notes go from their own way into the mix to the fuzz, or back. A Part without
  * fuzz never comes here.
  *
+ * With two cores (cores.c) each adds up the notes that it renders, and then one of them runs the fuzz on both sums.
+ *
  * Included by app.c, after lowpass.c, whose clip and halfband filters it shares. */
 
 #define PARTS 5u                         /* 0 the drums, which have no fuzz, and four synth Parts */
@@ -44,16 +46,13 @@ struct fuzz {
     float x, s;                          /* the clip's last sample */
 };
 
-/* the notes of the Part that is being rendered, and its fuzz, a value a frame */
+/* the notes of a Part that one core renders, a value a frame */
 struct fuzz_bus {
     float sum[APP_BLOCK];                /* into the fuzz */
     float loud[APP_BLOCK];               /* how much of the output the loudest envelope lets through, 0..1 */
-    float way[APP_BLOCK];                /* how far `from` is behind, 0..1 */
-    float wet[APP_BLOCK];
 };
 
-static struct fuzz fuzzes[PARTS];        /* the audio interrupt's own, as the bus: one Part after the other */
-static struct fuzz_bus fuzz_bus;
+static struct fuzz fuzzes[PARTS];        /* the audio interrupt's own. While the voices render, both cores only read them */
 
 /* --------------------------------------------------------------- main loop --- */
 /* amount: the control, 0 for none. left, right: the level on each side after the fuzz */
@@ -111,30 +110,31 @@ static void fuzz_follow(struct fuzz *f, const struct fuzz_note *note, uint32_t a
     f->start = at;
 }
 
-/* the bus before the Part's notes: empty, with the way of its fuzz */
-static void fuzz_begin(const struct fuzz *f, struct fuzz_bus *b, uint32_t frames)
+/* how far `from` is behind at a frame of this block, 0..1 */
+static inline float fuzz_way_at(const struct fuzz *f, uint32_t frame)
 {
-    uint32_t i, turning = f->turning;
-    for (i = 0; i < frames; i++) {
-        float way = turning ? fuzz_way(turning) : 1.0f;
-        if (turning && i >= f->start)
-            turning--;
-        b->sum[i] = b->loud[i] = 0.0f;
-        b->way[i] = way;
-        b->wet[i] = fuzz_at(f->from.wet, f->to.wet, way);
-    }
+    uint32_t gone = frame > f->start ? frame - f->start : 0u;
+    return gone < f->turning ? fuzz_way(f->turning - gone) : 1.0f;
 }
 
-/* the Part's notes, from the bus into the mix */
-static void fuzz_run(struct fuzz *f, const struct fuzz_bus *b, float *left, float *right, uint32_t frames)
+/* and how much of the notes goes through it there */
+static inline float fuzz_wet_at(const struct fuzz *f, uint32_t frame)
+{
+    return f->turning ? fuzz_at(f->from.wet, f->to.wet, fuzz_way_at(f, frame)) : f->to.wet;
+}
+
+/* the Part's notes, in the first core's bus and the second's, into the mix. more: 0 with one core */
+static void fuzz_run(struct fuzz *f, const struct fuzz_bus *b, const struct fuzz_bus *more, float *left, float *right,
+                     uint32_t frames)
 {
     float lo0 = f->lows[0], lo1 = f->lows[1], p = f->round, still = f->still, t0 = f->tone[0], t1 = f->tone[1];
     uint32_t i, j, turned = frames > f->start ? frames - f->start : 0u;
     for (i = 0; i < frames; i++) {
-        float two[2], out, way = b->way[i], drive = fuzz_at(f->from.drive, f->to.drive, way);
-        if (b->loud[i] <= 0.0f || b->wet[i] <= 0.0f)
+        float two[2], out, way = fuzz_way_at(f, i), drive = fuzz_at(f->from.drive, f->to.drive, way), wet = fuzz_wet_at(f, i);
+        float sum = more ? b->sum[i] + more->sum[i] : b->sum[i], loud = more ? fm_maxf(b->loud[i], more->loud[i]) : b->loud[i];
+        if (loud <= 0.0f || wet <= 0.0f)
             continue;                    /* none of its notes sounds here, or goes through it yet: no work */
-        twice(f->up, b->sum[i], two);
+        twice(f->up, sum, two);
         for (j = 0; j < 2; j++) {
             float x = two[j], y;
             lo0 += (x - lo0) * FUZZ_LOWS, lo1 += (lo0 - lo1) * FUZZ_LOWS;
@@ -144,7 +144,7 @@ static void fuzz_run(struct fuzz *f, const struct fuzz_bus *b, float *left, floa
             t0 += (y - still - t0) * FUZZ_TONE, t1 += (t0 - t1) * FUZZ_TONE;
             two[j] = FUZZ_OUT * t1 + FUZZ_LOWS_LEVEL * lo1;
         }
-        out = 0.5f * once(f->down, two) * b->wet[i] * b->loud[i];
+        out = 0.5f * once(f->down, two) * wet * loud;
         left[i] += out * fuzz_at(f->from.left, f->to.left, way);
         right[i] += out * fuzz_at(f->from.right, f->to.right, way);
     }

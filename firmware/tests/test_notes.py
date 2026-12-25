@@ -48,11 +48,12 @@ def play_stereo(name, sent, ms):
     return sound.read_stereo(run(name, sent, ms)[0])[:2]
 
 
-def run(name, sent, ms, before=(), during=()):
-    """What play does: returns the recording's file and the counters. `during`: (ms, script line) pairs."""
+def run(name, sent, ms, before=(), during=(), cores=1):
+    """What play does: returns the recording's file and the counters. `during`: (ms, script line) pairs. cores: one, unless a test is
+    about both (test_cores.py), so that supersaws are in mono and equal sums are equal to the bit."""
     out = BUILD / "sim" / "notes" / name
     out.mkdir(parents=True, exist_ok=True)
-    lines, now = ["wav play.wav", *before, "wait 100", sysex(HELLO)], 100
+    lines, now = ["wav play.wav", f"cores {cores}", *before, "wait 100", sysex(HELLO)], 100
     answers = ((t, protocol.answer(SESSION, 99, 0)) for t in range(2000, ms, 2000))
     events = sorted([*((t, sysex(f)) for t, f in (*sent, *answers)), *during], key=lambda e: e[0])
     for at, line in events:

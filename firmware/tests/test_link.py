@@ -90,7 +90,7 @@ class Session(unittest.TestCase):
         self.assertEqual(welcome["firmware"], [0, 0, 0], "a development build")
         self.assertEqual(welcome["encoders"], [0] * 7)
         self.assertLessEqual(abs(welcome["time"] - 100 * TICKS_PER_MS), TICKS_PER_MS)
-        self.assertEqual((status["session"], status["cores"]), (SESSION, 1))
+        self.assertEqual((status["session"], status["cores"]), (SESSION, 2))
         self.assertEqual(set(status["counters"].values()), {0})
 
     def test_the_answer_to_the_welcome_brings_a_question_at_once(self):

@@ -205,7 +205,7 @@ export function connect(options: Options): Device {
     counted = s.counters;
     if (s.cores === 1 && !saidCores) {
       saidCores = true;
-      log('The Device renders sound on one core: a reduced mode, with fewer voices.');
+      log('The Device renders sound on one core: a reduced mode, with fewer notes at once and supersaws in mono.');
     }
   }
 

@@ -4,14 +4,16 @@ An app on [fm1-base](https://github.com/charlesvestal/fm1-base). For now each ke
 time, and the screen shows the name and version. It answers the Library's hello, asks its question every second, and
 sends the keys to the page as plain MIDI on channel 16 ([protocol](../protocol/protocol.md)). It plays the timed notes
 that the Library sends, each from the sample of its time stamp, with their own sound, envelope, level and pan. The sounds are sawtooth, supersaw, triangle, square, pulse, sine and white, pink and brown noise (`oscillators.c`).
-Supersaws play in mono until the second core renders; in the simulator, the script command `stereo 1` asks for stereo.
+Supersaws are in stereo, and in mono when only one core works.
 A note with `lpf` goes through a low-pass (`lowpass.c`), at 2x: 12 dB an octave, clipping inside its resonance, or with
 `ftype` 1 the ladder, 24 dB an octave, with its `drive`. `hpf` and `bpf` add a high-pass and a band-pass after it, the same as
 Strudel's (`highband.c`).
 One with `distort` or `shape` is saturated by itself (`distort.c`), at 2x too, and keeps its volume. With `fuzz` all the notes
 of its Part are saturated together (`fuzz.c`), at 2x.
 The pitch slides with `penv`, `pattack` and `pdecay` and wavers with `vib` and `vibmod` (`oscillators.c`).
-All Parts share one budget of processor time, up to 75 % of a core, by the table of costs in `costs.c`: some are measured on
+Both cores render the voices (`cores.c`). If the second one does not start, or fails while playing, the Device goes on with one
+until power-off, and the block in which it fails is still whole. In the simulator, the script command `core2` makes it fail.
+All Parts share one budget of processor time, up to 75 % of each core, by the table of costs in `costs.c`: some are measured on
 the FM-1, the others estimated. A note that does not fit takes the quietest released voice, then the oldest of the Part that
 uses most, and they fade out in the 3 ms before it starts. Notes of a Part with the same pan are mixed once (`mix.c`). Checked on one FM-1: the hello, the clock, notes at their time,
 their release, and a key's sawtooth. The rest was tested in the simulator only. How to install it:

@@ -16,6 +16,9 @@ None of them talks to an FM-1, except those in `bench/`.
 - `make package`: builds `build/strudelino.fwsc`, and fails past the RAM or flash limits or without the update loader.
 - `make package-oldest`: `build/strudelino-oldest.fwsc`, only to compare by ear which released voice a new note takes.
 
+Tests of single sounds run on one core (`cores 1`), so that equal sums are equal to the bit. What both cores do, and a second
+core that fails, is tested in `test_cores.py`: a change to what a core writes while it renders needs its own copy in `struct desk`.
+
 A new simulator script goes in `firmware/tests/*.txt`, with its check in `test_simulator.py`. The protocol's tests are in `test_link.py`: they drive the simulator's `--serve` mode, as a computer drives an FM-1, and read `protocol/examples.json` through `tests/protocol.py`. Timed notes are tested in `test_notes.py`, with scripts that record what the Device plays. The commands scripts can use are listed at the top of `fm1-base/host/plat_host.c`, and ours at `app_host_cmd` in `link.c`. Approved screens and sounds are in `firmware/tests/approved/`: changing one needs the user's approval.
 
 `test_sound.py` measures the reference sounds, listed in `reference_sounds.py`, against `limits.py`, whose numbers equal the spec's. A sound that misses a limit is improved: the limit never moves. Every new sound of the Synth adds its entry to `REFERENCES`. The tables in `oscillators.c` come from `firmware/tools/`: `fit_round_jump.py` for the jumps and corners, `fit_pink.py` for the pink noise; that in `lowpass.c` from `fit_halfband.py`. A new sound is a wave there, and a name in `SOUNDS`, in `library/src/notes.ts`, out of `PLANNED`.

@@ -152,8 +152,8 @@ lead: note("a4 c5 e5 g4").s("supersaw").unison(7).detune("<.1 .3 .6>").gain(.4).
 ```
 
 - **More than 7** play as 7, and the log says so. The level does not depend on how many there are.
-- **It sounds in mono for now**, as it always will on an FM-1 with one working core: the two sides added together, at the
-  same level. So `spread` changes almost nothing yet. Stereo comes when the firmware renders on both cores.
+- **It sounds in stereo**, except on an FM-1 with [one working core](#one-core): there it is in mono, the two sides added
+  together at the same level, and `spread` changes almost nothing.
 - `detune` is the only way to set it: Strudel also takes `n` for that, and the Device does not.
 - `drift` moves the whole supersaw, and leaves the distance between its sawtooths as it is.
 
@@ -472,12 +472,12 @@ give no message, although they do nothing yet.
 
 There is no fixed number. All Parts share the Device's processor, and a rich note uses more of it than a plain one:
 
-| Notes of one Block | About how many at once |
-|---|--:|
-| `sawtooth` | 32 |
-| `supersaw` | 10 |
-| `sawtooth` with `lpf` | 7 |
-| `supersaw` with `lpf` | 5 |
+| Notes of one Block | About how many at once | On [one core](#one-core) |
+|---|--:|--:|
+| `sawtooth` | 44, the most | 32 |
+| `supersaw` | 17 | 10, in mono |
+| `sawtooth` with `lpf` | 15 | 7 |
+| `supersaw` with `lpf` | 6 | 5, in mono |
 
 Each other filter, `distort`, `vib` and `penv` takes a little more, and `fuzz` as much as a few plain notes, once for its
 whole Part. These numbers come partly from estimates, and will change once this firmware is measured on an FM-1.
@@ -485,6 +485,16 @@ whole Part. These numbers come partly from estimates, and will change once this 
 **When there is no room, a new note still plays**, and others make way for it: first those already released, the quietest
 first, then the oldest of the Part that uses most. They fade in 3 ms, without a click. So in a dense
 song the tails of a long `release` go first. If held notes disappear, use fewer notes, `unison` or filters, or a shorter `release` or `clip`.
+
+#### One core
+
+The FM-1 has two cores, and the firmware shares the notes out between them. On some units the second one is known to fail. Then
+the Device goes on with one until it is switched off: a reduced mode, with fewer notes at once, as in the table, and supersaws in
+mono. Everything else sounds the same, and there is nothing to set.
+
+It can happen at the start or while you play. In the second case nothing stops: the notes that no longer fit fade out, and
+supersaws move to mono without a click. If the Device was very busy at that moment, a short crackle is possible. The log then says so once:
+`The Device renders sound on one core: ...`. Switch the FM-1 off and on to try both again.
 
 **A trance gate** chops a held chord into sixteenths. `trancegate` is not part of Strudel: it comes from
 [Switch Angel's prebake](https://github.com/switchangel/strudel-scripts), to load as that page says. Its three numbers are how
@@ -642,7 +652,7 @@ evaluation, while a Block with `.lino()` plays.
 | Message | What it means | What to do |
 |---|---|---|
 | `Connected to the Device: ...` | The page has the Device. | Play. |
-| `The Device renders sound on one core: a reduced mode, with fewer voices.` | The firmware renders on one core. This is the case of every build for now. | Nothing. |
+| `The Device renders sound on one core: a reduced mode, with fewer notes at once and supersaws in mono.` | The FM-1's second core did not start, or failed while playing: see [one core](#one-core). | Nothing: it plays. Switching the FM-1 off and on tries both cores again. |
 | `No Device is connected: patterns with .lino() are silent. The Device is an FM-1 running Strudelino, on USB.` | No Strudelino FM-1 among the MIDI devices, or the cable was pulled. | Plug it in: the Library finds it by itself. |
 | `No Device is connected: an FM-1 was found but did not answer ... Is it running Strudelino?` | The MIDI device is there, but four hellos got no answer. | Check that the FM-1 runs Strudelino. It connects by itself once it answers. |
 | `No Device is connected: MIDI access was refused ...` | The MIDI permission was refused. | Allow MIDI devices for strudel.cc in Chrome's site settings, then reload. |
@@ -690,8 +700,8 @@ If the check fails, nothing is said.
 ## 16. Limits today
 
 - The basic synth sounds and supersaws only, with level, envelope, pan, the filters, distortion, fuzz and the controls of
-  [sounds](#5-sounds): no drums, FM or other effects yet. Supersaws are in mono.
-- From about 5 to 30 notes at once, by [what each one uses](#how-many-notes-at-once).
+  [sounds](#5-sounds): no drums, FM or other effects yet.
+- From about 6 to 44 notes at once, by [what each one uses](#how-many-notes-at-once).
 - The FM-1's knobs, buttons and screen do not act on the code yet, and its keys play only their own sawtooth.
 - No release: the firmware is installed with the developers' tools, and the only published Library is a trial.
 

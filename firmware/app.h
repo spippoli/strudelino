@@ -30,6 +30,7 @@ void app_sysex_byte(uint8_t b);          /* USB interrupt: every SysEx byte; our
 #define APP_SYSEX
 int app_sysex(const uint8_t *p, uint32_t n);   /* main loop: the frames the platform does not take (and plat_sysex_send) */
 #ifdef PLAT_HOST
+#define APP_HOST_CPU2                    /* our own simulation of the second core, which can fail (cores.c) */
 #define APP_HOST_CMD
 int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, const char *d);   /* the simulator only */
 #endif

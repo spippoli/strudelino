@@ -252,7 +252,7 @@ const ON_DRUMS = PLAYED.filter((rule) => rule.drums);
 const ON_NOTES = PLAYED.filter((rule) => rule.drums !== 'only');
 
 /** The Kits, the sets of drum sounds that `bank` chooses, in the order of their numbers. */
-const KITS = ['techno'];
+const KITS = ['techno', 'trance', 'garage', 'punk'];
 /** What a drum has not, although other sounds do and the rest of the Library reads it. */
 const PITCH = ['note', 'freq', 'octave'];
 
@@ -309,7 +309,9 @@ export function controls(value: Record<string, unknown>, curve: Curve = linear, 
       messages.push({ key: `drums ${name}`, message: `The Device does not play ${name} on drums: the hits play without it.` });
     }
     const bank = value.bank;
-    if (bank !== undefined && bank !== null && !KITS.includes(String(bank).toLowerCase())) { // (Strudel's banks have no capitals either)
+    const kit = KITS.indexOf(String(bank ?? KITS[0]).toLowerCase()); // (Strudel finds a bank in capitals too)
+    if (kit > 0) played.kit = kit;
+    if (kit < 0) {
       messages.push({ key: `bank ${String(bank)}`, message: `The Device has no Kit "${String(bank)}": its drums play with ${KITS[0]}.` });
     }
   }

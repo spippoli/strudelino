@@ -55,7 +55,7 @@ The recordings of `delay` are of a room: they are not published.
 ## Stage 2: the whole Synth
 
 Issue [#80](https://github.com/spippoli/strudelino/issues/80). Run on 2026-12-25: the results are in the issue. All but
-number 8, as the FM-1's socket seems to have no ground contact.
+number 8, as the FM-1's socket has a bad contact.
 Numbers 1 and 2 were run again with the costs measured then.
 
 One install does for all of it: `make -C firmware package-bench` builds `firmware/build/strudelino-bench.fwsc`, the same firmware with

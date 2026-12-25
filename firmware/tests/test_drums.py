@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The Drums Engine (drums.c) in the simulator: its sounds against the levels of the prototype that the user chose, what ends a hit,
 and its place in the budget."""
+import itertools
 import math
 import random
 import unittest
@@ -17,13 +18,23 @@ MODEL = {**dict.fromkeys(("bd", "lt", "mt", "ht"), "KICK"), **dict.fromkeys(("sd
          **dict.fromkeys(("hh", "oh", "cr", "rd"), "METAL")}
 # The energy of each hit at gain 1 and at 52/127 in the prototype of https://github.com/spippoli/strudelino/issues/9 (kit.c), in dB
 # of a second at full scale. There a note of the Synth at full gain goes to 0.4, and here to 0.25.
-ENERGY = {
-    "techno": {"bd": (-16.57, -22.31), "sd": (-27.52, -34.58), "hh": (-39.09, -46.61), "oh": (-32.33, -39.90), "cp": (-30.07, -37.41),
-               "rim": (-30.53, -37.50), "lt": (-20.67, -27.46), "mt": (-21.92, -28.80), "ht": (-23.19, -30.16), "cr": (-22.43, -29.65),
-               "rd": (-32.42, -40.10)},
+ENERGY = {                                          # (in the order of SOUNDS)
+    "techno": ((-16.57, -22.31), (-27.52, -34.58), (-39.09, -46.61), (-32.33, -39.90), (-30.07, -37.41), (-30.53, -37.50),
+               (-20.67, -27.46), (-21.92, -28.80), (-23.19, -30.16), (-22.43, -29.65), (-32.42, -40.10)),
+    "trance": ((-18.65, -24.55), (-26.75, -33.82), (-37.64, -44.99), (-28.82, -36.25), (-26.99, -34.20), (-31.59, -38.58),
+               (-21.01, -27.85), (-22.27, -29.20), (-23.54, -30.55), (-20.92, -28.03), (-32.65, -40.34)),
+    "garage": ((-21.11, -27.28), (-27.41, -34.22), (-43.86, -51.49), (-36.77, -44.42), (-29.58, -36.68), (-31.87, -38.84),
+               (-22.42, -29.31), (-23.46, -30.43), (-24.66, -31.71), (-25.82, -33.27), (-35.02, -42.73)),
+    "punk": ((-18.56, -24.29), (-21.41, -27.92), (-35.96, -43.39), (-28.52, -36.00), (-26.34, -32.96), (-28.23, -35.17),
+             (-18.71, -25.24), (-19.71, -26.34), (-20.66, -27.37), (-19.72, -26.58), (-31.63, -39.29)),
 }
-LOOPS = {"techno": -13.11}                         # and of its loops, in dB (rms)
+KITS = list(ENERGY)
+# and of its loops, in dB (rms). That of garage was played 84/64 louder there, after the saturation of the Part
+LOOPS = {"techno": -13.11, "trance": -14.97, "garage": -17.09 - 20 * math.log10(84 / 64), "punk": -13.34}
 SYNTH = 20 * math.log10(0.25 / 0.4)
+
+
+EVERY = list(itertools.product(range(4), SOUNDS))
 
 
 def hit(ms, name, gain=1, duration=0, **controls):
@@ -43,26 +54,27 @@ def highs(x):
 
 class Sounds(unittest.TestCase):
     def test_each_is_as_loud_as_in_the_prototype(self):
-        for name in SOUNDS:
-            for gain, want in zip((1, 52 / 127), ENERGY["techno"][name]):
-                with self.subTest(name, gain=gain):
-                    left, right, _ = play("drum_level", [hit(0, name, gain)], 3600)
-                    self.assertEqual(left, right)
-                    self.assertAlmostEqual(energy(left), want + SYNTH, delta=1)
+        for (kit, energies), (k, name), (i, gain) in itertools.product(enumerate(ENERGY.values()), enumerate(SOUNDS), enumerate((1, 52 / 127))):
+            with self.subTest(name, kit=KITS[kit], gain=gain):
+                left, right, _ = play("drum_level", [hit(0, name, gain, kit=kit)], 3900)
+                self.assertEqual(left, right)
+                self.assertAlmostEqual(energy(left), energies[k][i] + SYNTH, delta=1)
 
     def test_each_begins_at_its_time_and_ends_by_itself_in_silence(self):
-        for name in SOUNDS:
-            with self.subTest(name):
-                left, _, _ = play("drum_ends", [hit(0, name)], 3900)
+        for kit, name in EVERY:
+            with self.subTest(name, kit=kit):
+                left, right, _ = play("drum_ends", [hit(0, name, kit=kit)], 4500)
+                self.assertEqual(sound.clipped(left, right), 0)
                 self.assertGreater(sound.peak(left[:100]), 0.1 * sound.peak(left))
-                self.assertEqual(sound.peak(left[round(3.8 * RATE):]), 0)
+                self.assertEqual(sound.peak(left[round(4.4 * RATE):]), 0)
                 last = max(i for i, s in enumerate(left) if abs(s) > 1e-5)
-                self.assertLess(highs(left[last - 1000:last + 100]), 1.2 * highs(left[last - 3000:last - 1000]), "no click")
+                self.assertLess(highs(left[last - 1000:last + 100]), 1.2 * highs(left[last - 3000:last - 1000]) + 1e-6, "no click")
 
     def test_nothing_is_left_at_0_hz(self):
-        for name in ("bd", "lt", "cp"):
-            left, _, _ = play("drum_dc", [hit(50, name)], 1500)
-            self.assertLess(abs(sum(left)) / RATE, 2e-5, name)
+        for kit, name in EVERY:
+            with self.subTest(name, kit=kit):
+                left, _, _ = play("drum_dc", [hit(50, name, kit=kit)], 1500)
+                self.assertLess(abs(sum(left)) / RATE, 2e-5)
 
     def test_two_hits_are_not_the_same_noise(self):
         left, _, _ = play("drum_twice", [hit(0, "hh"), hit(300, "hh")], 600)
@@ -79,6 +91,16 @@ class Sounds(unittest.TestCase):
                 self.assertEqual(sound.clipped(left, right), 0)
                 self.assertAlmostEqual(20 * math.log10(sound.rms(loop)), LOOPS[kit] + SYNTH, delta=limits.DRUM_LEVEL_OFF)
 
+    def test_each_hit_has_its_own_kit(self):
+        kits = (0, 3, 1, 2)
+        together, _, _ = play("drum_kits", [hit(600 * k, "sd", kit=kit) for k, kit in enumerate(kits)], 2400)
+        for k, kit in enumerate(kits):
+            alone = energy(at(play("drum_kit", [hit(0, "sd", kit=kit)], 600)[0], 0, 0.5))
+            self.assertAlmostEqual(energy(at(together, 0.6 * k, 0.5)), alone, delta=0.5)
+        techno = play("drum_techno", [hit(0, "bd")], 300)[0]
+        for kit in (0, 4, 99):               # (a Kit that is not there is the first)
+            self.assertEqual(play("drum_kit", [hit(0, "bd", kit=kit)], 300)[0], techno)
+
     def test_between_far_hits_the_noise_is_under_the_limit(self):
         left, _, _ = play("drum_noise", [hit(0, n) for n in SOUNDS] + [hit(4300, "bd")], 4400)
         self.assertLess(20 * math.log10(sound.rms(at(left, 4)) + 1e-9), limits.NOISE)
@@ -86,13 +108,13 @@ class Sounds(unittest.TestCase):
 
 class Ends(unittest.TestCase):
     def test_a_new_hit_ends_the_one_before(self):
-        for name in SOUNDS:
+        for kit, name in EVERY:
             for ms in (30, 71, 150):
-                with self.subTest(name, ms=ms):
+                with self.subTest(name, kit=kit, ms=ms):
                     # (the first of each pair is silent, so that the last sounds the same alone)
-                    both, _, _ = play("drum_choke", [hit(0, name), hit(ms, name, 0.8)], ms + 400)
-                    alone, _, _ = play("drum_alone", [hit(0, name, 0), hit(ms, name, 0.8)], ms + 400)
-                    old, _, _ = play("drum_old", [hit(0, name)], ms + 400)
+                    both, _, _ = play("drum_choke", [hit(0, name, kit=kit), hit(ms, name, 0.8, kit=(kit + 1) % 4)], ms + 400)
+                    alone, _, _ = play("drum_alone", [hit(0, name, 0, kit=kit), hit(ms, name, 0.8, kit=(kit + 1) % 4)], ms + 400)
+                    old, _, _ = play("drum_old", [hit(0, name, kit=kit)], ms + 400)
                     k = round(ms * RATE / 1000)
                     left = [p - q for p, q in zip(both, alone)]
                     self.assertEqual(both[:k - 200], old[:k - 200])
@@ -102,8 +124,9 @@ class Ends(unittest.TestCase):
 
     def test_hh_ends_oh_and_nothing_else_does(self):
         for first, last, ends in (("oh", "hh", True), ("hh", "oh", False), ("cr", "hh", False), ("oh", "cr", False), ("lt", "mt", False)):
+            # (in another Kit too)
             with self.subTest(first, last=last):
-                _, _, out = play("drum_hats", [hit(0, first), hit(30, last)], 100, (*OPEN, "cores 1"),
+                _, _, out = play("drum_hats", [hit(0, first), hit(30, last, kit=2)], 100, (*OPEN, "cores 1"),
                                  during=((20, "load"), (60, "load")))
                 own = lambda n: COSTS[MODEL[n]] + COSTS["HIT"] + (MODEL[n] != "METAL") * COSTS["ONCE"]
                 self.assertEqual(loads(out)[-1][0], ALWAYS + COSTS["DRUMS"] + MIX + own(last) + (0 if ends else own(first)))
@@ -181,9 +204,9 @@ class Notes(unittest.TestCase):
 
 class Budget(unittest.TestCase):
     def test_each_costs_what_the_table_says(self):
-        for name in SOUNDS:
-            with self.subTest(name):
-                out = play("drum_cost", [hit(0, name)], 40, (*OPEN, "cores 1"))[2]
+        for kit, name in EVERY:
+            with self.subTest(name, kit=kit):
+                out = play("drum_cost", [hit(0, name, kit=kit)], 40, (*OPEN, "cores 1"))[2]
                 own = COSTS[MODEL[name]] + COSTS["HIT"] + (0 if MODEL[name] == "METAL" else COSTS["ONCE"])
                 self.assertEqual(loads(out)[-1][0], ALWAYS + COSTS["DRUMS"] + MIX + own)
 

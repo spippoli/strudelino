@@ -5,6 +5,7 @@ usb_manufacturer = "Strudelino"
 usb_product = "Strudelino FM-1"
 ble = false                    # JieLi's Bluetooth libraries cannot go into a GPL firmware
 link = false                   # Ableton Link would make the whole firmware GPL-3.0-only
+headphones = true              # is something in the jack? If not, the speaker gets both sides (speaker.c)
 cpu2 = true                    # the second core renders half of the voices (cores.c),
 cpu2_fallback = true           # and if it fails, the FM-1 goes on with one until power-off (docs/adr/0002)
 vendored = ["fm1-base/"]       # the submodule sits in the app's folder: the build's register check is for our files

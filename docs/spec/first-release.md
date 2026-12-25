@@ -68,6 +68,8 @@ Details: [ADR 0002](../adr/0002-engines-parts-and-shared-voices.md), [ADR 0004](
 **Output**
 
 - About 44.1 kHz, in blocks of 256 frames.
+- With nothing in the headphone jack, both sides go to the FM-1's speaker, at half each: by itself it plays the left one only. With a
+  plug in, and over USB, the sound is in stereo. Tested in the simulator only.
 - The computer records one stereo mix over USB, taken after the limiter and before MASTER, with the longer buffer on
   ([USB recording](https://github.com/spippoli/strudelino/issues/33)).
 

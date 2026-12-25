@@ -18,6 +18,7 @@
 #include "cores.c"
 #include "late.c"
 #include "notes.c"
+#include "speaker.c"
 
 #define LOWEST_KEY 53                    /* key 0 is F3 */
 #define MIDI_A_BLOCK 64u                 /* the most MIDI messages read in one audio block */
@@ -61,6 +62,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         lr[2 * i + 1] = (int32_t)fm_clampf(mix_right[i] * gain_now, -8388607.0f, 8388607.0f);
     }
     record(lr, n);
+    to_speaker(lr, n);
     block_ends();
 }
 

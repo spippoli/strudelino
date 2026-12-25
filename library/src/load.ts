@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { keepAwake } from './awake.ts';
 import { type Curve, controls, OURS } from './controls.ts';
 import { connect, type Device } from './device.ts';
 import { sound } from './notes.ts';
@@ -15,6 +16,8 @@ interface Page {
   getClockBridge(): { getPerformanceTime(seconds: number): number | undefined };
   /** The curve that setGainCurve() set, on one level. Not in NEEDS: without it, levels are taken as they are. */
   applyGainCurve?(level: number): unknown;
+  /** Strudel's audio context. Not in NEEDS: without it, notes only move by 10 ms after 30 s of silence in the browser. */
+  getAudioContext?(): BaseAudioContext;
   /** The browser's, not Strudel's: missing ones are reported when the Library looks for the Device. */
   navigator?: { requestMIDIAccess?(options: { sysex: boolean }): Promise<MIDIAccess> };
   addEventListener?(type: 'pagehide', listener: () => void): void;
@@ -203,12 +206,19 @@ export function load(
     }
   }
 
+  const stayAwake = () => {
+    try {
+      if (page.getAudioContext) keepAwake(page.getAudioContext());
+    } catch {} // (the notes play all the same)
+  };
+
   // lino.latencyMs(): what the evaluation under way asks for, and what plays
   let asked = 0;
   let latency = 0;
   follow(page.strudelMirror.repl, {
     evaluating: () => (asked = 0),
     playing: (pattern) => {
+      stayAwake();
       latency = asked;
       parts.plan(ahead(pattern));
     },

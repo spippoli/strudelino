@@ -55,7 +55,7 @@ The recordings of `delay` are of a room: they are not published.
 ## Stage 2: the whole Synth
 
 Issue [#80](https://github.com/spippoli/strudelino/issues/80). Run on 2026-12-25: the results are in the issue. All but
-number 8, as the FM-1's socket has a bad contact.
+number 8, as the lead to the speaker was faulty.
 Numbers 1 and 2 were run again with the costs measured then.
 
 One install does for all of it: `make -C firmware package-bench` builds `firmware/build/strudelino-bench.fwsc`, the same firmware with
@@ -74,7 +74,7 @@ In this order:
 | 5 | The acid line and the trance gate, against the browser's | `node bench/strudel.ts acid OUT`, then `gate`: a cycle each in turn. Then MASTER at its top, the computer's volume at 100 %, nothing else playing: `node bench/strudel.ts levels OUT --secs 16` and `analyse.py levels OUT` |
 | 6 | Which released voice to take | `node bench/strudel.ts song OUT`, and meanwhile `PY bench/tell.py blind take_oldest 0 1 --secs 8` |
 | 7 | The notes on time under load | MASTER at a quarter or more, and then not moved: the notes are hardly heard, as they go on for half an hour. `node bench/strudel.ts clicks OUT --dense --secs 600`, again with `--heavy`, and again after `PY bench/tell.py set one_core 1`. Then `analyse.py clicks`, against the figures of stage 1. `set one_core 0` |
-| 8 | The analogue output, and its noise | Headphones or speakers on the FM-1: silence with MASTER at its top, then low, then `PY bench/phrases.py play sine garage_bass`, for hum, hiss, and whistles that change with the sound. First of all the checks by ear: a note with `pan(0)` must be heard on the left only. If it is on both sides, the plug has no ground contact, and what is equal on both sides is lost |
+| 8 | The analogue output, and its noise | Headphones or speakers on the FM-1: silence with MASTER at its top, then low, then `PY bench/phrases.py play sine garage_bass`, for hum, hiss, and whistles that change with the sound. First of all the checks by ear: a note with `pan(0)` must be heard on the left only. If it is on both sides, the ground contact is missing, often in the lead, and what is equal on both sides is lost |
 | 9 | From two cores to one while playing | The change by itself: `node bench/strudel.ts gate OUT`, and `PY bench/tell.py set one_core 1`, then `0`, a few times. Then a real failure: `PY bench/load.py fail OUT`. No silence; is the change heard? |
 
 To hear the FM-1 without its socket, through the computer's headphones, about 0.2 s late:

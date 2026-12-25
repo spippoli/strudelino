@@ -32,6 +32,16 @@ int app_sysex(const uint8_t *p, uint32_t n);   /* main loop: the frames the plat
 #define APP_LOG
 void app_log(void (*line)(const char *t));   /* main loop: our lines in fm1-base's readout for development (late.c) */
 #ifdef PLAT_HOST
+#define BENCH 1                          /* the switches of bench.c work: in the simulator, */
+#elif defined __has_include
+#if __has_include("build/bench.h")
+#include "build/bench.h"                 /* and in the package for the checks on the FM-1 (make package-bench) */
+#endif
+#endif
+#ifndef BENCH
+#define BENCH 0
+#endif
+#ifdef PLAT_HOST
 #define APP_HOST_CPU2                    /* our own simulation of the second core, which can fail (cores.c) */
 #define APP_HOST_CMD
 int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, const char *d);   /* the simulator only */

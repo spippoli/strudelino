@@ -9,6 +9,7 @@
 #include "oscillators.c"
 #include "link.c"
 #include "lowpass.c"
+#include "bench.c"
 #include "highband.c"
 #include "distort.c"
 #include "fuzz.c"
@@ -111,6 +112,8 @@ void app_frame(void)
     read_keys();
     link_poll();
     ann_tick(plat_ms());
+    if (redraw)                          /* (bench.c) */
+        app_ui_init();
 }
 
 void app_input_only(void)

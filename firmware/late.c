@@ -39,7 +39,7 @@ static volatile uint8_t figures_asked, figures_given;
 /* ----------------------------------------------------------- simulator only --- */
 /* The simulator's processor takes as long as costs.c says, times `slow` percent: each core has a clock that its work moves. */
 #ifdef PLAT_HOST
-static uint32_t work_time[CORES], slow = 100, guarded = 1, late_simulated, work_worst;
+static uint32_t work_time[CORES], slow = 100, late_simulated, work_worst;
 static uint32_t work_clock(uint32_t core) { return work_time[core]; }
 static void work(uint32_t core, uint32_t frames, uint32_t cost)
 {
@@ -71,11 +71,7 @@ static int at_risk(uint32_t core, float left, float done, uint32_t begun)
     float p = pace[core];
     if (done > PACE_NOW)                 /* (the first block of slower work: the blocks before did not tell) */
         p = fm_maxf(p, (float)(work_clock(core) - begun) * (10000.0f / BLOCK_TICKS) / done);
-#ifdef PLAT_HOST
-    if (!guarded)
-        return 0;
-#endif
-    return !due.lost && gone(core) + (fm_maxf(left, 0.0f) + due.after) * p > (float)IN_TIME;
+    return guarded && !due.lost && gone(core) + (fm_maxf(left, 0.0f) + due.after) * p > (float)IN_TIME;
 }
 
 /* A core's voices are ready: they cost this much, and took so long. */
@@ -109,7 +105,7 @@ static void block_begins(void)
 #endif
     due.started = work_clock(0);
     due.lost = 0;
-    work(0, APP_BLOCK, COST_ALWAYS);
+    work(0, APP_BLOCK, COST_KEYS + (cores == 2u ? COST_SECOND : 0u));
 }
 
 static void block_ends(void)             /* the first core has finished it */
@@ -172,4 +168,7 @@ void app_log(void (*line)(const char *t))
     q = say_number(b, "late ", late_blocks()), q = say_number(q, " cores ", cores);
     q = say_number(q, " why ", (uint32_t)plat_cpu2_gave_up()), q = say_number(q, " stack ", plat_cpu2_stack());
     *q = 0, line(b);
+#if BENCH
+    line("bench package: never a release");
+#endif
 }

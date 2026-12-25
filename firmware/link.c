@@ -34,6 +34,11 @@ static void notes_release(void);
 static void lowpass_knob(uint32_t binding, float hz);   /* lowpass.c's */
 static uint32_t cores_working(void);     /* cores.c's */
 static uint32_t voices_dropped(void), late_blocks(void);   /* late.c's */
+#if BENCH
+static int bench_frame(const uint8_t *p, uint32_t n);      /* bench.c's */
+#else
+#define bench_frame(p, n) 0
+#endif
 #ifdef PLAT_HOST
 static int notes_host_cmd(const char *what, const char *value, const char *more);
 static void note_read(uint32_t part, uint32_t time, uint32_t sound, uint32_t pitch, uint32_t duration,
@@ -200,6 +205,8 @@ static void log_line_send(const char *t)
 /* Frames the platform does not take, whole, in the main loop. Ours never come here on the FM-1 (keep_from_platform). */
 int app_sysex(const uint8_t *p, uint32_t n)
 {
+    if (bench_frame(p, n))
+        return 1;
 #ifdef PLAT_HOST
     /* The simulator's --serve hands a frame over whole, only here and never byte by byte as the USB interrupt does: it
      * goes through app_sysex_byte now. A script's "sysex" does both, and once is enough. */

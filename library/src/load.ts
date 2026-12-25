@@ -2,6 +2,7 @@
 import { keepAwake } from './awake.ts';
 import { type Curve, controls, OURS } from './controls.ts';
 import { connect, type Device } from './device.ts';
+import { type Duck, ducks } from './ducks.ts';
 import { Effects, SYNC } from './effects.ts';
 import { isDrum, sound } from './notes.ts';
 import { Output } from './output.ts';
@@ -275,6 +276,8 @@ export function load(
       latency = asked;
       effects.evaluated();
       parts.plan(ahead(pattern));
+      const { onSchedule } = (pattern ?? {}) as Partial<Pattern>;
+      return onSchedule ? onSchedule.call(pattern as Pattern, listen, false) : pattern;
     },
     stopped: () => found.release(),
   });
@@ -282,6 +285,13 @@ export function load(
   // A note reaches each `.lino()` around it in turn, with the same hap and time: all(lino) wraps Blocks that may
   // already end with `.lino()`. Only the first sends it.
   let last: { hap: Hap; seconds: number } | undefined;
+  /** When a note is to be heard, on the page's clock in ms. undefined: the page's clocks are not yet compared. */
+  const timeOf = (seconds: number) => {
+    const strudels = page.getClockBridge().getPerformanceTime(seconds); // (always asked: it goes on settling)
+    const at = output.at(seconds, performance.now()) ?? strudels;
+    return at === undefined || !Number.isFinite(at) ? undefined : at + latency;
+  };
+  const turnDown = (at: number, all: Duck[]) => all.forEach((duck) => found.duck(at, duck));
   const play = (hap: Hap, seconds: number, cps: number) => {
     if (last?.hap === hap && last.seconds === seconds) return;
     last = { hap, seconds };
@@ -290,12 +300,13 @@ export function load(
     said.delete('notice'); // (the Device is back: if it goes again, the log says so again)
     if (found.state !== 'connected' || typeof hap.value !== 'object' || !hap.value) return;
     const value = hap.value as Record<string, unknown>;
+    const at = timeOf(seconds);
+    const down = ducks(value);
+    if (at !== undefined) turnDown(at, down.ducks); // (as in Strudel, also if the note itself is silent)
     const s = sound(value, curve);
     if ('missing' in s) return warn(`sound ${s.missing}`, `The Device has no sound "${s.missing}": its notes are silent.`);
     if ('invalid' in s) return warn(`invalid ${s.invalid}`, `"${s.invalid}" is not a note: it is left out.`);
-    const strudels = page.getClockBridge().getPerformanceTime(seconds); // (always asked: it goes on settling)
-    const at = output.at(seconds, performance.now()) ?? strudels;
-    if (at === undefined || !Number.isFinite(at)) return; // (the page's clocks are not yet compared)
+    if (at === undefined) return;
     const drum = isDrum(s.sound); // (they have a Part of their own, also with .lino(2), and without clip a hit plays to its end)
     const long = Number(hap.duration) / cps, duration = !drum ? long : value.clip == null ? 0 : Math.max(long, 0.001);
     const { part, sharing }: Place = drum ? { part: 0 } : parts.place(hap.context?.lino ?? {}, s.sound);
@@ -305,11 +316,19 @@ export function load(
     const c = controls(value, curve, s.sound, cps);
     const sync = value.delaytime == null ? (Number.isFinite(Number(value.delaysync ?? SYNC)) ? Number(value.delaysync ?? SYNC) : SYNC) : undefined;
     const [, block] = name(hap.context?.lino ?? {}, s.sound);
-    c.messages.push(...effects.note(block, c.controls, sync));
+    c.messages.push(...effects.note(block, c.controls, sync), ...down.messages);
     for (const { key, message } of c.messages) warn(key, message);
-    lastAt = Math.max(lastAt, at + latency);
-    found.play({ at: at + latency, part, sound: s.sound, pitch: s.pitch, duration, gain: s.gain, controls: c.controls });
+    lastAt = Math.max(lastAt, at);
+    found.play({ at, part, sound: s.sound, pitch: s.pitch, duration, gain: s.gain, controls: c.controls });
     tempo(cps);
+  };
+
+  // The notes that play in the browser turn the Device's down too: every pattern that plays is listened to, whole.
+  const listen = (hap: Hap, seconds: number) => {
+    const value = hap.value as Record<string, unknown> | undefined;
+    if (typeof value !== 'object' || value?.duckorbit == null || hap.context?.lino?.sent || found.state !== 'connected') return;
+    const at = timeOf(seconds);
+    if (at !== undefined) turnDown(at, ducks(value).ducks); // (what the Device does not play of it, the browser plays)
   };
 
   // A Part already chosen by hand stays: all(lino) comes after the Block's own .lino(2).
@@ -338,14 +357,15 @@ export function load(
 
 /**
  * Follows Strudel's evaluations and its play and stop, which have no hooks of their own:
- * - `evaluating`: an evaluation starts. `playing`: one worked, and its `pattern` takes over now, before its first note.
+ * - `evaluating`: an evaluation starts. `playing`: one worked, and its `pattern` takes over now, before its first note. What
+ *   it returns plays in its place.
  * - `stopped`: stop or pause.
  *
  * Evaluations that run at once share Strudel's list of Blocks, so that each gets the Blocks of all: this happens when
  * Ctrl+Enter is pressed again while the Library downloads. Those evaluations started before the Library was there.
  * If more than one of them works, none of their patterns plays: the code of the last is evaluated again, alone.
  */
-function follow(repl: Repl, on: { evaluating(): void; playing(pattern: unknown): void; stopped(): void }) {
+function follow(repl: Repl, on: { evaluating(): void; playing(pattern: unknown): unknown; stopped(): void }) {
   const { scheduler } = repl;
   const evaluate = repl.evaluate;
   const setPattern = scheduler.setPattern;
@@ -364,8 +384,7 @@ function follow(repl: Repl, on: { evaluating(): void; playing(pattern: unknown):
   };
   scheduler.setPattern = function (this: Scheduler, pattern, autostart) {
     const set = () => {
-      on.playing(pattern);
-      return setPattern.call(this, pattern, autostart);
+      return setPattern.call(this, on.playing(pattern), autostart);
     };
     if (!startedBefore) return set();
     if (++endedBefore === 1) {

@@ -4,6 +4,7 @@
 // clock it shares with it, sends the notes of each scheduler pass in timed bundles, releases them all on stop, and says
 // goodbye when the page goes.
 import { Clock } from './clock.ts';
+import type { Duck } from './ducks.ts';
 import * as protocol from './protocol.ts';
 import { Silence } from './silence.ts';
 
@@ -94,6 +95,8 @@ export interface Device {
   play(note: Timed): void;
   /** Controls of the whole Device, from `at` on: they travel with the notes. */
   settings(at: number, controls: Record<string, number>): void;
+  /** Turns an orbit down on the Device at `at`: it travels with the notes. */
+  duck(at: number, duck: Duck): void;
   /** On stop: the Device forgets its waiting notes and releases the others, at once. Notes not yet sent are dropped. */
   release(): void;
 }
@@ -132,7 +135,7 @@ export function connect(options: Options): Device {
   let heard = 0; // when the last message from the Device came
   let quiet: number | undefined; // when a note first found it silent
   let seq = 0;
-  let pending: (Timed | { at: number; settings: Record<string, number> })[] = [];
+  let pending: (Timed | { at: number; settings: Record<string, number> } | { at: number; duck: Duck })[] = [];
   const sentAt: number[] = []; // when the frames of the last second went
   const warn = options.warn ?? ((_key: string, message: string) => log(message));
 
@@ -318,6 +321,10 @@ export function connect(options: Options): Device {
         records.push(protocol.settings(time, n.settings));
         continue;
       }
+      if ('duck' in n) {
+        records.push(protocol.duck(time, n.duck.orbit, n.duck.attack, n.duck.depth));
+        continue;
+      }
       records.push(protocol.note({
         part: n.part, time, sound: n.sound, pitch: n.pitch, duration: n.duration,
         controls: { ...(protocol.KINDS.gain(n.gain) !== DEFAULT_GAIN && { gain: n.gain }), ...n.controls },
@@ -359,6 +366,9 @@ export function connect(options: Options): Device {
     },
     settings(at, controls) {
       if (state === 'connected') wait({ at, settings: controls });
+    },
+    duck(at, duck) {
+      if (state === 'connected') wait({ at, duck });
     },
     release() {
       pending = [];

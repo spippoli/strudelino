@@ -14,7 +14,8 @@ None of them talks to an FM-1, except those in `bench/`.
 - `make test`: builds the simulator and runs every test. One file: `fm1-base/.venv/bin/python tests/test_simulator.py`, after `make simulator`.
 - `make approve-sounds`: keeps the changed renders of the reference sounds in `tests/approved/`. Only once the user has heard and approved them.
 - `make package`: builds `build/strudelino.fwsc`, and fails past the RAM or flash limits or without the update loader.
-- `make package-oldest`: `build/strudelino-oldest.fwsc`, only to compare by ear which released voice a new note takes.
+- `make package-bench`: `build/strudelino-bench.fwsc`, only for the checks on the FM-1: the same firmware with the switches of `bench.c`,
+  which `bench/tell.py` moves while it plays. The simulator has them too.
 
 Tests of single sounds run on one core (`cores 1`), so that equal sums are equal to the bit. What both cores do, and a second
 core that fails, is tested in `test_cores.py`: a change to what a core writes while it renders needs its own copy in `struct desk`.
@@ -50,7 +51,8 @@ A page internal that the Library starts to use goes in `NEEDS`, in `src/load.ts`
 
 The scripts that end a stage with a check on the user's FM-1, and the session's procedure: `bench/README.md`. They talk
 to a real FM-1. `frames.py` checks that our frames are read in the USB interrupt: run it again after any `fm1-base`
-update.
+update. `load.py costs OUT --sim` measures every row of `COSTS` in the simulator, where it must equal the table: a new row needs
+its measure there (`test_bench.py` checks it).
 
 ### Protocol, in `protocol/`
 

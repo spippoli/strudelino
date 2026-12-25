@@ -128,6 +128,7 @@ static void fuzz_run(struct fuzz *f, const struct fuzz_bus *b, const struct fuzz
                      uint32_t frames)
 {
     float lo0 = f->lows[0], lo1 = f->lows[1], p = f->round, still = f->still, t0 = f->tone[0], t1 = f->tone[1];
+    const int old = (int)old_fuzz;       /* (bench.c) */
     uint32_t i, j, turned = frames > f->start ? frames - f->start : 0u;
     for (i = 0; i < frames; i++) {
         float two[2], out, way = fuzz_way_at(f, i), drive = fuzz_at(f->from.drive, f->to.drive, way), wet = fuzz_wet_at(f, i);
@@ -140,6 +141,8 @@ static void fuzz_run(struct fuzz *f, const struct fuzz_bus *b, const struct fuzz
             lo0 += (x - lo0) * FUZZ_LOWS, lo1 += (lo0 - lo1) * FUZZ_LOWS;
             p += (x - FUZZ_LOWS_OUT * lo0 - p) * FUZZ_ROUND;
             y = clip(drive * p + FUZZ_OFFSET, &f->x, &f->s);
+            if (old)
+                y = old_fuzz_clip(drive * p);
             still += (y - still) * FUZZ_STILL;
             t0 += (y - still - t0) * FUZZ_TONE, t1 += (t0 - t1) * FUZZ_TONE;
             two[j] = FUZZ_OUT * t1 + FUZZ_LOWS_LEVEL * lo1;

@@ -252,24 +252,14 @@ static int part_sounds(uint32_t part)
  * block at a time: a few ms more. */
 #define NOTICE (FADE + SHIFT)            /* frames before a note at which the voices it takes begin to fade */
 #define SHIFT 1u                         /* the timeline can still move a note by this, from one block to the next */
+_Static_assert(CEILING == 7500u, "the switch in bench.c starts there too");
 _Static_assert(MOST_SOUNDING * COST_LEAST > CEILING - COST_ALWAYS, "on one core the budget ends before the voices do");
 _Static_assert(COST_SECOND <= COST_ALWAYS, "the first core has the least room");
 _Static_assert(COST_MOST + COST_WHOLE_FUZZ <= CEILING - COST_ALWAYS - COST_SECOND, "the dearest note fits, alone");
 _Static_assert(VOICES <= 256u, "voice.together counts them");
 
-/* A build for the comparison by ear (make package-oldest) takes the oldest released voice instead of the quietest. */
-#if defined __has_include
-#if __has_include("build/take_oldest.h")
-#include "build/take_oldest.h"
-#endif
-#endif
-#ifndef TAKE_OLDEST
-#define TAKE_OLDEST 0
-#endif
 #ifdef PLAT_HOST
-static uint32_t ceiling = CEILING;       /* the simulator can change both */
-static int take_oldest = TAKE_OLDEST;
-static char taken_kept[256][48];         /* and tells which voices were taken */
+static char taken_kept[256][48];         /* the simulator tells which voices were taken */
 static uint32_t taken_n;
 static void taken(const struct voice *v, int released)
 {
@@ -279,7 +269,6 @@ static void taken(const struct voice *v, int released)
                  (double)(v->env * v->sound.loud), released ? "released" : "held");
 }
 #else
-enum { ceiling = CEILING, take_oldest = TAKE_OLDEST };
 #define taken(v, released) ((void)(released))
 #endif
 
@@ -972,6 +961,8 @@ static void render_voices(uint32_t core)
             if (core)
                 keep_voice((uint32_t)(v - voices));
             voice_render(d, v, block.fuzzed[v->sound.part], block.frames);
+            if (fail_second)
+                second_stops();
             done[v - voices] = 1;
             left -= costs, cost += costs;
         }
@@ -1097,8 +1088,12 @@ static void notes_render(float *left, float *right, uint32_t frames)
     uint32_t p, k, fuzzed = 0;
     int second = 0;
     timeline(frames);
-    if (cores == 2u && !plat_cpu2_on())
+    if (cores == 2u && (!plat_cpu2_on() || one_core))
         lose_core();
+    else if (BENCH && cores == 1u && !one_core && plat_cpu2_on())
+        cores = 2, supersaws_wide = 1;   /* (only that switch brings it back) */
+    if (BENCH && one_core == 2u)
+        supersaws_wide = 1;
     obey_releases();
     place_ahead(frames);
     take_in_notes(frames);
@@ -1115,6 +1110,8 @@ static void notes_render(float *left, float *right, uint32_t frames)
     plan_voices();
     due.after = (float)(cores == 2u ? (fuzzed + 1u) / 2u : fuzzed) * (float)COST_WHOLE_FUZZ;
     count(&figures.plan, &figures.plan_worst, work_clock(0) - due.started);
+    work_together();                     /* (the second core begins only now) */
+    work(0, APP_BLOCK, COST_FIXED);      /* (the screen, USB and the rest, which interrupt the first) */
     share_out(render_voices, second);
     for (p = 0; p < PARTS; p++)
         block.fuzz_core[p] = 0;

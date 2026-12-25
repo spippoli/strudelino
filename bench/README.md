@@ -12,10 +12,16 @@ Needs Node 24 with `npm ci` and `npm run build` in `library/`, `make setup packa
 
 | Script | What it checks |
 |---|---|
-| `strudel.ts` | the built Library on the live strudel.cc, in a Chrome window, playing the FM-1: `play`, `clicks`, `delay`, `hang`, `stops`, and `--tabs 2` for two pages |
+| `strudel.ts` | the built Library on the live strudel.cc, in a Chrome window, playing the FM-1: `play`, `clicks`, `delay`, `hang`, `stops`, `acid`, `gate`, `song`, `levels`, and `--tabs 2` for two pages |
 | `start.ts` | the first seconds after play: every clock logged, and which side each error comes from |
 | `frames.py` | that every frame of ours is read in the USB interrupt and none reaches the platform's SysEx queue |
-| `analyse.py` | the recordings of `strudel.ts`: `clicks` (evenness and shared clock) and `delay` (against the browser's sound) |
+| `analyse.py` | the recordings of `strudel.ts`: `clicks` (evenness and shared clock), `delay` and `levels` (against the browser's sound) |
+| `load.py` | what each row of `firmware/costs.c` costs, the worst blocks of dense songs, and a second core that fails |
+| `phrases.py` | the reference sounds of `firmware/tests/`, played on the FM-1 to hear them, also as a blind comparison |
+| `tell.py` | moves the switches of the package for the checks while Strudel plays, and reads the load |
+
+`load.py`, `phrases.py` and `tell.py` run with `uv run --with mido --with python-rtmidi python`. With `--sim` they talk to the
+simulator, which is how they were tested: `device.py` has both.
 
 `analyse.py` needs NumPy and SciPy: `uv run --with numpy --with scipy python bench/analyse.py ...`. Keep OUT outside the
 repo.
@@ -45,6 +51,35 @@ Issue [#48](https://github.com/spippoli/strudelino/issues/48). Close every other
 | No note hangs after stop, closing the page, pulling the cable | `node bench/strudel.ts hang OUT` each time: press stop, close the tab, pull the cable while a note sounds. The notes last 8 s, so a note that stops at once was released |
 
 The recordings of `delay` are of a room: they are not published.
+
+## Stage 2: the whole Synth
+
+Issue [#80](https://github.com/spippoli/strudelino/issues/80). **Not run yet**: the scripts were tried in the simulator only.
+
+One install does for all of it: `make -C firmware package-bench` builds `firmware/build/strudelino-bench.fwsc`, the same firmware with
+the switches of `firmware/bench.c`. It is never released. First everything in [Before installing](#before-installing), then
+`m-flasher firmware firmware/build/strudelino-bench.fwsc`. Below, `PY` is `uv run --with mido --with python-rtmidi python`. Close
+Strudel's tab for `load.py` and `phrases.py`; `tell.py` works beside it.
+
+In this order:
+
+| | Acceptance criterion | How |
+|--:|---|---|
+| 1 | Every estimated cost | `PY bench/load.py costs OUT`: a minute, nothing to hear. Then correct `firmware/costs.c` and mark the rows `MEASURED` |
+| 2 | Worst block and late blocks at full polyphony, on one core and on two, with the screen and USB active; the guard of late blocks; the mix shared by a Part's notes | `PY bench/load.py full OUT`: three minutes, loud chords, MASTER low. `without the guard` tells whether the 75 % ceiling is right: `late` should stay 0. `with it`, `late` must stay 0 |
+| 3 | Reference patterns, stabs and leads, by ear | `PY bench/phrases.py play techno_line techno_stab trance_chords garage_bass rave_stab trance_lead hoover punk_lead grinding_stab wrecked_stab fuzz_saw_lead --times 2` |
+| 4 | The old and the new fuzz on the punk bass | `PY bench/phrases.py blind punk_bass old_fuzz 0 1`: is A or B better, or are they the same? Then open the key |
+| 5 | The acid line and the trance gate, against the browser's | `node bench/strudel.ts acid OUT`, then `gate`: a cycle each in turn. Then MASTER at its top, the computer's volume at 100 %, nothing else playing: `node bench/strudel.ts levels OUT --secs 16` and `analyse.py levels OUT` |
+| 6 | Which released voice to take | `node bench/strudel.ts song OUT`, and meanwhile `PY bench/tell.py blind take_oldest 0 1 --secs 8` |
+| 7 | The notes on time under load | MASTER at its top: `node bench/strudel.ts clicks OUT --dense --secs 600`, again with `--heavy`, and again after `PY bench/tell.py set one_core 1`. Then `analyse.py clicks`, against the figures of stage 1. `set one_core 0` |
+| 8 | The analogue output, and its noise | Headphones or speakers on the FM-1: silence with MASTER at its top, then low, then `PY bench/phrases.py play sine garage_bass`, for hum, hiss, and whistles that change with the sound |
+| 9 | From two cores to one while playing | The change by itself: `node bench/strudel.ts gate OUT`, and `PY bench/tell.py set one_core 1`, then `0`, a few times. Then a real failure: `PY bench/load.py fail OUT`. No silence; is the change heard? |
+
+Number 9 is the last one, as after `load.py fail` the FM-1 stays on one core until it is switched off. `PY bench/tell.py show` tells
+how the switches are, and `set reset` puts them back.
+
+At the end the FM-1 goes back to the backup, or to the package without switches: another write, with its own go-ahead. Results go in
+the issue, and the spec's "Not verified yet" list is updated.
 
 ## The first seconds after play
 

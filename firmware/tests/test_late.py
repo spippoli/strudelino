@@ -143,7 +143,7 @@ class Told(unittest.TestCase):
 
     def test_the_readout(self):
         _, out = record("late_log", crowd(), 700, ("slow 150",), end=("load_log", "work", "load_log"))
-        lines = re.findall(r"^log (.*)$", out, re.M)
+        lines = [t for t in re.findall(r"^log (.*)$", out, re.M) if not t.startswith("bench")]
         self.assertEqual(len(lines), 12)
         self.assertLessEqual(max(map(len, lines)), 40)
         first, second = lines[:6], lines[6:]

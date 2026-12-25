@@ -29,7 +29,7 @@ make setup      # once: fetches the pinned toolchain into fm1-base/.toolchain, c
 make test       # builds the simulator, runs the scripts in tests/ and checks the sound and the screen
 make approve-sounds   # keeps the changed reference sounds, once the maintainer approved them
 make package    # builds build/strudelino.fwsc and checks its size, identity and update loader
-make package-oldest   # build/strudelino-oldest.fwsc, to compare by ear: a note takes the oldest released voice instead
+make package-bench     # build/strudelino-bench.fwsc, for the checks on the FM-1 only: with the switches of bench.c
 ```
 
 Nothing here talks to an FM-1.

@@ -1,0 +1,248 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""What the Synth costs on the FM-1, against the table in firmware/costs.c, and its worst blocks when it is full.
+
+    uv run --with mido --with python-rtmidi python bench/load.py costs OUT    every row of the table, on one core. A minute
+    ... load.py full OUT                 dense songs on one core and on two, without the guard of late blocks and with it, while the
+                                         screen draws, the USB audio is recorded and 100 frames a second arrive. Three minutes
+    ... load.py fail OUT                 a chord and an arpeggio of supersaws: after 8 s the second core stops in the middle of a
+                                         voice. Then listen for 8 s more. Two cores again only after a power-off
+    --sim                                the simulator instead: the table then says the same as the measures, or the script is wrong
+
+It needs the package that `make package-bench` builds, and the session: close Strudel's tab. MASTER can be low: it changes nothing.
+The figures go in OUT/WHAT.json too. Shares of a core, or of a block, in %.
+"""
+import argparse
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+from device import device, FIRMWARE
+from protocol import note
+
+TABLE = {name: (int(cost), how) for name, cost, how in
+         re.findall(r"^    X\((\w+), (\d+), (MEASURED|ESTIMATED)\)", (FIRMWARE / "costs.c").read_text(), re.M)}
+
+
+class Bench:
+    def __init__(self, d):
+        self.d, self.wrong = d, []
+
+    def measure(self, notes, name="", secs=0.8):
+        """The average load while these notes sound: a list of controls, one for each."""
+        d = self.d
+        at = d.ticks(0.35)
+        long = secs + 0.9
+        d.play([note(at, c.get("pitch", 45 + k), long, c.get("gain", 0.03), c.get("part", 1), c.get("sound", "sawtooth"),
+                     **{"attack": 0.01, "sustain": 1, "release": 0.01,
+                        **{n: v for n, v in c.items() if n not in ("pitch", "gain", "part", "sound")}}) for k, c in enumerate(notes)])
+        while d.ticks(0) < at + 1200:    # (0.3 s after the first: the attack and what turns are over)
+            d.wait(0.02)
+        before = d.load()
+        d.wait(secs)
+        r = d.load()
+        while d.ticks(0) < at + (long + 0.1) * 4000:
+            d.wait(0.02)
+        if any(r[k] != before[k] for k in ("late", "dropped")) or r["taken"] or before["taken"]:
+            self.wrong.append(name)      # not all of them sounded, or not in time
+        return r
+
+    def each(self, controls, few=2, many=6, **more):
+        """What one more such note costs, in hundredths of a percent."""
+        a, b = (self.measure([{**controls, **more}] * n, str(controls))["avg"] for n in (few, many))
+        return (b - a) / (many - few)
+
+
+def costs(b):
+    d, rows = b.d, {}
+
+    def row(name, value, *parts):
+        """parts: the rows of the table that this measure adds up, with how many times each."""
+        want = sum(TABLE[p][0] * n for p, n in parts)
+        how = "/".join(sorted({TABLE[p][1].lower() for p, _ in parts}))
+        rows[name] = {"measured": round(value / 100, 2), "table": want / 100, "how": how}
+        print(f"  {name:44}{value / 100:7.2f}  table {want / 100:6.2f}  {(value - want) / 100:+6.2f}  {how}", flush=True)
+
+    d.switch("one_core", 1)
+    d.switch("ceiling", 16383)
+    d.switch("guarded", 0)
+    d.wait(0.3)
+    print("one core, shares of it in %")
+    idle = b.measure([])["avg"]
+    row("nothing playing", idle, ("FIXED", 1), ("KEYS", 1))
+    saw = b.each({}, 4, 20)
+    two, seven = (b.each({"sound": "supersaw", "unison": n}, 1, 5) for n in (2, 7))
+    one_saw = (seven - two) / 5
+    voice = saw - one_saw
+    row("a sawtooth", one_saw, ("SAWTOOTH", 1))
+    row("a voice, whatever it plays", voice, ("VOICE", 1))
+    for sound, name in (("triangle", "TRIANGLE"), ("square", "PULSE"), ("sine", "SINE"), ("white", "WHITE"), ("pink", "PINK"),
+                        ("brown", "BROWN")):
+        row(f"{sound}, without its voice", b.each({"sound": sound}, 4, 16) - voice, (name, 1))
+    slide = {"penv": 7, "pattack": 0, "pdecay": 20}
+    more = {}
+    for name, controls in (("SLIDE", slide), ("VIBRATO", {"vib": 5, "vibmod": 0.3})):
+        plain = b.each(controls, 4, 16) - saw
+        rich = b.each({"sound": "supersaw", "unison": 7, **controls}, 1, 5) - seven
+        more[name] = (plain, (rich - plain) / 6)
+    slid = (more["SLIDE"][1] + more["VIBRATO"][1]) / 2
+    row("penv, for each sawtooth", more["SLIDE"][1], ("SLID_WAVE", 1))
+    row("vib, for each sawtooth", more["VIBRATO"][1], ("SLID_WAVE", 1))
+    row("penv", more["SLIDE"][0] - slid, ("SLIDE", 1))
+    row("vib", more["VIBRATO"][0] - slid, ("VIBRATO", 1))
+    low = b.each({"lpf": 900}) - saw
+    row("lpf, all of it", low, ("LOWPASS", 1), ("TWICE", 1), ("CLIP", 2))
+    row("lpf with ftype 1, all of it", b.each({"lpf": 900, "ftype": 1}) - saw, ("LADDER", 1), ("TWICE", 1), ("CLIP", 2))
+    row("lpenv", b.each({"lpf": 900, "lpenv": 2, "lpattack": 0.01, "lpdecay": 20}) - saw - low, ("LOWPASS_ENV", 1))
+    row("hpf", b.each({"hpf": 300}) - saw, ("HIGHPASS", 1))
+    row("bpf", b.each({"bpf": 900}) - saw, ("BANDPASS", 1))
+    row("distort, all of it", b.each({"distort": 1}) - saw, ("DISTORT", 1), ("TWICE", 1), ("CLIP", 1))
+    together, apart = (b.measure([{"pan": k / 16 if own else 0.3} for k in range(16)], "mix")["avg"] for own in (0, 1))
+    mix = (apart - together) / 15
+    row("a way into the mix", mix, ("MIX", 1))
+    parts = [{"part": p} for p in range(1, 5)]
+    clean, fuzzed = (b.measure([{**c, **f} for c in parts], "fuzz")["avg"] for f in ({}, {"fuzz": 0.5}))
+    # (its notes no longer have their own way into the mix)
+    row("fuzz on a Part, all of it", (fuzzed - clean) / 4 + mix, ("FUZZ", 1), ("TWICE", 1), ("CLIP", 1))
+    d.switch("one_core", 2)
+    d.wait(0.1)
+    wide = {"sound": "supersaw", "unison": 2}
+    row("a supersaw's second side", b.each(wide, 1, 7) - two, ("SIDES", 1))
+    together, apart = (b.measure([{**wide, "pan": k / 8 if own else 0.3} for k in range(8)], "mix")["avg"] for own in (0, 1))
+    row("a way into the mix in stereo", (apart - together) / 7, ("MIX_WIDE", 1))
+    d.switch("one_core", 0)
+    d.wait(0.1)
+    r = b.measure([{"lpf": 900}] * 13, "two cores")
+    each = TABLE["VOICE"][0] + TABLE["SAWTOOTH"][0] + TABLE["LOWPASS"][0] + TABLE["TWICE"][0] + 2 * TABLE["CLIP"][0]
+    fixed = TABLE["FIXED"][0] + TABLE["KEYS"][0] + TABLE["SECOND"][0]
+    first = round((r["cost"][0] - fixed - TABLE["MIX"][0]) / each)   # how many of the voices the first core had
+    alone = max(idle + first * (saw + low), TABLE["KEYS"][0] + (13 - first) * (saw + low)) + mix
+    row("working together, on each core", r["avg"] - alone, ("SECOND", 1))
+    print(f"  before the first voice, with 13 of them: {r['plan'][0] / 100:.2f} on average, {r['plan'][1] / 100:.2f} at worst "
+          f"(the keys' sound, which the table has at {TABLE['KEYS'][0] / 100:.2f}, and the budget's own work)")
+    print(f"  the second core's stack: {r['stack']} of 2816 bytes")
+    if b.wrong:
+        print("NOT VALID, as voices were left out or blocks late:", ", ".join(b.wrong))
+    return {"rows": rows, "not valid": b.wrong}
+
+
+# dense songs, each more than fits: (Part, sound, notes struck together, seconds between them, how long they last, controls)
+SONGS = {
+    "filtered saws": [(p, "sawtooth", 3, 0.11, 0.3, {"lpf": 1200, "lpenv": 1, "release": 0.4}) for p in (1, 2, 3, 4)],
+    "supersaw gate": [(1, "supersaw", 4, 0.109, 0.076, {"lpf": 1800, "release": 0.3}), (2, "supersaw", 3, 0.217, 0.1, {"hpf": 300, "release": 0.4})],
+    "four fuzzes": [(p, "square", 2, 0.12, 0.2, {"fuzz": 0.6, "lpf": 1500, "release": 0.3}) for p in (1, 2, 3, 4)],
+    "every control": [(p, "supersaw", 2, 0.13, 0.25, {"lpf": 2000, "ftype": 1, "hpf": 200, "bpf": 900, "distort": 1, "vib": 5, "penv": 3,
+                                                       "release": 0.3}) for p in (1, 2)],
+}
+
+
+def song(b, lines, secs):
+    """Plays it for secs, and says what the FM-1 measured after the first half second."""
+    d = b.d
+    base = d.ticks(0.4)
+    turn = [0] * len(lines)
+    started = None
+    while d.ticks(0) < base + secs * 4000:
+        now, due = d.ticks(0.25), []
+        for k, (part, sound, many, every, long, controls) in enumerate(lines):
+            while (at := base + round(turn[k] * every * 4000)) <= now:
+                due += [note(at, 40 + (7 * turn[k]) % 24 + 4 * n, long, 0.1, part, sound, **controls) for n in range(many)]
+                turn[k] += 1
+        d.play(due)
+        d.wait(0.01)
+        if started is None and d.ticks(0) > base + 2000:
+            started = d.load()
+    r = d.load()
+    d.wait(0.9)
+    return {**r, "late": r["late"] - started["late"], "dropped": r["dropped"] - started["dropped"]}
+
+
+def recorder(simulated):
+    """The computer reads the FM-1's USB audio, which its firmware must then send."""
+    if simulated:
+        return None
+    return subprocess.Popen(["arecord", "-q", "-D", "hw:CARD=FM1,DEV=0", "-f", "S16_LE", "-r", "44100", "-c", "2", "/dev/null"])
+
+
+def full(b, simulated, secs):
+    d, found = b.d, {}
+    recording = recorder(simulated)
+    d.switch("redraw", 1)
+    print("each song: the average and the worst block, late blocks and dropped voices\n"
+          f"  {'':16}{'':10}{'without the guard':>26}{'with it':>30}")
+    try:
+        for cores in (1, 2):
+            d.switch("one_core", 2 - cores)
+            for name, lines in SONGS.items():
+                text = f"  {name:16}{cores} core{'s' if cores > 1 else ' '}  "
+                for guarded in (0, 1):
+                    d.switch("guarded", guarded)
+                    r = song(b, lines, secs)
+                    found[f"{name}, {cores}, {'with' if guarded else 'without'} the guard"] = r
+                    text += f"{r['avg'] / 100:8.1f} {r['worst'] / 100:6.1f}  late {r['late']:<3} dropped {r['dropped']:<3}"
+                    if r["cores"] != cores:
+                        text += f" (ran on {r['cores']})"
+                    if r["blocks"] < 0.7 * (secs - 0.5) * 172:
+                        text += " (too few blocks)"
+                print(text + f"  taken {r['taken']}, costs said {max(r['cost']) / 100:.1f}", flush=True)
+        if recording and recording.poll() is not None:
+            print("NOT VALID: the USB audio was not recorded meanwhile")
+    finally:
+        if recording:
+            recording.terminate()
+    return found
+
+
+def fail(b):
+    d = b.d
+    if d.load()["cores"] != 2:
+        sys.exit("The FM-1 already renders on one core: switch it off and on first")
+    lines = [(1, "supersaw", 3, 2.0, 1.9, {"lpf": 2500, "release": 0.4}), (2, "supersaw", 1, 0.25, 0.2, {"release": 0.3})]
+    print("both cores, in stereo", flush=True)
+    before = song(b, lines, 8)
+    start = d.load()
+    base = d.ticks(0.4)
+    print("now the second core stops", flush=True)
+    turn = [0, 0]
+    failed = False
+    while d.ticks(0) < base + 9 * 4000:
+        due = []
+        for k, (part, sound, many, every, long, controls) in enumerate(lines):
+            while (at := base + round(turn[k] * every * 4000)) <= d.ticks(0.25):
+                due += [note(at, 45 + (5 * turn[k]) % 24 + 4 * n, long, 0.1, part, sound, **controls) for n in range(many)]
+                turn[k] += 1
+        d.play(due)
+        d.wait(0.01)
+        if not failed and d.ticks(0) > base + 4000:
+            d.switch("fail_second", 1)
+            failed = True
+    after = d.load()
+    print(f"cores {after['cores']}, why {after['why']} (2: it was late), late blocks {after['late'] - start['late']}, "
+          f"worst block {after['worst'] / 100:.1f} %, voices taken {after['taken']}, dropped {after['dropped'] - start['dropped']}")
+    return {"before": before, "after": after}
+
+
+def main():
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    a.add_argument("what", choices=["costs", "full", "fail"])
+    a.add_argument("out", type=Path)
+    a.add_argument("--secs", type=float, default=8, help="how long each song of full is")
+    a.add_argument("--sim", action="store_true", help="the simulator, to try this script")
+    a.add_argument("--slow", type=int, default=100, help="with --sim: its processor takes this many percent of what costs.c says")
+    o = a.parse_args()
+    o.out.mkdir(parents=True, exist_ok=True)
+    d = device(o.sim, o.slow)
+    d.switch(reset=True)
+    d.connect()
+    b = Bench(d)
+    try:
+        found = costs(b) if o.what == "costs" else full(b, o.sim, o.secs) if o.what == "full" else fail(b)
+    finally:
+        d.switch(reset=True)
+        d.close()
+    (o.out / f"{o.what}.json").write_text(json.dumps(found, indent=1) + "\n")
+
+
+if __name__ == "__main__":
+    main()

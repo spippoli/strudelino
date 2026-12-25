@@ -4,11 +4,15 @@
     uv run --with numpy --with scipy python bench/analyse.py clicks OUT/clicks-*.wav
     uv run --with numpy --with scipy python bench/analyse.py delay OUT/delay-*.wav
 
+    uv run --with numpy --with scipy python bench/analyse.py levels OUT
+
 clicks: the FM-1's own USB recording of a note every 125 ms. Each start against the straight line that fits them all,
 which is the shared clock's error, and the gaps between neighbours, which were 0.04 to 0.05 ms (standard deviation) in
 the prototype of issue 21.
 delay: the microphone's recording of the browser's click on the beat and the Device's note a third of a second later.
 How much later than a third the Device is heard: minus means it is heard early. Issue 34's method.
+levels: the same Block played by the Device and by the browser, OUT/levels-*-device.wav and -browser.wav. How loud each is, while it
+sounds, and the Device against the browser. The computer's volume and other sounds count in the browser's.
 """
 import sys
 import wave
@@ -103,8 +107,29 @@ def delay(path):
           f"{np.percentile(late, 5):+.2f} {np.percentile(late, 95):+.2f} | every 10 s: {tens}")
 
 
+def loud(path):
+    """The level of both channels while it sounds, in dB of full scale: the 100 ms within 30 dB of the loudest."""
+    w = wave.open(str(path))
+    x = np.frombuffer(w.readframes(w.getnframes()), "<i2").reshape(-1, w.getnchannels()).astype(float) / 32768
+    n = w.getframerate() // 10
+    e = (x[:len(x) // n * n].reshape(-1, n, x.shape[1]) ** 2).mean(axis=(1, 2))
+    if not e.max():
+        return -np.inf
+    return 10 * np.log10(e[e > e.max() / 1000].mean())
+
+
+def levels(folder):
+    for device in sorted(Path(folder).glob("levels-*-device.wav")):
+        name = device.name.split("-")[1]
+        a, b = loud(device), loud(device.with_name(f"levels-{name}-browser.wav"))
+        print(f"{name}: Device {a:.1f} dB, browser {b:.1f} dB of full scale, the Device {a - b:+.1f} dB")
+
+
 if __name__ == "__main__":
-    if len(sys.argv) < 3 or sys.argv[1] not in ("clicks", "delay"):
+    if len(sys.argv) < 3 or sys.argv[1] not in ("clicks", "delay", "levels"):
         sys.exit(__doc__)
+    if sys.argv[1] == "levels":
+        levels(sys.argv[2])
+        sys.exit()
     for f in sys.argv[2:]:
         (clicks if sys.argv[1] == "clicks" else delay)(f)

@@ -59,11 +59,17 @@ static void core2_job(void (*fn)(uint32_t), uint32_t arg)
         return;
     }
     core2.inside = 1;
-    if (setjmp(core2.out))
-        core2.failed = 1, core2.why = 4;
+    int out = setjmp(core2.out);
+    if (out)
+        core2.failed = 1, core2.why = out == 2 ? 2 : 4;
     else
         fn(arg);
     core2.inside = 0;
+}
+static void second_stops(void)           /* bench.c's fail_second */
+{
+    if (core2.inside)
+        longjmp(core2.out, 2);
 }
 static void core2_step(void)             /* a fault can come here: in the middle of a voice */
 {
@@ -98,4 +104,9 @@ int plat_cpu2_barred(void) { return core2.why != 0; }
 uint32_t plat_cpu2_stack(void) { return 0; }
 #else
 #define core2_step() ((void)0)
+static void second_stops(void)           /* bench.c's fail_second. Never the first core, which then does the same share again */
+{
+    while (BENCH && plat_core())
+        plat_cpu2_sync();                /* (fm1-base holds it after 8 ms) */
+}
 #endif

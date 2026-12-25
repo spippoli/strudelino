@@ -55,17 +55,49 @@
     X(DELAY_MOVE, 80, ESTIMATED)  /* its second place while it goes over to a new time: the budget always counts it */ \
     X(REVERB, 600, ESTIMATED)     /* while it runs (the delay, one of four lines and the limiter: 780 in the prototype of issue 30) */
 
+#if BENCH
+/* The package for the checks on the FM-1 can change them (bench.c): F0 7D 43 WHICH HIGH LOW F7, in the order of the table, or with
+ * WHICH 0 none and with 127 all as they are here. The answer is F0 7D 43 and all of them, HIGH LOW each. */
+#define X(name, cost, from) static uint16_t COST_##name = cost;
+COSTS(X)
+#undef X
+
+static int costs_frame(const uint8_t *p, uint32_t n)       /* main loop, as bench_frame() */
+{
+#define X(name, cost, from) &COST_##name,
+    static uint16_t *const all[] = {COSTS(X)};
+#undef X
+#define X(name, cost, from) cost,
+    static const uint16_t firsts[] = {COSTS(X)};
+#undef X
+    uint8_t f[4u + 2u * (sizeof all / sizeof all[0])] = {0xF0u, 0x7Du, 0x43u};
+    uint32_t k, length = 3;
+    if (n != 5u || p[0] != 0x7Du || p[1] != 0x43u)
+        return 0;
+    if (p[2] >= 1u && p[2] <= sizeof all / sizeof all[0])
+        *all[p[2] - 1u] = (uint16_t)(p[3] << 7 | p[4]);
+    for (k = 0; k < sizeof all / sizeof all[0]; k++) {
+        if (p[2] == 127u)
+            *all[k] = firsts[k];
+        f[length++] = (uint8_t)(*all[k] >> 7 & 127u), f[length++] = (uint8_t)(*all[k] & 127u);
+    }
+    f[length++] = 0xF7u;
+    (void)plat_sysex_send(f, length);
+    return 1;
+}
+#else
 enum {
 #define X(name, cost, from) COST_##name = cost,
     COSTS(X)
 #undef X
 };
+#endif
 
 #define CEILING 7500u                    /* the most that all of it may cost: 75 % of a core, on each core */
 #define COST_ALWAYS ((uint32_t)COST_FIXED + COST_KEYS + COST_LIMITER)
 #define COST_WHOLE_FUZZ ((uint32_t)COST_FUZZ + COST_TWICE + COST_CLIP)
 
-static const uint16_t effect_cost[SENDS] = {[S_DELAY] = COST_DELAY + COST_DELAY_MOVE, [S_ROOM] = COST_REVERB};
+static uint32_t effect_cost(uint32_t e) { return e == S_DELAY ? (uint32_t)COST_DELAY + COST_DELAY_MOVE : COST_REVERB; }
 #define COST_EFFECTS ((uint32_t)COST_DELAY + COST_DELAY_MOVE + COST_REVERB)   /* all of them, on one core */
 
 static uint32_t sends_cost(uint32_t mask)
@@ -106,7 +138,7 @@ static uint32_t after_voices(uint32_t wet, uint32_t dry, uint32_t out, uint32_t 
 {
     uint32_t e, before, effect[SENDS], all = 0;
     for (e = 0; e < SENDS; e++)
-        all += effect[e] = effects >> e & 1u ? effect_cost[e] : 0u;
+        all += effect[e] = effects >> e & 1u ? effect_cost(e) : 0u;
     if (!two)
         return (wet + dry) * (COST_WHOLE_FUZZ + out) + all + (drums ? COST_DRUMS : 0u);
     before = dry_before(wet, dry, effects, drums);
@@ -119,14 +151,23 @@ static uint32_t after_voices(uint32_t wet, uint32_t dry, uint32_t out, uint32_t 
                    COST_LOWPASS_ENV + 2u * (COST_LADDER + COST_HIGHPASS + COST_BANDPASS + COST_DISTORT + 2u * COST_TWICE + \
                    3u * COST_CLIP) + COST_MIX_WIDE + SENDS * COST_SEND + COST_DUCK)
 
-static const uint16_t wave_cost[WAVES] = {
-    [W_SAWTOOTH] = COST_SAWTOOTH, [W_SUPERSAW] = COST_SAWTOOTH, [W_TRIANGLE] = COST_TRIANGLE, [W_SQUARE] = COST_PULSE,
-    [W_PULSE] = COST_PULSE, [W_SINE] = COST_SINE, [W_FM] = COST_FM, [W_WHITE] = COST_WHITE, [W_PINK] = COST_PINK, [W_BROWN] = COST_BROWN,
-};
+static uint32_t wave_cost(uint8_t wave)
+{
+    switch (wave) {
+    case W_TRIANGLE: return COST_TRIANGLE;
+    case W_SQUARE: case W_PULSE: return COST_PULSE;
+    case W_SINE: return COST_SINE;
+    case W_FM: return COST_FM;
+    case W_WHITE: return COST_WHITE;
+    case W_PINK: return COST_PINK;
+    case W_BROWN: return COST_BROWN;
+    default: return COST_SAWTOOTH;       /* and each one of a supersaw */
+    }
+}
 
 static uint32_t drum_cost(uint8_t wave, int high, int dirt)   /* a hit's, without its way into the mix */
 {
-    static const uint16_t models[] = {[D_KICK] = COST_KICK, [D_SNARE] = COST_SNARE, [D_CLAP] = COST_CLAP, [D_METAL] = COST_METAL};
+    const uint16_t models[] = {[D_KICK] = COST_KICK, [D_SNARE] = COST_SNARE, [D_CLAP] = COST_CLAP, [D_METAL] = COST_METAL};
     const struct drum_sound *s = drum_of(wave);
     return models[s->model] + COST_HIT + (drum_rate(s) == 2u ? COST_ONCE : 0u) +
            drum_rate(s) * ((high ? COST_HIT_HIGHPASS : 0u) + (dirt ? COST_HIT_DISTORT : 0u));
@@ -137,7 +178,7 @@ static uint32_t voice_cost(uint8_t wave, uint32_t saws, const struct slide *slid
                            const struct highband_note *high, const struct distort_note *dirt, int wide)
 {
     uint32_t cost = COST_VOICE, waves = wave == W_SUPERSAW ? saws : 1u, side = 0;
-    cost += waves * wave_cost[wave];
+    cost += waves * wave_cost(wave);
     if (slide->on) {
         cost += waves * COST_SLID_WAVE;
         cost += slide->env != 0.0f ? COST_SLIDE : 0u;
@@ -149,6 +190,6 @@ static uint32_t voice_cost(uint8_t wave, uint32_t saws, const struct slide *slid
     }
     side += high->high ? COST_HIGHPASS : 0u;
     side += high->band ? COST_BANDPASS : 0u;
-    side += dirt->on ? COST_DISTORT + COST_TWICE + COST_CLIP : 0u;
+    side += dirt->on ? (uint32_t)COST_DISTORT + COST_TWICE + COST_CLIP : 0u;
     return cost + (wide ? COST_SIDES + 2u * side : side);
 }

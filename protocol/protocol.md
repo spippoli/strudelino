@@ -619,7 +619,10 @@ belongs to the Part: its pan, sends and ducking then come from the Part, not fro
 - The first repeat comes on the left, the second on the right and so on, each darker than the one before. A `delaytime` below
   0.0008 s plays as that, and one above 1 s as 1.
 - A new time arrives through a crossfade of about 20 ms, without a click or a change of pitch.
-- The repeats go on after a release record, a goodbye and a page that goes away.
+- `room` sends the note into the reverb, as `delay` into the delay. The reverb does not get the delay's repeats.
+- `roomsize` counts on a note with `room` above 0, from its start; without it, it is 2 s. It is the time in which sound at 500 Hz to 1 kHz
+  falls by 60 dB; the highs fall sooner. Below 0.1 s it plays as that, above 20 s as 20. A new one arrives without a click.
+- The repeats and the reverb go on after a release record, a goodbye and a page that goes away.
 
 ### Resolved in the Library, not sent
 

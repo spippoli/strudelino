@@ -46,6 +46,7 @@ static const uint8_t control_kind[] = {
 #define CTL_LPF 9u                       /* the one control that a knob moves yet (lowpass.c) */
 #define CTL_DELAYTIME 44u                /* the first of those of the whole Device */
 #define CTL_DELAYFEEDBACK 45u
+#define CTL_ROOMSIZE 46u
 #define NO_BINDING 127u                  /* Bindings go from 0 to 126 */
 
 #define PAN_NONE -1.0f                   /* no pan: the sound in full on both sides */
@@ -89,8 +90,10 @@ static const uint8_t control_kind[] = {
     X(40, shape, UNSET)  \
     X(41, fuzz, 0.0f)    \
     X(42, delay, 0.0f)   \
+    X(43, room, 0.0f)    \
     X(44, delaytime, UNSET) \
-    X(45, delayfeedback, 0.5f)
+    X(45, delayfeedback, 0.5f) \
+    X(46, roomsize, 2.0f)
 
 struct controls {
 #define X(id, name, unset) float name;

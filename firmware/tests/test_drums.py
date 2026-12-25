@@ -11,7 +11,7 @@ import limits
 import protocol
 import sound
 from reference_sounds import DRUM_LOOPS, FIRST, play_phrase
-from test_budget import ALWAYS, CEILING, COSTS, MIX, START_MS, loads, note, taken_in
+from test_budget import ALWAYS, CEILING, COSTS, MIX, START_MS, WAY, loads, note, taken_in
 from test_delay import at, bundle, OPEN, play, RATE
 
 SOUNDS = "bd sd hh oh cp rim lt mt ht cr rd".split()
@@ -329,13 +329,13 @@ class Budget(unittest.TestCase):
 
     def test_a_tail_goes_before_a_held_note_and_a_drum_like_any_voice(self):
         held = [note(k, 40 + k, 1.5, 0.1) for k in range(3)]
-        room = f"ceiling {ALWAYS + COSTS['DRUMS'] + 2 * MIX + 3 * (COSTS['VOICE'] + COSTS['SAWTOOTH']) + COSTS['METAL'] + COSTS['HIT']}"
+        room = f"ceiling {ALWAYS + COSTS['DRUMS'] + 2 * WAY + 3 * (COSTS['VOICE'] + COSTS['SAWTOOTH']) + COSTS['METAL'] + COSTS['HIT']}"
         # after a second the cymbal is a tail; before, it is a voice, of the Part that uses least
         for ms, who in ((1100, 0), (100, 1)):
             with self.subTest(ms):
                 out = play("drum_taken", [*held, hit(5, "cr"), note(ms, 70, 0.1, 0.1)], ms + 100, (*OPEN, "cores 1", room, "guard 0"))[2]
                 self.assertEqual(taken_in(out)[0][0], who)
-        alone = f"ceiling {ALWAYS + COSTS['DRUMS'] + MIX + COSTS['KICK'] + COSTS['HIT'] + COSTS['ONCE'] + 100}"
+        alone = f"ceiling {ALWAYS + COSTS['DRUMS'] + WAY + COSTS['KICK'] + COSTS['HIT'] + COSTS['ONCE'] + 100}"
         out = play("drum_takes", [hit(0, "bd"), hit(100, "sd")], 200, (*OPEN, "cores 1", f"ceiling {int(alone.split()[1]) + 200}", "guard 0"))[2]
         self.assertEqual([t[0] for t in taken_in(out)], [0])
 

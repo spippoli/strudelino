@@ -4,7 +4,7 @@
  * https://github.com/spippoli/strudelino/issues/7 and tuned, with the averaged clip, in
  * https://github.com/spippoli/strudelino/issues/31.
  *
- * The Part follows its latest note: with `fuzz`, how much, pan, postgain and sends, and without it, no fuzz. While notes sound a
+ * The Part follows its latest note: with `fuzz`, how much, pan, postgain, sends and orbit, and without it, no fuzz. While notes sound a
  * change takes FUZZ_TURN frames, in which the notes go from their own way into the mix to the fuzz, or back. A Part without
  * fuzz never comes here.
  *
@@ -36,6 +36,7 @@ struct fuzz_note {
     uint8_t on;
     float drive, left, right;            /* and the level on each side, the volume kept, postgain and pan in it */
     float send[SENDS];                   /* and for each effect, without the pan */
+    uint8_t orbit;                       /* what turns the Part down (duck.c) */
 };
 
 struct fuzz_place {
@@ -50,6 +51,9 @@ struct fuzz {
     float up[4][2], down[4][2];          /* the halfband filters' */
     float lows[2], round, still, tone[2];
     float x, s;                          /* the clip's last sample */
+    uint8_t orbit, joins;                /* what turns it down. joins: it is another from this block on, */
+    float ducked, apart;                 /* its level at the last frame, how far that was from the new orbit's, */
+    uint32_t joining;                    /* and frames until it is there */
 };
 
 /* the notes of a Part that one core renders, a value a frame */
@@ -108,7 +112,8 @@ static void fuzz_follow(struct fuzz *f, const struct fuzz_note *note, uint32_t a
     } else
         to.wet = 0.0f;
     if (!sounding || !fuzz_runs(f)) {    /* from rest: where the filters and the clip are in silence */
-        *f = (struct fuzz){.from = to, .still = FUZZ_REST, .x = FUZZ_OFFSET, .s = 1.0f + 0.5f * FUZZ_OFFSET * FUZZ_OFFSET};
+        *f = (struct fuzz){.from = to, .still = FUZZ_REST, .x = FUZZ_OFFSET, .s = 1.0f + 0.5f * FUZZ_OFFSET * FUZZ_OFFSET,
+                           .orbit = note->orbit, .ducked = 1.0f};
         if (sounding)
             f->from.wet = 0.0f;
     } else if (f->turning) {             /* another change on the way: from where it is now */
@@ -121,6 +126,8 @@ static void fuzz_follow(struct fuzz *f, const struct fuzz_note *note, uint32_t a
             f->from.send[e] = fuzz_at(f->from.send[e], f->to.send[e], way);
     }
     f->to = to;
+    if (note->on && note->orbit != f->orbit)
+        f->orbit = note->orbit, f->joins = 1;
     f->turning = sounding ? FUZZ_TURN : 0u;
     f->start = at;
 }
@@ -147,9 +154,10 @@ static uint32_t fuzz_sends(const struct fuzz *f)
     return mask;
 }
 
-/* the Part's notes, in the first core's bus and the second's, into the mix and the sends. more: 0 with one core */
+/* the Part's notes, in the first core's bus and the second's, into the mix and the sends. more: 0 with one core. ducked: how much its
+ * orbit is turned down, or 0 */
 static void fuzz_run(struct fuzz *f, const struct fuzz_bus *b, const struct fuzz_bus *more, float *left, float *right,
-                     float (*sends)[APP_BLOCK], uint32_t frames)
+                     float (*sends)[APP_BLOCK], const float *ducked, uint32_t frames)
 {
     float lo0 = f->lows[0], lo1 = f->lows[1], p = f->round, still = f->still, t0 = f->tone[0], t1 = f->tone[1];
     const int old = (int)old_fuzz;       /* (bench.c) */
@@ -172,7 +180,7 @@ static void fuzz_run(struct fuzz *f, const struct fuzz_bus *b, const struct fuzz
             t0 += (y - still - t0) * FUZZ_TONE, t1 += (t0 - t1) * FUZZ_TONE;
             two[j] = FUZZ_OUT * t1 + FUZZ_LOWS_LEVEL * lo1;
         }
-        out = 0.5f * once(f->down, two) * wet * loud;
+        out = 0.5f * once(f->down, two) * wet * loud * (ducked ? ducked[i] : 1.0f);
         left[i] += out * fuzz_at(f->from.left, f->to.left, way);
         right[i] += out * fuzz_at(f->from.right, f->to.right, way);
         for (e = 0; e < SENDS && mask; e++)

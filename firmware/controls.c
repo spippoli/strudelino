@@ -58,6 +58,7 @@ static const uint8_t control_kind[] = {
     X(1, gain, 0.8f)     \
     X(2, postgain, 1.0f) \
     X(3, pan, PAN_NONE)  \
+    X(4, orbit, 1.0f)    \
     X(5, attack, 0.001f) \
     X(6, decay, UNSET)   \
     X(7, sustain, 0.6f)  \

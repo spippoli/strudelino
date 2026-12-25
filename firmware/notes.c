@@ -2,7 +2,7 @@
 /* Timed notes (protocol/protocol.md, section 7; docs/adr/0005): the waiting room, where the main loop leaves the notes
  * of the Library's bundles, and the voices, which the audio interrupt starts at the sample of each note's time. Every
  * note has its own oscillator (oscillators.c), filters (lowpass.c, highband.c), envelope and level (controls.c). Those of a
- * Part go to their place in the mix together (mix.c), or into its fuzz (fuzz.c). All Parts share one budget, counted by
+ * Part go to their place in the mix together (mix.c), as their orbit is turned down (duck.c), or into its fuzz (fuzz.c). All Parts share one budget, counted by
  * cost (costs.c), on each core (cores.c): a note that does not fit takes the voices of others. Included by app.c, after link.c,
  * whose clock24 it shares.
  *
@@ -50,14 +50,19 @@ struct sound {
     struct effects_note effects;         /* what those it sends to take from it */
 };
 
+enum { A_NOTE, A_SETTING, A_DUCK };
 struct waiting {
     volatile uint8_t full;
     uint8_t generation;                  /* the release count when it came: an older one is forgotten */
     uint8_t at_once;                     /* late: the next block's first frame */
-    uint8_t settings;                    /* not a note, but what a settings record says: only sound.effects */
+    uint8_t kind;                        /* A_NOTE, or another record: */
     uint32_t clock;                      /* clock24 at which it starts */
     uint32_t number;                     /* the order the notes came in */
-    struct sound sound;
+    union {
+        struct sound sound;
+        struct effects_note settings;
+        struct duck_note duck;
+    };
 };
 static struct waiting room[WAITING_ROOM];
 static volatile uint8_t generation;      /* counts release records: the main loop's, read by the audio interrupt */
@@ -131,7 +136,7 @@ static void drum_note(struct sound *s, const struct controls *c, uint8_t wave, f
     drum_distort(&s->distort, c, drum);
     s->level = (s->distort.on ? 1.0f : c->gain) * c->postgain * DRUM_UNIT;   /* (the distortion has applied the gain) */
     s->loud = 0.75f * c->gain * c->postgain * drum->level;   /* (about, beside a note of the Synth) */
-    s->place = place_for(c->pan, 0, 0.0f, send);
+    s->place = place_for(c->pan, 0, 0.0f, send, c->orbit);
     s->effects = effects_note(c);
     s->cost[0] = s->cost[1] = (uint16_t)drum_cost(wave, s->highband.high, s->distort.on);
 }
@@ -169,7 +174,7 @@ static struct waiting *wait_place(uint32_t clock, int at_once)
         return 0;
     room[k].generation = generation;
     room[k].at_once = (uint8_t)at_once;
-    room[k].settings = 0;
+    room[k].kind = A_NOTE;
     room[k].clock = clock;
     room[k].number = number++;
     return &room[k];
@@ -181,8 +186,21 @@ static int settings_wait(uint32_t clock, int at_once, const struct controls *c)
     struct waiting *w = wait_place(clock, at_once);
     if (!w)
         return 0;
-    w->settings = 1;
-    w->sound.effects = effects_note(c);
+    w->kind = A_SETTING;
+    w->settings = effects_note(c);
+    PUBLISH();
+    w->full = 1;
+    return 1;
+}
+
+/* An event that turns an orbit down (duck.c). 0: the room is full. */
+static int duck_wait(uint32_t clock, int at_once, uint32_t orbit, float attack, float depth)
+{
+    struct waiting *w = wait_place(clock, at_once);
+    if (!w)
+        return 0;
+    w->kind = A_DUCK;
+    w->duck = duck_note(orbit, attack, depth);
     PUBLISH();
     w->full = 1;
     return 1;
@@ -232,9 +250,10 @@ static int notes_wait(uint32_t clock, int at_once, uint32_t part, uint8_t wave, 
     s->loud = level * own * wave_loud(wave, s->width) * c->gain * c->postgain;
     in = s->distort.on ? 1.0f : in * c->gain;   /* (the distortion has applied the wave's level and the gain) */
     s->level = in * c->postgain * NOTE_LEVEL;
-    s->place = place_for(c->pan, has_sides(wave), s->spread, send);
+    s->place = place_for(c->pan, has_sides(wave), s->spread, send, c->orbit);
     s->effects = effects_note(c);
     place_in_part(s, c, in, send);
+    s->fuzz.orbit = s->place.orbit;
     for (k = 0; k < 2u; k++)
         s->cost[k] = (uint16_t)voice_cost(wave, s->saws, &s->slide, &s->lowpass, &s->highband, &s->distort, k && has_sides(wave));
     PUBLISH();
@@ -338,7 +357,7 @@ static int part_sounds(uint32_t part)
 #define SHIFT 1u                         /* the timeline can still move a note by this, from one block to the next */
 _Static_assert(CEILING == 7500u, "the switch in bench.c starts there too");
 _Static_assert(COST_SECOND <= COST_ALWAYS, "the first core has the least room");
-_Static_assert(COST_MOST + COST_WHOLE_FUZZ + COST_DRUMS + COST_EFFECTS <= CEILING - COST_ALWAYS - COST_SECOND, "the dearest note fits, alone");
+_Static_assert(COST_MOST + COST_WHOLE_FUZZ + COST_DUCK + COST_DRUMS + COST_EFFECTS <= CEILING - COST_ALWAYS - COST_SECOND, "the dearest note fits, alone");
 _Static_assert(VOICES <= 256u, "voice.together counts them");
 
 #ifdef PLAT_HOST
@@ -500,14 +519,14 @@ static struct load load_at(uint32_t at, const struct voice *mine)
             turns |= o->widened != (wide ? WIDENING : 0u) || o->widen != 0.0f;
         cost = v->sound.cost[wide || turns];
         if ((asks[p] || (sounds[p] && fuzz_runs(f))) && !counted[p]) {
-            uint32_t cost_sends = sends_cost(sends[p] | fuzz_sends(f));
-            counted[p] = 1, fuzzed++, l.part[p] += COST_WHOLE_FUZZ + cost_sends;
-            dearest = cost_sends > dearest ? cost_sends : dearest;
+            uint32_t out = COST_DUCK + sends_cost(sends[p] | fuzz_sends(f));
+            counted[p] = 1, fuzzed++, l.part[p] += COST_WHOLE_FUZZ + out;
+            dearest = out > dearest ? out : dearest;
             effects |= fuzz_sends(f);
         }
         as = wide ? 2u : 1u;
         if (clean[p] || (sounds[p] && !fuzz_whole(f)))   /* it goes into the mix by itself, or with those like it */
-            way = way_cost(&v->sound.place, wide || turns);
+            way = way_cost(&v->sound.place, wide || turns, 1);   /* (its orbit can be turned down at any time) */
         for (c = 0; c < CORES; c++) {
             uint32_t all = cost;
             if (v != mine && v->core != c)
@@ -766,6 +785,7 @@ static void obey_releases(void)          /* the release record and the panic */
                 voices[k].stage = V_FREE;   /* a waiting note still */
             release_voice(&voices[k]);
         }
+        ducks_back();
     }
     g = panics;
     if (g != panics_seen) {
@@ -797,8 +817,6 @@ static void place_ahead(uint32_t frames)
     }
 }
 
-/* The notes that start in this block of `frames`, or so soon after it that the voices they take must fade in it, into voices:
- * in the order they start, those together in the order they came. */
 static void settings_add(const struct effects_note *more, uint32_t at)   /* (each only what its record had) */
 {
     struct effects_note *s = &block.settings;
@@ -810,6 +828,9 @@ static void settings_add(const struct effects_note *more, uint32_t at)   /* (eac
     block.settings_at = at;
 }
 
+/* The notes that start in this block of `frames`, or so soon after it that the voices they take must fade in it, into voices:
+ * in the order they start, those together in the order they came. The settings of this block too, and the events that turn an orbit
+ * down, which begin before their time. */
 static void take_in_notes(uint32_t frames)
 {
     struct { uint32_t at, slot; } due[WAITING_ROOM];
@@ -818,7 +839,7 @@ static void take_in_notes(uint32_t frames)
     for (k = 0; k < WAITING_ROOM; k++) {
         struct waiting *w = &room[k];
         float in;
-        uint32_t at;
+        uint32_t at, early;
         if (!w->full)
             continue;
         PUBLISH();
@@ -826,11 +847,12 @@ static void take_in_notes(uint32_t frames)
             w->full = 0;                 /* forgotten by a release */
             continue;
         }
+        early = w->kind == A_DUCK ? DUCK_FALL : NOTICE;
         in = w->at_once ? 0.0f : frames_to(w->clock);
-        if (in >= (float)(frames + NOTICE))
+        if (in >= (float)(frames + early))
             continue;                    /* a later block's */
         at = in > 0.0f ? (uint32_t)(in + 0.5f) : 0u;
-        if (at >= frames + NOTICE)
+        if (at >= frames + early)
             continue;
         if (in < (float)frames && at >= frames)
             at = frames - 1u;
@@ -843,11 +865,13 @@ static void take_in_notes(uint32_t frames)
         see_voices();
     for (k = 0; k < n; k++) {
         struct waiting *w = &room[due[k].slot];
-        if (w->settings) {
+        if (w->kind == A_SETTING) {
             if (due[k].at >= frames)
                 continue;                /* (it has nobody to take) */
-            settings_add(&w->sound.effects, due[k].at);
-        } else if (!start_voice(w, due[k].at))
+            settings_add(&w->settings, due[k].at);
+        } else if (w->kind == A_DUCK)
+            duck_start(&w->duck, due[k].at);
+        else if (!start_voice(w, due[k].at))
             break;                       /* (those after it wait too, and keep their order) */
         PUBLISH();
         w->full = 0;
@@ -1227,7 +1251,7 @@ static void plan_voices(void)
         block.cost[v->core] += voice_costs(v);
         if (!v->ahead && !(mixed[v->together] & (1u << voice_wide(v)))) {
             mixed[v->together] |= (uint8_t)(1u << voice_wide(v));
-            block.cost[v->core] += (float)way_cost(&v->sound.place, voice_wide(v));
+            block.cost[v->core] += (float)way_costs(&v->sound.place, voice_wide(v));
         }
     }
     for (c = 0; c < CORES; c++) {
@@ -1303,8 +1327,8 @@ static void render_voices(uint32_t core)
             keep_mix(d, s, d->mix.has_mono, d->mix.has_sides, any ? out : 0, any ? voices[k].sound.place.sends : 0u);
             undo_ready();
         }
-        mixes = (float)(d->mix.has_mono ? way_cost(&voices[k].sound.place, 0) : 0u) +
-                (float)(d->mix.has_sides ? way_cost(&voices[k].sound.place, 1) : 0u);
+        mixes = (float)(d->mix.has_mono ? way_costs(&voices[k].sound.place, 0) : 0u) +
+                (float)(d->mix.has_sides ? way_costs(&voices[k].sound.place, 1) : 0u);
         s->left -= mixes, s->cost += mixes;
         work(core, block.frames, (uint32_t)mixes);
         mix_out(d, &voices[k].sound.place, out[0], out[1], block.frames);
@@ -1359,6 +1383,7 @@ static void render_fuzzes(uint32_t core)
     }
     for (p = 0; p < PARTS; p++) {
         const struct fuzz_bus *a = &desks[0].fuzz[p], *b = cores == 2u ? &desks[1].fuzz[p] : 0;
+        int ducked;
         if (!block.fuzzed[p] || block.fuzz_core[p] != core || s->fuzzed[p])
             continue;
         if (keeps(core)) {
@@ -1367,7 +1392,8 @@ static void render_fuzzes(uint32_t core)
             undo_keep(&fuzzes[p], sizeof fuzzes[p], 0);
             undo_ready();
         }
-        costs = COST_WHOLE_FUZZ + sends_cost(fuzz_sends(&fuzzes[p]));
+        ducked = fuzz_ducked(&fuzzes[p], d->duck, block.frames);
+        costs = COST_WHOLE_FUZZ + sends_cost(fuzz_sends(&fuzzes[p])) + (ducked ? COST_DUCK : 0u);
         for (i = 0; i < block.frames; i++) {
             int works = fuzz_works(p, i);
             spend_fuzz(d, i, works);
@@ -1375,7 +1401,7 @@ static void render_fuzzes(uint32_t core)
             spend_later(d, LATER_FUZZES, 1u, works ? costs - COST_WHOLE_FUZZ : 0u);
         }
         work(core, block.frames, costs);
-        fuzz_run(&fuzzes[p], a, b, d->left, d->right, d->sends, block.frames);
+        fuzz_run(&fuzzes[p], a, b, d->left, d->right, d->sends, ducked ? d->duck : 0, block.frames);
         s->cost += (float)costs;
         s->fuzzed[p] = 1;
         core2_step();
@@ -1566,8 +1592,8 @@ static void notes_render(float *left, float *right, uint32_t frames)
     for (p = 0; p < PARTS; p++)
         fuzzed += block.fuzzed[p] = (uint8_t)(fuzz_runs(&fuzzes[p]) && part_sounds(p));
     for (p = 0; p < PARTS; p++) {
-        uint32_t mask = block.fuzzed[p] ? fuzz_sends(&fuzzes[p]) : 0u;
-        sends |= mask, dearest = sends_cost(mask) > dearest ? sends_cost(mask) : dearest;
+        uint32_t mask = block.fuzzed[p] ? fuzz_sends(&fuzzes[p]) : 0u, out = sends_cost(mask) + COST_DUCK;
+        sends |= mask, dearest = block.fuzzed[p] && out > dearest ? out : dearest;
     }
     block.drums = (uint8_t)(drum_part.runs || part_sounds(0));
     for (k = 0; k < VOICES; k++) {
@@ -1598,6 +1624,7 @@ static void notes_render(float *left, float *right, uint32_t frames)
         share_out(render_fuzzes, cores == 2u && fuzzed > 1u);
     if (sends)
         share_out(render_effects, cores == 2u);
+    ducks_end(frames);
     for (k = 0; k < cores; k++)
         learn_pace(k, block.cost[k], (float)block.took[k] * (10000.0f / BLOCK_TICKS));
     count(&figures.second, &figures.second_worst, block.took[1]);

@@ -28,6 +28,7 @@ const GOODBYE = 0x02;
 const ANSWER = 0x03;
 const BUNDLE = 0x10;
 const NOTE = 0x01;
+const DUCK = 0x02;
 const SETTINGS = 0x03;
 const RELEASE = 0x05;
 const FOLLOW = 0x7f;
@@ -158,6 +159,12 @@ export function note(n: Note): number[] {
 export function settings(time: number, controls: Record<string, number>): number[] {
   const payload = [...u14(Math.round(time) & 16383), ...entries(controls)];
   return [SETTINGS, ...u14(payload.length), ...payload];
+}
+
+/** A duck record (section 7): the notes of `orbit` go down by `depth`, 0 to 1, and come back over `attack` seconds. time: as a note's. */
+export function duck(time: number, orbit: number, attack: number, depth: number): number[] {
+  const payload = [...u14(Math.round(time) & 16383), orbit, ...u14(KINDS.time(attack)), ...u14(KINDS.level(depth))];
+  return [DUCK, ...u14(payload.length), ...payload];
 }
 
 /** A release record: the Device forgets its waiting notes and releases the others. */

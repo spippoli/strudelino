@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { type Browser, chromium } from 'playwright-core';
-import { CONTROLS as CONTROL_IDS, note, SOUNDS } from '../src/protocol.ts';
+import { CONTROLS as CONTROL_IDS, KINDS, note, SOUNDS } from '../src/protocol.ts';
 import { readBundle } from './fake-device.ts';
 import * as recording from './recording.ts';
 import { Simulator } from './simulator.ts';
@@ -114,6 +114,16 @@ function sent(device: Simulator, from: number, since = 0): Sent[] {
     .flatMap((t) => readBundle(t.data).notes.map((n) => {
       const now = t.at * TICKS_PER_MS;
       return { sentAt: t.at, time: now + ((((n.time - now) % 16384) + 16384) % 16384), pitch: n.pitch / 128, sound: n.sound, part: n.part, duration: n.duration, controls: n.controls };
+    }));
+}
+
+/** The duck records the page sent, each with its whole Device time, as `sent`. */
+function ducked(device: Simulator, from: number, since = 0) {
+  return device.traffic
+    .filter((t) => t.from === from && t.at >= since && t.data[0] === 0xf0 && t.data[3] === 0x10)
+    .flatMap((t) => readBundle(t.data).ducks.map((d) => {
+      const now = t.at * TICKS_PER_MS;
+      return { ...d, sentAt: t.at, time: now + ((((d.time - now) % 16384) + 16384) % 16384) };
     }));
 }
 
@@ -249,11 +259,11 @@ const CONTROLS: [string, Record<string, number>, string[]?][] = [
   [`${A2}.hp(500).hpq(4).bp("900:2").lpf(3000).lino()`, { lpf: 3000, hpf: 500, hpq: 4, bpf: 900, bpq: 2 }],
   [`${A2}.hpf("500:8:2").bpf(900).bpenv(2).bpd(.1).lino()`, { hpf: 500, hpq: 8, bpf: 900 }, ['hpenv', 'bpenv', 'bpdecay'].map(
     (name) => `[lino] The Device does not play ${name}: the notes play without it.`)],
-  [`${A2}.duckdepth(.5).vowel("a").orbit(2).color("red")._scope().lino()`, {}, [
-    '[lino] The Device does not play duckdepth yet: the notes play without it.',
+  [`${A2}.duckdepth(.5).vowel("a").orbit(2).color("red")._scope().lino()`, { orbit: 2 }, [
     '[lino] The Device does not play vowel: the notes play without it.',
   ]],
-  [`n("0 2 4 7").scale("A1:minor").s("sawtooth").duckdepth(.5).lino()`, {}, ['[lino] The Device does not play duckdepth yet: the notes play without it.']],
+  [`n("0 2 4 7").scale("A1:minor").s("sawtooth").vowel("a").lino()`, {}, ['[lino] The Device does not play vowel: the notes play without it.']],
+  [`${A2}.duck("2:3").duckons(.1).o(3).lino()`, { orbit: 3 }, ['[lino] The Device does not play duckonset: the notes that go down do so at once.']],
 ];
 
 test("Strudel's names, aliases, colon forms, envelope rule and gain curve reach the Device, and the rest is named once", async () => {
@@ -600,6 +610,56 @@ test("the guide's drums reach the drum Part, and take no Part of the synths", as
       assert.ok(recording.rms(recording.read(file).x) > 0.003, `${code}: it sounds`);
       assert.equal(await s.evalError(), undefined, code);
     }
+    assert.deepEqual(await s.problems(), []);
+    assert.deepEqual(s.errors, []);
+  } finally {
+    await device.stop();
+  }
+});
+
+test("the guide's kicks turn the Device's notes down, also from the browser", async () => {
+  const guide = readFileSync(new URL('../../docs/usage.md', import.meta.url), 'utf8');
+  const section = guide.split('### Ducking')[1]!.split('\n### ')[0]!;
+  const examples = [...section.matchAll(/```js\n([^]*?)```/g)].map(([, code]) => code!);
+  assert.equal(examples.length, 2);
+  const device = new Simulator();
+  const file = scratch();
+  try {
+    const s = await strudel(device);
+    await s.evaluate(`${LOAD}${examples.join('')}`); // (all the sounds arrive)
+    await s.connected();
+    await wait(3000);
+    for (const [code, want] of [[examples[0]!, [[2, 0.3, 1]]], [examples[1]!, [[2, 0.4, 1], [3, 0.2, 0.3]]]] as const) {
+      await s.evaluate(LOAD + code.replace('s("bd*4")', 's("bd*4").gain(0)')); // (the kick would cover the others)
+      await wait(1000); // (notes already sent before the evaluation)
+      const from = device.time;
+      await device.record(file);
+      await wait(2300); // (more than a cycle, of 2 s)
+      await device.stopRecording();
+      const down = ducked(device, s.index, from);
+      for (const [orbit, attack, depth] of want) {
+        const these = down.filter((d) => d.orbit === orbit);
+        assert.ok(these.length >= 4, `${code}: ${these.length} for orbit ${orbit}`);
+        for (const d of these) {
+          assert.deepEqual([d.attack, d.depth], [KINDS.time(attack), KINDS.level(depth)], code);
+          // at a note of its Part, which has the same time in Strudel, and early enough to go down before it
+          const near = Math.min(...sent(device, s.index).map((n) => Math.abs(n.time - d.time)));
+          assert.ok(d.time - d.sentAt * TICKS_PER_MS >= 10 * TICKS_PER_MS, `${code}: ${d.time / TICKS_PER_MS - d.sentAt} ms before`);
+          if (code === examples[1]) assert.ok(near <= 1.5 * TICKS_PER_MS, `${code}: ${near} ticks from a note`);
+        }
+      }
+      if (code === examples[0]) { // (the chord, between a kick and the next)
+        const { x, rate } = recording.read(file);
+        for (const d of down.filter((d) => d.time / TICKS_PER_MS > from + 100 && d.time / TICKS_PER_MS < from + 1700)) {
+          const at = (ms: number) => ((d.time / TICKS_PER_MS - from + ms) * rate) / 1000;
+          const [before, after] = [recording.rms(x.subarray(at(-60), at(-25))), recording.rms(x.subarray(at(170), at(200)))];
+          assert.ok(after < 0.6 * before, `${after.toFixed(4)} after ${before.toFixed(4)}`);
+        }
+      }
+      assert.equal(await s.evalError(), undefined, code);
+    }
+    const missing = (await s.log()).filter((line) => line.includes('duck target orbit'));
+    assert.ok(missing.length > 0, 'the guide says so');
     assert.deepEqual(await s.problems(), []);
     assert.deepEqual(s.errors, []);
   } finally {

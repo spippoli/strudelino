@@ -320,6 +320,16 @@ At `time`, every note of `orbit`, on any Part, is turned down by `depth` (`level
 `attack` (`time`), as Strudel's `duckorbit`, `duckdepth` and `duckattack`. `duckorbit("2:3")` gives one record per
 orbit. A Block that plays in the browser can duck the Device too.
 
+- **Level**: down to `1 - sqrt(depth)`, at least 0.01, or to the level that it finds if that is lower already. It gets there at
+  `time`, in the 10 ms before, and goes back to 1 over `attack`, at least 2 ms: both in a straight line of dB. If the record
+  comes too late for that, it goes down in 3 ms from then.
+- An event during another starts from the level it finds. Of two within the same 10 ms, the lower level counts.
+- What the notes send to the delay and the reverb goes down with them, and what already sounds there does not
+  ([ADR 0004](../docs/adr/0004-one-shared-delay-and-reverb.md)).
+- A Part with `fuzz` goes down whole, by the `orbit` of its latest note. If a new note changes it, the level moves over in 6 ms.
+- The Device turns down at least 8 orbits at once. Events for more are dropped.
+- A release record forgets the events that wait, and brings every level back to 1 in at most 50 ms.
+
 #### `03` Settings, timed
 
 ```text
@@ -420,7 +430,7 @@ Only `fuzz` and `drift` are ours.
 | 1 | `gain` | `gain` | factor, `gain × velocity` | 0.8 | note | S F D |
 | 2 | `postgain` | `gain` | factor | 1 | note | S F D |
 | 3 | `pan` | `pan` | 0 left, 1 right | no pan: full on both sides | note | S F D |
-| 4 | `orbit` | `int` | orbit number, for ducking | 1 | note | S F D |
+| 4 | `orbit` | `int` | orbit number, 0 to 127, for ducking | 1 | note | S F D |
 | 5 | `attack` | `time` | s | 0.001 | note | S F |
 | 6 | `decay` | `time` | s; on drums, how long the hit lasts | S F 0.05; D the whole hit | note | S F D |
 | 7 | `sustain` | `level` | level 0 to 1 | 0.6 | note | S F |

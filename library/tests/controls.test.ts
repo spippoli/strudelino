@@ -226,6 +226,12 @@ test("any distort shape but Strudel's default plays with ours, with a message", 
   }
 });
 
+test('the orbit of a note goes with it, on drums too, unless it is the first: only a number that a duck record can name', () => {
+  const orbit = (value: unknown, sound: SoundName = 'sawtooth') => controls({ ...NOTE, orbit: value }, undefined, sound).controls;
+  assert.deepEqual([1, 2, '3', 0, 500, -1, 2.4].map((n) => orbit(n)), [{}, { orbit: 2 }, { orbit: 3 }, { orbit: 0 }, { orbit: 127 }, { orbit: 0 }, { orbit: 2 }]);
+  assert.deepEqual(orbit(2, 'bd'), { orbit: 2 });
+});
+
 test("unison, detune and spread are Strudel's, within what it takes, and without them the Device has the defaults", () => {
   assert.deepEqual(supersaw({}), { controls: {}, messages: [] });
   assert.deepEqual(supersaw({ unison: 3, detune: 0.4, spread: 0.2 }), { controls: { unison: 3, detune: 0.4, spread: 0.2 }, messages: [] });
@@ -264,14 +270,9 @@ test('the text of a number is a number, as in Strudel, and anything else is name
   });
 });
 
-test('controls planned for the Device are "not yet", under the name people write; the others are not played', () => {
-  assert.deepEqual(said({ duckattack: 2, duckorbit: 2, duckdepth: 0.5, roomlp: 900 }), [
-    'The Device does not play duckattack yet: the notes play without it.',
-    'The Device does not play duckorbit yet: the notes play without it.',
-    'The Device does not play duckdepth yet: the notes play without it.',
+test('controls that the Device does not play are named as people write them', () => {
+  assert.deepEqual(said({ roomlp: 900, vowel: 'a', hpenv: 2, phaserrate: 1, n: 3 }), [
     'The Device does not play roomlp: the notes play without it.',
-  ]);
-  assert.deepEqual(said({ vowel: 'a', hpenv: 2, phaserrate: 1, n: 3 }), [
     'The Device does not play vowel: the notes play without it.',
     'The Device does not play hpenv: the notes play without it.',
     'The Device does not play phaser: the notes play without it.',
@@ -281,13 +282,13 @@ test('controls planned for the Device are "not yet", under the name people write
 
 test('what is not a control of the sound gives no message', () => {
   assert.deepEqual(said({
-    freq: 110, octave: 1, gain: 1, velocity: 0.5, clip: 0.5, duration: 1, bank: 'tr909', orbit: 2, cps: 1, n: 0, analyze: 1,
+    freq: 110, octave: 1, gain: 1, velocity: 0.5, clip: 0.5, duration: 1, bank: 'tr909', cps: 1, n: 0, analyze: 1,
     color: 'red', label: 'bass', activeLabel: 'b', id: 3, midichan: 2, ccn: 1, ccv: 0.5, chord: 'Am', _slices: 4, cutoff: undefined,
   }), []);
 });
 
 test('every control of the protocol is played, and says nothing', () => {
-  // Strudel's names for the protocol's controls, where they differ; kit is bank, and orbit is only for ducking
+  // Strudel's names for the protocol's controls, where they differ; kit is bank
   const strudels: Record<string, string> = { lpf: 'cutoff', lpq: 'resonance', hpf: 'hcutoff', hpq: 'hresonance', bpf: 'bandf', bpq: 'bandq', fm: 'fmi' };
   for (const name of Object.keys(protocol.CONTROLS)) {
     const note = name === 'kit' ? { bank: 'techno' } : { s: name.startsWith('fm') ? 'sine' : 'supersaw', [strudels[name] ?? name]: 1 };

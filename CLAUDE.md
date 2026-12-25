@@ -2,7 +2,7 @@
 
 A new firmware for the M-VAVE FM-1 synth plus a library for strudel.cc, designed together so that Strudel is the FM-1's interface and the FM-1 is Strudel's control surface. End goal: an open source release listed on The Firmware Hub.
 
-**State: stage 1 of the build order.** What to build, in which order and what is unproven is in `docs/spec/first-release.md`: read it before implementing. So far `firmware/` has run in the simulator only, and `library/` loads on strudel.cc. The protocol between them is specified in `protocol/protocol.md`: both sides implement the hello, the question every second and its answer, goodbye, timed notes in bundles with the Synth's basic sounds and supersaws, FM, drums in four Kits, their envelope, pitch envelope, vibrato, level, pan, two low-pass filters, high-pass and band-pass, distortion, a fuzz on a whole Part, one delay and one reverb for the Device, one voice budget counted by cost, and the release on stop, tested against each other in the simulator only. Add commands here as other parts appear.
+**State: stage 1 of the build order.** What to build, in which order and what is unproven is in `docs/spec/first-release.md`: read it before implementing. So far `firmware/` has run in the simulator only, and `library/` loads on strudel.cc. The protocol between them is specified in `protocol/protocol.md`: both sides implement the hello, the question every second and its answer, goodbye, timed notes in bundles with the Synth's basic sounds and supersaws, FM, drums in four Kits, their envelope, pitch envelope, vibrato, level, pan, two low-pass filters, high-pass and band-pass, distortion, a fuzz on a whole Part, one delay and one reverb for the Device, ducking by orbit, one voice budget counted by cost, and the release on stop, tested against each other in the simulator only. Add commands here as other parts appear.
 
 ## Commands
 
@@ -27,7 +27,7 @@ A test that lifts the ceiling, to hear every note, also needs `guard 0`.
 
 A new simulator script goes in `firmware/tests/*.txt`, with its check in `test_simulator.py`. The protocol's tests are in `test_link.py`: they drive the simulator's `--serve` mode, as a computer drives an FM-1, and read `protocol/examples.json` through `tests/protocol.py`. Timed notes are tested in `test_notes.py`, with scripts that record what the Device plays. The commands scripts can use are listed at the top of `fm1-base/host/plat_host.c`, and ours at `app_host_cmd` in `link.c`. Approved screens and sounds are in `firmware/tests/approved/`: changing one needs the user's approval.
 
-`test_sound.py` measures the reference sounds, listed in `reference_sounds.py`, against `limits.py`, whose numbers equal the spec's. A sound that misses a limit is improved: the limit never moves. Every new sound of the Synth adds its entry to `REFERENCES`. The tables in `oscillators.c` come from `firmware/tools/`: `fit_round_jump.py` for the jumps and corners, `fit_pink.py` for the pink noise; that in `lowpass.c` from `fit_halfband.py`. A new sound is a wave there, and a name in `SOUNDS`, in `library/src/notes.ts`, out of `PLANNED`.
+`test_sound.py` measures the reference sounds, listed in `reference_sounds.py`, against `limits.py`, whose numbers equal the spec's. A sound that misses a limit is improved: the limit never moves. Every new sound of the Synth adds its entry to `REFERENCES`. The tables in `oscillators.c` come from `firmware/tools/`: `fit_round_jump.py` for the jumps and corners, `fit_pink.py` for the pink noise; that in `lowpass.c` from `fit_halfband.py`. A new sound is a wave there, and a name in `SOUNDS`, in `library/src/notes.ts`.
 
 Everything that costs processor time has a row in `COSTS`, in `firmware/costs.c`, marked `MEASURED` or `ESTIMATED`. It counts
 where the budget plans it (`voice_cost()`, and `load_at()` in `notes.c`) and, in the simulator, where it is rendered
@@ -129,8 +129,7 @@ Strudel is deployed often: re-check its behaviour against the current source or 
 Firmware and library share one protocol. Keep a single specification in the repo, and change both sides and their tests in the same PR. Include a protocol version so that a mismatch gives the user a clear message.
 
 A control that a note carries has one row on each side: `NOTE_CONTROLS` in `firmware/controls.c`, which gives it to the
-voices in `notes.c`, and `PLAYED` in `library/src/controls.ts`. When the Device starts to play one, take it out of
-`PLANNED` there, which says "not yet" in Strudel's log.
+voices in `notes.c`, and `PLAYED` in `library/src/controls.ts`.
 
 ## Device safety
 

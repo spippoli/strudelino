@@ -16,9 +16,10 @@ from unittest import mock
 import protocol
 import sound
 from protocol import answer
-from test_budget import ALWAYS, CEILING, COSTS, MIX, PLAIN, START_MS, loads, note, record, taken_in, tri
+from test_budget import ALWAYS, CEILING, COSTS, PLAIN, START_MS, WAY, loads, note, record, taken_in, tri
 from test_link import HELLO, SESSION, Device, of
 from test_drums import hit
+from test_duck import duck
 from test_notes import FULL, LOWEST, RATE, steps
 
 FREE = "guard 0\nceiling 100000"           # (so that late.c takes no note either)
@@ -32,14 +33,15 @@ def apart(a, b, first=0, last=None):
 
 
 def song(supersaws=True):
-    """Some of everything, on the five Parts, two of them with a fuzz."""
+    """Some of everything, on the five Parts, two of them with a fuzz, and an orbit that goes down again and again."""
     wide = "supersaw" if supersaws else "square"
     return sorted([
         *(note(125 * k, 33 + k % 5, 0.1, 0.4, part=1, sound="sawtooth", lpf=700, lpq=8, lpenv=2, fuzz=0.6) for k in range(6)),
         *(note(250 * k, p, 0.2, 0.2, part=2, sound=wide, lpf=1500, release=0.3, pan=0.3, drift=6) for k in range(3) for p in (57, 60, 64)),
-        *(note(60 * k, 50 + k, 0.05, 0.3, part=3, sound="square", distort=1, hpf=300, fuzz=0.3, pan=0.8) for k in range(10)),
+        *(note(60 * k, 50 + k, 0.05, 0.3, part=3, sound="square", distort=1, hpf=300, fuzz=0.3, pan=0.8, orbit=1 + k // 2 % 2) for k in range(10)),
         *(note(125 * k, 72 - k, 0.1, 0.3, part=4, sound=s, bpf=900, vib=5, ftype=1, lpf=3000) for k, s in
           enumerate(("sine", "triangle", "pulse", "pink", "white", "sawtooth"))),
+        *(duck(100 * k + 10, 1, 0.09, 0.4) for k in range(9)),
         *(hit(100 * k, s, 0.4, pan=0.2 + 0.1 * (k % 3), hpf=80, distort=1, delay=0.3) for k, s in enumerate(("bd", "oh", "sd", "hh", "cp", "rim", "cr")))], key=lambda n: n[0])
 
 
@@ -67,7 +69,7 @@ class Budgets(unittest.TestCase):
     def test_neither_is_passed_whatever_comes(self):
         def one(dice, ms):
             some = {k: v for k, v in (("lpf", 900), ("hpf", 200), ("distort", 1), ("vib", 5), ("penv", 7), ("fuzz", 0.4),
-                                      ("pan", dice.random()), ("ftype", 1), ("bpf", 700)) if dice.random() < 0.35}
+                                      ("pan", dice.random()), ("orbit", dice.randrange(1, 4)), ("ftype", 1), ("bpf", 700)) if dice.random() < 0.35}
             return note(ms, dice.randrange(33, 80), dice.choice((0.004, 0.05, 0.2, 0.6)), 0.2, part=dice.randrange(1, 5),
                         sound=dice.choice(("sawtooth", "supersaw", "supersaw", "square", "sine", "white")),
                         release=dice.choice((0.002, 0.05, 0.8)), decay=0.05, sustain=dice.choice((0, 0.5)), **some)
@@ -76,7 +78,7 @@ class Budgets(unittest.TestCase):
             times = sorted(dice.choice((dice.uniform(0, 1000), 125 * dice.randrange(8))) for _ in range(160))
             lead = (150, 6, 2, -10)[seed % 4]
             with self.subTest(seed=seed, lead=lead):
-                _, out = record(f"cores_random_{seed}", [one(dice, ms) for ms in times], 1200, ("core2 later",) * (seed // 4 % 2), lead)
+                _, out = record(f"cores_random_{seed}", sorted([one(dice, ms) for ms in times] + [duck(100 * k, 1 + k % 3, 0.2) for k in range(12)], key=lambda e: e[0]), 1200, ("core2 later",) * (seed // 4 % 2), lead)
                 self.assertLessEqual(max(loads(out)[-1]), CEILING)
                 self.assertLessEqual(int(re.findall(r"load .* (\d+)$", out, re.M)[-1]), CEILING, "nor by the whole block")
                 self.assertGreater(min(loads(out)[-1]), 0.8 * CEILING, "and both are used")
@@ -106,7 +108,7 @@ class Budgets(unittest.TestCase):
     def test_a_released_voice_of_the_other_core_goes_before_a_held_one(self):
         held = [tri(k, 40 + k, 1, 0.1) for k in range(8)]
         tails = [tri(20 + k, 60 + k, 0.05, 0.1, release=2) for k in range(4)]
-        room = f"ceiling {ALWAYS + COSTS["SECOND"] + 6 * PLAIN + MIX}"
+        room = f"ceiling {ALWAYS + COSTS["SECOND"] + 6 * PLAIN + WAY}"
         out = record("other_core", [*held, *tails, *(tri(300 + 20 * k, 70 + k, 0.5) for k in range(4))], 700, (room,))[1]
         self.assertGreaterEqual(len(taken_in(out)), 1)
         self.assertEqual({how for *_, how in taken_in(out)}, {"released"})
@@ -170,7 +172,7 @@ class Failure(unittest.TestCase):
 
     def test_what_no_longer_fits_goes_by_the_usual_rules(self):
         # both cores full of held notes, and some tails: the tails go first, then the oldest of the Part that uses most
-        fits = ALWAYS + COSTS["SECOND"] + 5 * PLAIN + MIX
+        fits = ALWAYS + COSTS["SECOND"] + 5 * PLAIN + WAY
         held = [tri(k, LOWEST, 1, 0.05, part=1) for k in range(8)]
         tails = [tri(10 + k, LOWEST, 0.05, 0.05, part=1, release=2) for k in range(2)]
         level = 1.18 * FULL * 0.05

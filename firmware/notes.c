@@ -1006,6 +1006,8 @@ static void render_voices(uint32_t core)
             voice_render(d, v, block.fuzzed[v->sound.part], block.frames);
             if (fail_second)
                 second_stops();
+            if (cost == 0.0f)
+                work_stalls(core);
             done[v - voices] = 1;
             left -= costs, cost += costs;
         }
@@ -1015,7 +1017,6 @@ static void render_voices(uint32_t core)
         mix_out(d, &voices[k].sound.place, block.frames);
     }
     block.took[core] += work_clock(core) - begun;
-    learn_pace(core, cost, (float)(work_clock(core) - begun) * (10000.0f / BLOCK_TICKS));
     block.cost[core] = cost;
 }
 
@@ -1162,6 +1163,8 @@ static void notes_render(float *left, float *right, uint32_t frames)
         share_fuzzes();
     if (fuzzed)
         share_out(render_fuzzes, cores == 2u && fuzzed > 1u);
+    for (k = 0; k < cores; k++)
+        learn_pace(k, block.cost[k], (float)block.took[k] * (10000.0f / BLOCK_TICKS));
     count(&figures.second, &figures.second_worst, block.took[1]);
     figures.cost[0] += (uint32_t)block.cost[0] + COST_ALWAYS + (cores == 2u ? COST_SECOND : 0u);
     figures.cost[1] += (uint32_t)block.cost[1];
@@ -1255,6 +1258,8 @@ static int notes_host_cmd(const char *what, const char *value, const char *more)
             lose_core();
     } else if (!strcmp(what, "slow")) {
         slow = (uint32_t)strtoul(value, 0, 10);
+    } else if (!strcmp(what, "stall")) {
+        stall = (uint32_t)strtoul(value, 0, 10);
     } else if (!strcmp(what, "guard")) {
         guarded = *value != '0';
     } else if (!strcmp(what, "work")) {

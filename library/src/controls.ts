@@ -4,6 +4,7 @@
 // helpers.mjs, superdough). Aliases and colon forms need nothing here: Strudel has turned them into these names.
 // To play one more control: a rule in PLAYED, and its name out of PLANNED.
 
+import { LONGEST, SYNC } from './effects.ts';
 import type { SoundName } from './protocol.ts';
 
 /** Strudel's gain curve, which setGainCurve() sets: it is applied to each level on its own. */
@@ -19,7 +20,7 @@ interface Rule {
   /** the names in a note's value */
   from: readonly string[];
   /** Their numbers, undefined for those not set, into the Device's controls. undefined: the defaults, nothing to send. */
-  to(values: (number | undefined)[], curve: Curve): Record<string, number> | undefined;
+  to(values: (number | undefined)[], curve: Curve, cps: number): Record<string, number> | undefined;
   /** the one sound that has them: on another, they are named and not sent */
   only?: SoundName;
   /** the names that a control takes, in the order of Strudel's numbers for them, which it takes too */
@@ -149,6 +150,16 @@ const PLAYED: readonly Rule[] = [
     from: ['fuzz'], // ours too: 0 is none
     to: ([fuzz = 0]) => (fuzz > 0 ? { fuzz: Math.min(1, fuzz) } : undefined),
   },
+  {
+    // (superdough.mjs: without a time or a feedback above 0 there is no delay at all, and the curve is applied to the send)
+    from: ['delay', 'delaytime', 'delaysync', 'delayfeedback'],
+    to: ([delay = 0, delaytime, delaysync = SYNC, delayfeedback = 0.5], curve, cps) => {
+      const send = curve(delay);
+      const seconds = delaytime ?? delaysync / cps;
+      if (!(send > 0 && seconds > 0 && delayfeedback > 0)) return undefined;
+      return { delay: send, delaytime: seconds, ...(delayfeedback !== 0.5 && { delayfeedback: Math.min(0.98, delayfeedback) }) };
+    },
+  },
 ];
 
 /**
@@ -170,7 +181,7 @@ const names = (list: string) => new Map(list.split(/\s+/).map((entry) => {
 /** Controls the Device will play (docs/spec/first-release.md, section 2), but does not yet. */
 const PLANNED = names(
   'fmi:fm fmh fmenv fmattack fmdecay fmsustain ' +
-    'delay delaytime delaysync delayfeedback room roomsize size:roomsize duckorbit duckattack duckdepth',
+    'room roomsize size:roomsize duckorbit duckattack duckdepth',
 );
 
 /** Other controls whose name in a note's value is not the one people write: played, or never. */
@@ -213,9 +224,9 @@ const RULED = new Set(PLAYED.flatMap((rule) => rule.from));
 
 /**
  * The Device's controls of a note of this sound besides its gain, and what to say of those it does not play. The note
- * plays anyway.
+ * plays anyway. cps: the cycles a second when it plays.
  */
-export function controls(value: Record<string, unknown>, curve: Curve = linear, sound?: SoundName) {
+export function controls(value: Record<string, unknown>, curve: Curve = linear, sound?: SoundName, cps = 0.5) {
   const messages: Message[] = [];
   const read = (name: string, { only, most, words, kind }: Rule) => {
     if (name === kind?.name) {
@@ -241,7 +252,11 @@ export function controls(value: Record<string, unknown>, curve: Curve = linear, 
     messages.push({ key: `invalid ${written}`, message: `${written} takes ${taken ? list(taken) : 'a number'}, not "${String(value[name])}": the notes play without it.` });
     return undefined;
   };
-  const played: Record<string, number> = Object.assign({}, ...PLAYED.map((rule) => rule.to(rule.from.map((name) => read(name, rule)), curve)));
+  const played: Record<string, number> = Object.assign({}, ...PLAYED.map((rule) => rule.to(rule.from.map((name) => read(name, rule)), curve, cps)));
+  if (played.delaytime! > LONGEST) {
+    messages.push({ key: 'longest delay', message: `The Device's delay is at most ${LONGEST} second long: a longer delaytime plays as ${LONGEST}.` });
+    played.delaytime = LONGEST;
+  }
   for (const [key, v] of Object.entries(value)) {
     if (v === undefined || v === null || RULED.has(key) || NOT_SOUND.has(key) || /^[_^]/.test(key)) continue;
     if (key === 'n' && !Number(v)) continue; // (n is a number of harmonics here, and 0 is none: scale() takes its own n away)

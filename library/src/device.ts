@@ -92,6 +92,8 @@ export interface Device {
   goodbye(): void;
   /** A note to play. The notes of one scheduler pass, given one after the other, travel together. */
   play(note: Timed): void;
+  /** Controls of the whole Device, from `at` on: they travel with the notes. */
+  settings(at: number, controls: Record<string, number>): void;
   /** On stop: the Device forgets its waiting notes and releases the others, at once. Notes not yet sent are dropped. */
   release(): void;
 }
@@ -130,7 +132,7 @@ export function connect(options: Options): Device {
   let heard = 0; // when the last message from the Device came
   let quiet: number | undefined; // when a note first found it silent
   let seq = 0;
-  let pending: Timed[] = [];
+  let pending: (Timed | { at: number; settings: Record<string, number> })[] = [];
   const sentAt: number[] = []; // when the frames of the last second went
   const warn = options.warn ?? ((_key: string, message: string) => log(message));
 
@@ -298,6 +300,11 @@ export function connect(options: Options): Device {
     return true;
   }
 
+  function wait(record: (typeof pending)[number]) {
+    if (!pending.length) queueMicrotask(flush);
+    pending.push(record);
+  }
+
   /** The notes of one scheduler pass, in as few bundles as fit. */
   function flush() {
     const notes = pending;
@@ -307,6 +314,10 @@ export function connect(options: Options): Device {
     for (const n of notes) {
       const time = clock.ticks(n.at + FIXED_LATENCY_MS);
       if (time === undefined) continue; // (only just after a welcome, before the first round trip)
+      if ('settings' in n) {
+        records.push(protocol.settings(time, n.settings));
+        continue;
+      }
       records.push(protocol.note({
         part: n.part, time, sound: n.sound, pitch: n.pitch, duration: n.duration,
         controls: { ...(protocol.KINDS.gain(n.gain) !== DEFAULT_GAIN && { gain: n.gain }), ...n.controls },
@@ -344,8 +355,10 @@ export function connect(options: Options): Device {
     play(note) {
       if (state !== 'connected') return;
       listen();
-      if (!pending.length) queueMicrotask(flush);
-      pending.push(note);
+      wait(note);
+    },
+    settings(at, controls) {
+      if (state === 'connected') wait({ at, settings: controls });
     },
     release() {
       pending = [];

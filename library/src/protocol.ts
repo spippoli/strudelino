@@ -28,6 +28,7 @@ const GOODBYE = 0x02;
 const ANSWER = 0x03;
 const BUNDLE = 0x10;
 const NOTE = 0x01;
+const SETTINGS = 0x03;
 const RELEASE = 0x05;
 const FOLLOW = 0x7f;
 /** The most bytes of a frame, F0 to F7. */
@@ -136,18 +137,27 @@ export interface Note {
   follow?: { control: string; binding: number }[];
 }
 
+/** Controls by name, as a record ends with them. */
+const entries = (controls: Record<string, number>) => Object.entries(controls).flatMap(([name, value]) => {
+  const c = CONTROLS[name]!;
+  return [c.id, ...u14(KINDS[c.kind](value))];
+});
+
 /** A note record: kind, length·2, payload. */
 export function note(n: Note): number[] {
-  const controls = Object.entries(n.controls ?? {}).flatMap(([name, value]) => {
-    const c = CONTROLS[name]!;
-    return [c.id, ...u14(KINDS[c.kind](value))];
-  });
+  const controls = entries(n.controls ?? {});
   const follow = (n.follow ?? []).flatMap((f) => [FOLLOW, CONTROLS[f.control]!.id, f.binding]);
   const payload = [
     n.part, ...u14(Math.round(n.time) & 16383), SOUNDS[n.sound], ...u14(KINDS.small(n.pitch)), ...u14(KINDS.time(n.duration)),
     ...controls, ...follow,
   ];
   return [NOTE, ...u14(payload.length), ...payload];
+}
+
+/** A settings record (section 7): controls of the whole Device, without a note. time: as a note's. */
+export function settings(time: number, controls: Record<string, number>): number[] {
+  const payload = [...u14(Math.round(time) & 16383), ...entries(controls)];
+  return [SETTINGS, ...u14(payload.length), ...payload];
 }
 
 /** A release record: the Device forgets its waiting notes and releases the others. */

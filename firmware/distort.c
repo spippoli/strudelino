@@ -22,15 +22,10 @@ struct distort_note {
     float drive, round, level;
 };
 
-struct distort_side {
+struct distort_side {                    /* a voice's, one for each side of its sound (sides.c) */
     float up[4][2], down[4][2];          /* the halfband filters' */
     float round[2];
     float x, s;                          /* the clip's last sample */
-};
-
-struct distort {
-    struct distort_side left, right;     /* (the second, of a stereo sound only) */
-    uint8_t two_sides;                   /* right is in use */
 };
 
 /* How loud each wave is by itself (rms), and a supersaw each side of it. The square's and the pulse's follow from their
@@ -70,7 +65,7 @@ static void distort_note(struct distort_note *s, const struct controls *c, uint8
 }
 
 /* --------------------------------------------------------- audio interrupt --- */
-static void distort_start(struct distort *d) { *d = (struct distort){.left.s = 1.0f}; }
+static void distort_start(struct distort_side *d) { *d = (struct distort_side){.s = 1.0f}; }
 
 static void distort_run(struct distort_side *d, const struct distort_note *s, float *wave, const float *envelope, uint32_t n)
 {
@@ -89,19 +84,19 @@ static void distort_run(struct distort_side *d, const struct distort_note *s, fl
     d->round[0] = p0, d->round[1] = p1;
 }
 
-/* n frames of a note, in place, y 0 in mono: its envelope goes into the clip, and what is left of it to apply after comes
- * back in its place. Between mono and stereo the two sides do as in the low-pass (voice_filters in notes.c). */
-static void distort(struct distort *d, const struct distort_note *s, float *x, float *y, float *envelope, uint32_t n,
-                    float wide, float widen)
+/* n frames of a note, in place, y and right 0 in mono: its envelope goes into the clip, and what is left of it to apply after comes
+ * back in its place. Between mono and stereo the two sides do as in the low-pass (voice_filters in notes.c). opens: the right side
+ * was not in use before. */
+static void distort(struct distort_side *left, struct distort_side *right, int opens, const struct distort_note *s, float *x,
+                    float *y, float *envelope, uint32_t n, float wide, float widen)
 {
     uint32_t i;
     if (y) {
-        if (!d->two_sides)
-            d->right = d->left;
-        distort_run(&d->right, s, y, envelope, n);
+        if (opens)
+            *right = *left;
+        distort_run(right, s, y, envelope, n);
     }
-    d->two_sides = y != 0;
-    distort_run(&d->left, s, x, envelope, n);
+    distort_run(left, s, x, envelope, n);
     if (y)
         join_sides(x, y, n, wide, widen);
     for (i = 0; i < n; i++)

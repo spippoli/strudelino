@@ -327,5 +327,43 @@ class MixedTogether(unittest.TestCase):
                     self.assertLess(worst, 6 / 2 ** 23)
 
 
+class Sides(unittest.TestCase):
+    """The low-passes and distortions that voices take when they begin (sides.c), fewer than the voices. FREE lifts the ceiling, below
+    which held notes never use them all."""
+    FREE = ("ceiling 100000", "guard 0")
+
+    def held(self, control, voices, wave="sine", **more):
+        """So many held notes, and a last one at 200 ms, heard on the right only: where it begins, in frames from its time."""
+        some = {"lpf": {"lpf": 3000}, "distort": {"distort": 0.5}}[control]
+        crowd = [note(k, 40, 0.4, 0.01, sound=wave, part=1, pan=0, **some, **more) for k in range(voices)]
+        last = note(200, 69, 0.1, 0.5, sound="sine", part=2, pan=1, **some)
+        (_, right), _, _ = play(f"sides_{control}_{voices}_{wave}", [*crowd, last], 700, self.FREE)
+        return next((k for k, x in enumerate(right) if abs(x) > 1e-4), None) - RATE * 200 // 1000
+
+    def test_the_last_one_free_is_used(self):
+        self.assertLess(self.held("lpf", 35), 50)
+        self.assertLess(self.held("lpf", 17, "supersaw"), 50)   # (two each)
+
+    def test_a_note_waits_for_one_and_then_plays(self):
+        # the held ones begin a millisecond apart and end from 400 ms on, with a release of 10 ms at least
+        for control, voices, wave in (("lpf", 36, "sine"), ("lpf", 18, "supersaw"), ("distort", 24, "supersaw")):
+            with self.subTest(control, wave=wave):
+                waited = self.held(control, voices, wave, release=0.01)
+                self.assertGreater(waited, RATE * 200 // 1000)
+                self.assertLess(waited, RATE * 225 // 1000)
+
+    def test_bursts_of_short_notes_all_play(self):
+        # more in one block than there are low-passes: each is heard, some a block or two later
+        notes = [note(300 + 100 * k + 0.2 * j, 60 + j % 12, 0.002, 0.05, sound="sine", part=1 + j % 4, lpf=4000, release=0.001, decay=0.001)
+                 for k in range(3) for j in range(40)]
+        (x, _), _, taken = play("sides_burst", notes, 700, self.FREE)
+        self.assertEqual(taken, [])
+        # (what 40 notes add up to is not 40 times one: their energy is, about)
+        one = play("sides_one", notes[:1], 400, self.FREE)[0][0]
+        for k in range(3):
+            energy = sum(v * v for v in x[RATE * (298 + 100 * k) // 1000:RATE * (390 + 100 * k) // 1000])
+            self.assertGreater(energy, 20 * sum(v * v for v in one))
+
+
 if __name__ == "__main__":
     unittest.main()

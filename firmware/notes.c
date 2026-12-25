@@ -70,10 +70,9 @@ struct voice {
     float env, fade;
     float from, slope, to, at, length;   /* the line that env follows in this stage: at counts its frames */
     struct oscillator osc;
-    struct lowpass lowpass, lowpass_right;   /* (the second, of a stereo sound only) */
-    struct highband highband, highband_right;
-    uint8_t two_sides;                   /* the second ones are in use */
-    struct distort distort;
+    struct sides sides;                  /* its low-passes and distortions */
+    struct highband highband, highband_right;   /* (the second, of a stereo sound only) */
+    uint8_t two_sides;                   /* the second ones are in use, of all of them */
     struct sound sound;                  /* last: rendering changes only what is before it (keep_voice) */
 };
 PLAT_POOL static struct voice voices[VOICES];   /* the audio interrupt's own, as everything below */
@@ -589,11 +588,8 @@ static int start_voice(const struct waiting *w, uint32_t at)
     v->osc.spread = v->sound.spread;
     v->osc.mono = v->sound.fuzz.on;
     oscillator_start(&v->osc, v->serial);
-    if (v->sound.lowpass.on)
-        lowpass_start(&v->lowpass, &v->sound.lowpass);
+    v->sides = no_sides;                 /* (until it begins) */
     v->highband = (struct highband){{0}, {0}};
-    if (v->sound.distort.on)
-        distort_start(&v->distort);
     v->two_sides = 0;
     v->cutting = 0;
     v->fade = 1.0f;
@@ -690,15 +686,33 @@ static int follows(const struct voice *a, const struct voice *b)
     return a->delay != b->delay ? a->delay > b->delay : (int32_t)(a->serial - b->serial) > 0;
 }
 
+/* A low-pass and a distortion for each side of a voice that begins, if its note has them. 0: there are not enough. */
+static int take_sides(struct sides_used *used, struct voice *v)
+{
+    const struct sound *s = &v->sound;
+    uint32_t n = has_sides(s->wave) ? 2u : 1u;   /* (one in mono can go to stereo at any time) */
+    if (!sides_take(used, &v->sides, s->lowpass.on ? n : 0u, s->distort.on ? n : 0u))
+        return 0;
+    if (s->lowpass.on)
+        lowpass_start(&lowpasses[v->sides.lowpass[0]], &s->lowpass);
+    if (s->distort.on)
+        distort_start(&distorts[v->sides.distort[0]]);
+    return 1;
+}
+
 /* The voices whose first frame is in this block begin, and each Part's fuzz follows its latest note: of those at the same
  * frame, the last that came. A Part that was silent starts as its first one asks, and goes on from there to the latest. */
 static void begin_notes(uint32_t frames)
 {
     const struct voice *first[PARTS] = {0}, *latest[PARTS] = {0};
+    struct sides_used used = {{0}, {0}};
     uint8_t sounded[PARTS];
     uint32_t k;
     for (k = 0; k < PARTS; k++)
         sounded[k] = (uint8_t)part_sounds(k);
+    for (k = 0; k < VOICES; k++)
+        if (voices[k].stage != V_FREE && !voices[k].ahead)
+            sides_seen(&used, &voices[k].sides);
     for (k = 0; k < VOICES; k++) {
         struct voice *v = &voices[k];
         uint32_t p = v->sound.part;
@@ -708,6 +722,10 @@ static void begin_notes(uint32_t frames)
             v->osc.mono = fuzzes[p].to.wet > 0.0f;
         if (!v->ahead || v->delay >= frames)
             continue;
+        if (!take_sides(&used, v)) {
+            v->delay = frames, v->moved = 1;   /* it waits for the next block */
+            continue;
+        }
         v->ahead = 0;
         if (!first[p] || v->delay < first[p]->delay || (v->delay == first[p]->delay && follows(v, first[p])))
             first[p] = v;
@@ -750,18 +768,20 @@ static float envelope(struct voice *v)
 static void voice_filters(struct voice *v, float *x, float *y, uint32_t n, float wide, float widen)
 {
     const struct sound *s = &v->sound;
+    struct lowpass *left = &lowpasses[v->sides.lowpass[0]], *right = &lowpasses[v->sides.lowpass[1]];   /* (if s->lowpass.on) */
     if (y) {
         if (!v->two_sides)
-            v->lowpass_right = v->lowpass, v->highband_right = v->highband;
+            v->highband_right = v->highband;
         if (s->lowpass.on) {
-            lowpass_follow(&v->lowpass_right, &v->lowpass);
-            lowpass_run(&v->lowpass_right, &s->lowpass, y, n);
+            if (!v->two_sides)
+                *right = *left;
+            lowpass_follow(right, left);
+            lowpass_run(right, &s->lowpass, y, n);
         }
         highband_run(&v->highband_right, &s->highband, y, n);
     }
-    v->two_sides = y != 0;
     if (s->lowpass.on)
-        lowpass_run(&v->lowpass, &s->lowpass, x, n);
+        lowpass_run(left, &s->lowpass, x, n);
     highband_run(&v->highband, &s->highband, x, n);
     if (y)
         join_sides(x, y, n, wide, widen);
@@ -789,7 +809,7 @@ static void voice_render(struct desk *d, struct voice *v, int fuzzed, uint32_t f
         if (!v->osc.straight) {
             oscillator_drift(&v->osc);
             if (s->lowpass.on)
-                lowpass_aim(&v->lowpass, &s->lowpass, v->stage == V_RELEASE);
+                lowpass_aim(&lowpasses[v->sides.lowpass[0]], &s->lowpass, v->stage == V_RELEASE);
         }
         n = oscillator_line(&v->osc, v->stage != V_RELEASE && v->held < s->hold ? s->hold - v->held : 0u);
         if (n > frames - i)
@@ -802,7 +822,9 @@ static void voice_render(struct desk *d, struct voice *v, int fuzzed, uint32_t f
             levels[k] = envelope(v), loud[k] = fm_minf(FUZZ_QUIET * levels[k], 1.0f);
         n = k;                           /* (the note may end before the line does) */
         if (s->distort.on)
-            distort(&v->distort, &s->distort, wave, stereo ? wave_right : 0, levels, n, wide, widen);
+            distort(&distorts[v->sides.distort[0]], stereo ? &distorts[v->sides.distort[1]] : 0, !v->two_sides, &s->distort,
+                    wave, stereo ? wave_right : 0, levels, n, wide, widen);
+        v->two_sides = (uint8_t)stereo;
         for (k = 0; k < n && v->cutting; k++) {
             if (i + k < v->cut)
                 continue;
@@ -849,47 +871,65 @@ static struct {
     uint32_t took[CORES];                /* clock24 counts of its share of a job: each core writes its own */
 } block;
 
-/* What the second core was going to change, as it was, so that the first can do its share again. A copy counts once `there`
- * says so. */
+/* in stereo in this block, or on its way there or back? */
+static int voice_wide(const struct voice *v)
+{
+    return has_sides(v->sound.wave) && ((supersaws_wide && !v->osc.mono) || v->osc.widened || v->osc.wide > 0.0f);
+}
+
+/* How far a core is with its share of a job. If the second one stops, the first goes on with it from the step that it had begun
+ * (undo.c). */
+static struct share {
+    uint8_t begun;                       /* its desk is ready, and the rest here too */
+    uint8_t done[VOICES];                /* rendered: they can be free by now */
+    uint8_t mixed[VOICES];               /* by voice.together: all of them are in the mix */
+    uint8_t fuzzed[PARTS];               /* its fuzz has run */
+    float left, cost;                    /* what the voices to render cost, about, and those rendered */
+} shares[CORES];
+
+static int keeps(uint32_t core) { return core && !due.lost; }   /* is it the second core that renders this? */
+
 #define VOICE_STATE offsetof(struct voice, sound)
-PLAT_POOL static struct {
-    uint8_t voice[VOICES][VOICE_STATE];
-    struct fuzz fuzz[PARTS];
-    volatile uint8_t voice_there[VOICES], fuzz_there[PARTS];
-} kept;
+_Static_assert(sizeof(struct share) + VOICE_STATE + 2u * sizeof(struct lowpass) + 2u * sizeof(struct distort_side) +
+               2u * 4u + 7u * 4u * APP_BLOCK <= UNDO_BYTES, "keep_voice, of a voice that changes everything it can");
 
-static void keep_voice(uint32_t k)
+static void keep_mix(struct desk *d, struct share *s, int mono, int sides, int out)   /* and the share */
 {
-    memcpy(kept.voice[k], &voices[k], VOICE_STATE);
-    plat_cpu2_sync();
-    kept.voice_there[k] = 1;
+    uint32_t bytes = block.frames * 4u;
+    undo_keep(s, sizeof *s, 0);
+    undo_keep(&d->mix.has_mono, 1, 0);
+    undo_keep(&d->mix.has_sides, 1, 0);
+    if (mono)
+        undo_keep(d->mix.mono, bytes, !d->mix.has_mono);
+    if (sides) {
+        undo_keep(d->mix.sides[0], bytes, !d->mix.has_sides);
+        undo_keep(d->mix.sides[1], bytes, !d->mix.has_sides);
+    }
+    if (out) {
+        undo_keep(d->left, bytes, 0);
+        undo_keep(d->right, bytes, 0);
+    }
 }
 
-static void keep_fuzz(uint32_t part)
+/* before voice_render */
+static void keep_voice(struct desk *d, struct share *s, struct voice *v)
 {
-    kept.fuzz[part] = fuzzes[part];
-    plat_cpu2_sync();
-    kept.fuzz_there[part] = 1;
-}
-
-static void keep_nothing(void)           /* before a job */
-{
-    uint32_t k;
-    for (k = 0; k < VOICES; k++)
-        kept.voice_there[k] = 0;
-    for (k = 0; k < PARTS; k++)
-        kept.fuzz_there[k] = 0;
-}
-
-static void put_back(void)               /* after a job that failed */
-{
-    uint32_t k;
-    for (k = 0; k < VOICES; k++)
-        if (kept.voice_there[k])
-            memcpy(&voices[k], kept.voice[k], VOICE_STATE);
-    for (k = 0; k < PARTS; k++)
-        if (kept.fuzz_there[k])
-            fuzzes[k] = kept.fuzz[k];
+    uint32_t i, bytes = block.frames * 4u, p = v->sound.part;
+    int fuzzed = block.fuzzed[p], wide = voice_wide(v);
+    int own = !v->ahead && !(fuzzed && fuzz_whole(&fuzzes[p]));   /* it goes into the mix by its own way too */
+    keep_mix(d, s, own, own && wide, own && wide);
+    undo_keep(v, VOICE_STATE, 0);
+    for (i = 0; i < 2u; i++) {
+        if (v->sides.lowpass[i] != NO_SIDE)
+            undo_keep(&lowpasses[v->sides.lowpass[i]], sizeof lowpasses[0], 0);
+        if (v->sides.distort[i] != NO_SIDE)
+            undo_keep(&distorts[v->sides.distort[i]], sizeof distorts[0], 0);
+    }
+    if (fuzzed && !v->ahead) {
+        undo_keep(d->fuzz[p].sum, bytes, 0);
+        undo_keep(d->fuzz[p].loud, bytes, 0);
+    }
+    undo_ready();
 }
 
 /* A desk as it must be before a share of the block. The first one's mix is the block's, which is not empty, and only the second's
@@ -914,12 +954,6 @@ static void clear_desk(struct desk *d)
     for (p = 0; p < PARTS; p++)
         for (i = 0; block.fuzzed[p] && i < block.frames; i++)
             d->fuzz[p].sum[i] = d->fuzz[p].loud[i] = 0.0f;
-}
-
-/* in stereo in this block, or on its way there or back? */
-static int voice_wide(const struct voice *v)
-{
-    return has_sides(v->sound.wave) && ((supersaws_wide && !v->osc.mono) || v->osc.widened || v->osc.wide > 0.0f);
 }
 
 /* What a voice costs in this block, about, without its way into the mix. */
@@ -975,49 +1009,66 @@ static float keep_in_time(uint32_t core, float left, const uint8_t *done, float 
     return left;
 }
 
-/* A core's voices, those with the same place together: its job, whichever core runs it. */
+/* A core's voices, those with the same place together: its job, whichever core runs it. The first core goes on with it where the
+ * second stopped. */
 static void render_voices(uint32_t core)
 {
     struct desk *d = &desks[core];
-    uint8_t done[VOICES] = {0}, mixed[VOICES] = {0};   /* (the second by voice.together) */
+    struct share *s = &shares[core];
     uint32_t k, j, turn, last = block.last[core];
     uint32_t begun = work_clock(core);
-    float left = block.cost[core], cost = 0.0f, mixes;
-    clear_desk(d);
+    if (!s->begun) {
+        clear_desk(d);
+        s->left = block.cost[core];
+        plat_cpu2_sync();
+        s->begun = 1;
+    }
     for (turn = 0; turn <= VOICES; turn++) {   /* (the group of the weakest at the end, and it at the end of the group) */
         uint8_t together;
+        float mixes;
         k = turn < VOICES ? turn : last;
-        if (k == VOICES || voices[k].core != core || voices[k].stage == V_FREE || mixed[voices[k].together])
+        if (k == VOICES || voices[k].core != core || (voices[k].stage == V_FREE && !s->done[k]) || s->mixed[voices[k].together])
             continue;                    /* (the other core's first: it is changing the rest of them) */
         together = voices[k].together;
         if (turn < VOICES && last < VOICES && together == voices[last].together)
             continue;
-        mixed[together] = 1;
         for (j = 0; j <= VOICES; j++) {
             struct voice *v = &voices[j < VOICES ? j : last];
             float costs;
             if ((j == VOICES && last == VOICES) || (j == last && j < VOICES) || v->core != core || v->stage == V_FREE ||
-                v->together != together || done[v - voices])
+                v->together != together || s->done[v - voices])
                 continue;
-            left = keep_in_time(core, left, done, cost, begun);
+            s->left = keep_in_time(core, s->left, s->done, s->cost, begun);
             costs = voice_costs(v);
-            if (core)
-                keep_voice((uint32_t)(v - voices));
+            if (keeps(core))
+                keep_voice(d, s, v);
             voice_render(d, v, block.fuzzed[v->sound.part], block.frames);
             if (fail_second)
                 second_stops();
-            if (cost == 0.0f)
+            if (s->cost == 0.0f)
                 work_stalls(core);
-            done[v - voices] = 1;
-            left -= costs, cost += costs;
+            s->done[v - voices] = 1;
+            s->left -= costs, s->cost += costs;
+            core2_step();
+            if (keeps(core))
+                undo_done();
+        }
+        if (keeps(core)) {
+            int any = d->mix.has_mono || d->mix.has_sides;
+            keep_mix(d, s, d->mix.has_mono, d->mix.has_sides, any);
+            undo_ready();
         }
         mixes = (float)(d->mix.has_mono ? COST_MIX : 0) + (float)(d->mix.has_sides ? COST_MIX_WIDE : 0);
-        left -= mixes, cost += mixes;
+        s->left -= mixes, s->cost += mixes;
         work(core, block.frames, (uint32_t)mixes);
         mix_out(d, &voices[k].sound.place, block.frames);
+        s->mixed[together] = 1;
+        core2_step();
+        if (keeps(core))
+            undo_done();
     }
     block.took[core] += work_clock(core) - begun;
-    block.cost[core] = cost;
+    block.cost[core] = s->cost;
 }
 
 /* does the Part's fuzz work at this frame, on some note? */
@@ -1053,41 +1104,65 @@ static void share_fuzzes(void)
 static void render_fuzzes(uint32_t core)
 {
     struct desk *d = &desks[core];
+    struct share *s = &shares[core];
     uint32_t p, i, begun = work_clock(core);
-    if (core)
+    if (!s->begun) {
         clear_mix(d);                    /* (the voices' was added up already) */
+        plat_cpu2_sync();
+        s->begun = 1;
+    }
     for (p = 0; p < PARTS; p++) {
         const struct fuzz_bus *a = &desks[0].fuzz[p], *b = cores == 2u ? &desks[1].fuzz[p] : 0;
-        if (!block.fuzzed[p] || block.fuzz_core[p] != core)
+        if (!block.fuzzed[p] || block.fuzz_core[p] != core || s->fuzzed[p])
             continue;
-        if (core)
-            keep_fuzz(p);
+        if (keeps(core)) {
+            keep_mix(d, s, 0, 0, 1);
+            undo_keep(&fuzzes[p], sizeof fuzzes[p], 0);
+            undo_ready();
+        }
         for (i = 0; i < block.frames; i++)
             spend_fuzz(d, i, fuzz_works(p, i));
         work(core, block.frames, COST_WHOLE_FUZZ);
         fuzz_run(&fuzzes[p], a, b, d->left, d->right, block.frames);
-        block.cost[core] += COST_WHOLE_FUZZ;
+        s->cost += COST_WHOLE_FUZZ;
+        s->fuzzed[p] = 1;
+        core2_step();
+        if (keeps(core))
+            undo_done();
     }
+    block.cost[core] += s->cost;
     block.took[core] += work_clock(core) - begun;
 }
 
-/* Both cores' shares of a job, or with `both` 0 only the first's, into the mix. If the second core fails, the first does its
- * share too, from the start: the block is whole, but it may end late. */
+#ifdef PLAT_HOST
+static uint32_t recorded;                /* the frames in the recording (record) */
+static uint32_t failed_at;               /* when the block began in which the second core failed, */
+static uint8_t failed_fuzz;              /* and whether it had the fuzzes by then */
+static void second_failed(void (*job)(uint32_t)) { failed_at = recorded, failed_fuzz = job == render_fuzzes; }
+#else
+#define second_failed(job) ((void)0)
+#endif
+
+/* Both cores' shares of a job, or with `both` 0 only the first's, into the mix. If the second core fails, the first does the rest
+ * of its share too: the block is whole, but it may end late. */
 static void share_out(void (*job)(uint32_t), int both)
 {
     uint32_t i;
     int second;
+    memset(shares, 0, sizeof shares);
     if (!both) {
         job(0);
         return;
     }
-    keep_nothing();
+    undo_forget();
     second = second_starts(job);
     job(0);
     if (!second || plat_cpu2_wait() != 0) {
         work_together();
+        undo_put_back();
+        if (!due.lost)
+            second_failed(job);
         due.lost = 1;
-        put_back();
         job(1);
     }
     work_together();
@@ -1178,7 +1253,6 @@ static void notes_render(float *left, float *right, uint32_t frames)
  * app's own 24, unchanged: 16 bits have more noise of their own than the Synth may have (tests/limits.py). */
 static FILE *recording;
 static int record_bytes;                 /* a sample's: 2 or 3 */
-static uint32_t recorded;
 
 static void record_word(uint32_t v, int bytes)
 {
@@ -1269,6 +1343,8 @@ static int notes_host_cmd(const char *what, const char *value, const char *more)
         app_log(log_line_print);
     } else if (!strcmp(what, "cores_now")) {
         printf("cores %u\n", (unsigned)cores);
+    } else if (!strcmp(what, "core2_failed")) {
+        printf("failed %u %s\n", failed_at, failed_fuzz ? "fuzzes" : "voices");
     } else if (!strcmp(what, "core2")) {
         core2.job = !strcmp(value, "misread_fuzz") ? render_fuzzes : 0;
         core2.later = !strcmp(value, "later");

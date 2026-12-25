@@ -31,7 +31,11 @@ silent, and the Library says so once per name at each evaluation.
 - The same pattern sounds narrower on a unit without a usable second core. On one core, dense patterns lose notes.
 - With two cores a voice belongs to one of them, the one with more room when it starts. The fuzzes are shared out when all the
   voices are ready, and both cores are charged for the one that runs more of them, as they wait for each other.
-- When the second core fails, the first renders its share again: that block is whole, but on a very busy Device it can end late.
+- When the second core fails, the first puts back what the voice under way had changed, and does the rest of its share: that block is
+  whole, but on a very busy Device it can end late. Until 2026-12-25 it did the whole share again, which needed a copy of all the
+  voices: 38 KB.
+- In one block a voice can end and another begin, so more low-passes and distortions can be needed than the budget lets sound at once.
+  There are 36 and 48, not two for each of the 48 voices. If none is left, a new note waits for the next block.
 - The ceiling is what the budget plans. When the work takes longer, each core drops its weakest voice before 90 % of the block has
   gone, by the same rule as for a new note.
 - The load ceiling is 75 % of a core. On the FM-1, on 2026-12-25, blocks were late with it, as the table of costs was partly

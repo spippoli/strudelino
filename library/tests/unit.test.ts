@@ -279,6 +279,14 @@ test('Blocks that ask for different settings of the one delay are told once at e
   }
 });
 
+test('Blocks that ask for different sizes of the one reverb are told too', () => {
+  const { log, evaluate, play } = delaying();
+  evaluate();
+  play('bass', { room: 0.5 });
+  play('lead', { room: 0.2, size: 4 });
+  assert.deepEqual(log, ['[lino] The Device has one reverb for all: "bass" and "lead" ask for a different roomsize, and the latest note with room decides.']);
+});
+
 test('Blocks that agree, or one whose own delay changes, are told nothing', () => {
   const { log, evaluate, play } = delaying();
   evaluate();
@@ -430,11 +438,11 @@ test('a control the Device does not play gives one message per name at each eval
   for (const evaluation of [1, 2]) {
     evaluate();
     for (let i = 0; i < 3; i++) {
-      note(lines[0]!, { value: { note: 'a2', s: 'sawtooth', room: 0.1 * i, vowel: 'a' }, duration: 1 });
-      note(lines[1]!, { value: { note: 'a2', s: 'sawtooth', room: 0.9, attack: 'slow' }, duration: 1 });
+      note(lines[0]!, { value: { note: 'a2', s: 'sawtooth', duckdepth: 0.1 * i, vowel: 'a' }, duration: 1 });
+      note(lines[1]!, { value: { note: 'a2', s: 'sawtooth', duckdepth: 0.9, attack: 'slow' }, duration: 1 });
     }
     assert.deepEqual(log.splice(0), [
-      '[lino] The Device does not play room yet: the notes play without it.',
+      '[lino] The Device does not play duckdepth yet: the notes play without it.',
       '[lino] The Device does not play vowel: the notes play without it.',
       '[lino] attack takes a number, not "slow": the notes play without it.',
     ]);

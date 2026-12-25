@@ -12,8 +12,8 @@
 #define REVERB_SPANS 600u                /* all of the reverb's lines */
 
 PLAT_POOL static int16_t delay_memory[2][DELAY_SPANS * LINE_SPAN];
-PLAT_POOL __attribute__((used)) static int16_t reverb_memory[REVERB_SPANS * LINE_SPAN];   /* (still to come) */
-static uint8_t delay_scales[2][DELAY_SPANS];
+PLAT_POOL static int16_t reverb_memory[REVERB_SPANS * LINE_SPAN];
+static uint8_t delay_scales[2][DELAY_SPANS], reverb_scales[REVERB_SPANS];
 
 struct line {
     int16_t *samples;

@@ -25,6 +25,7 @@ struct desk {
     float sends[SENDS][APP_BLOCK];       /* for the effects that run in this block (block.effects in notes.c) */
     struct mix_bus mix;
     struct fuzz_bus fuzz[PARTS];         /* its notes of the Parts with a fuzz */
+    float lines[REVERB_LINES][LINE_SPAN];   /* the reverb's, while it works: nobody reads them after */
 #ifdef PLAT_HOST
     uint32_t spent[APP_BLOCK];           /* what each frame of its share really cost by costs.c, counted where the sound is */
     uint8_t spent_once[APP_BLOCK];       /* made and not where the budget plans it. What is shared counted here: SHARED_* */

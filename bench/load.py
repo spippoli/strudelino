@@ -121,6 +121,9 @@ def costs(b):
     row("the delay, on its way to a new time", moving - sent, ("DELAY_MOVE", 1))
     d.switch("delay_move", 20)
     d.wait(1.5)                          # (it rests when the last second of it was silent)
+    roomy = b.measure([{"pan": k / 16, **({} if k else {"room": 0.01, "roomsize": 0.1})} for k in range(16)], "room")["avg"] - apart
+    row("the reverb", roomy - send, ("REVERB", 1))
+    d.wait(0.5)
     parts = [{"part": p} for p in range(1, 5)]
     clean, fuzzed = (b.measure([{**c, **f} for c in parts], "fuzz")["avg"] for f in ({}, {"fuzz": 0.5}))
     # (its notes no longer have their own way into the mix)

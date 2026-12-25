@@ -20,6 +20,12 @@
 #define LOCKING_BLOCKS 64u               /* the first blocks follow clock24 fast, the rest slowly: an even timeline */
 
 /* what a voice needs of its note, worked out by the main loop */
+/* what a note, or a settings record, wants of the effects of the whole Device */
+struct effects_note {
+    struct delay_note delay;
+    float roomsize;                      /* below 0 for that as it is */
+};
+
 struct sound {
     uint8_t part, wave;
     float step;                          /* phase a frame (pitch) */
@@ -40,14 +46,14 @@ struct sound {
     struct distort_note distort;
     struct fuzz_note fuzz;               /* what its Part takes from it, */
     float into, into_wide;               /* and its own level into the fuzz: in mono, and of each side in stereo */
-    struct delay_note delay;             /* what the delay takes from it, if it sends there */
+    struct effects_note effects;         /* what those it sends to take from it */
 };
 
 struct waiting {
     volatile uint8_t full;
     uint8_t generation;                  /* the release count when it came: an older one is forgotten */
     uint8_t at_once;                     /* late: the next block's first frame */
-    uint8_t settings;                    /* not a note, but what a settings record says: only sound.delay */
+    uint8_t settings;                    /* not a note, but what a settings record says: only sound.effects */
     uint32_t clock;                      /* clock24 at which it starts */
     uint32_t number;                     /* the order the notes came in */
     struct sound sound;
@@ -125,6 +131,12 @@ static struct waiting *wait_place(uint32_t clock, int at_once)
     return &room[k];
 }
 
+static struct effects_note effects_note(const struct controls *c)
+{
+    struct effects_note n = {delay_note(c->delaytime, c->delayfeedback), c->roomsize};
+    return n;
+}
+
 /* The controls of the whole Device in a settings record: only those that it has change. 0: the room is full. */
 static int settings_wait(uint32_t clock, int at_once, const struct controls *c)
 {
@@ -132,7 +144,7 @@ static int settings_wait(uint32_t clock, int at_once, const struct controls *c)
     if (!w)
         return 0;
     w->settings = 1;
-    w->sound.delay = delay_note(c->delaytime, c->delayfeedback);
+    w->sound.effects = effects_note(c);
     PUBLISH();
     w->full = 1;
     return 1;
@@ -144,7 +156,7 @@ static int notes_wait(uint32_t clock, int at_once, uint32_t part, uint8_t wave, 
 {
     struct waiting *w = wait_place(clock, at_once);
     struct sound *s;
-    const float send[SENDS] = {[S_DELAY] = c->delay};
+    const float send[SENDS] = {[S_DELAY] = c->delay, [S_ROOM] = c->room};
     float level = wave_level[wave], own = 1.0f, in;
     uint32_t k;
     if (!w)
@@ -175,7 +187,7 @@ static int notes_wait(uint32_t clock, int at_once, uint32_t part, uint8_t wave, 
     in = s->distort.on ? 1.0f : in * c->gain;   /* (the distortion has applied the wave's level and the gain) */
     s->level = in * c->postgain * NOTE_LEVEL;
     s->place = place_for(c->pan, has_sides(wave), s->spread, send);
-    s->delay = delay_note(c->delaytime, c->delayfeedback);
+    s->effects = effects_note(c);
     place_in_part(s, c, in, send);
     for (k = 0; k < 2u; k++)
         s->cost[k] = (uint16_t)voice_cost(wave, s->saws, &s->slide, &s->lowpass, &s->highband, &s->distort, k && has_sides(wave));
@@ -297,6 +309,11 @@ static void taken(const struct voice *v, int released)
 #define taken(v, released) ((void)(released))
 #endif
 
+static uint32_t effects_running(void)    /* a mask */
+{
+    return (delay.runs ? 1u << S_DELAY : 0u) | (reverb.runs ? 1u << S_ROOM : 0u);
+}
+
 /* A block, as the audio interrupt plans it.
 What both cores read while they render it. Only the first writes here, before it hands a job over. */
 #define NEVER 0xFFFFFFFFu
@@ -306,7 +323,7 @@ static struct {
     uint8_t fuzz_core[PARTS];            /* and who runs it */
     uint8_t effects[SENDS];              /* the effect runs: a note or a Part sends to it, or it still sounds */
     uint8_t effect_core[SENDS];          /* and where */
-    struct delay_note settings;          /* the settings record that comes in this block, */
+    struct effects_note settings;        /* the settings record that comes in this block, */
     uint32_t settings_at;                /* and its frame, or NEVER */
     uint32_t part[PARTS];                /* what each Part's voices cost, */
     float cost[CORES];                   /* and each core's in this block */
@@ -386,7 +403,7 @@ static struct load load_at(uint32_t at, const struct voice *mine)
     uint8_t shared[CORES][VOICES] = {{0}}, counted[PARTS] = {0};
     uint32_t begins[PARTS];              /* the first frame of the block in which the first note ahead starts, or `at` is */
     uint32_t sends[PARTS] = {0};         /* a mask of the effects that its notes or its fuzz send to */
-    uint32_t i, p, c, fuzzed = 0, dearest = 0, effects = delay.runs ? 1u << S_DELAY : 0u;
+    uint32_t i, p, c, fuzzed = 0, dearest = 0, effects = effects_running();
     for (p = 0; p < PARTS; p++)
         begins[p] = at / APP_BLOCK * APP_BLOCK;
     for (i = 0; i < seen.n; i++) {
@@ -675,6 +692,7 @@ static void obey_releases(void)          /* the release record and the panic */
         for (k = 0; k < VOICES; k++)
             cut_voice(&voices[k], 0);
         delay.wiping = delay.runs ? DELAY_WIPE : 0u;
+        reverb.wiping = reverb.runs ? REVERB_WIPE : 0u;
     }
 }
 
@@ -700,6 +718,17 @@ static void place_ahead(uint32_t frames)
 
 /* The notes that start in this block of `frames`, or so soon after it that the voices they take must fade in it, into voices:
  * in the order they start, those together in the order they came. */
+static void settings_add(const struct effects_note *more, uint32_t at)   /* (each only what its record had) */
+{
+    struct effects_note *s = &block.settings;
+    if (block.settings_at == NEVER)
+        s->delay.time = 0, s->delay.feedback = s->roomsize = -1.0f;
+    s->delay.time = more->delay.time ? more->delay.time : s->delay.time;
+    s->delay.feedback = more->delay.feedback >= 0.0f ? more->delay.feedback : s->delay.feedback;
+    s->roomsize = more->roomsize >= 0.0f ? more->roomsize : s->roomsize;
+    block.settings_at = at;
+}
+
 static void take_in_notes(uint32_t frames)
 {
     struct { uint32_t at, slot; } due[WAITING_ROOM];
@@ -736,7 +765,7 @@ static void take_in_notes(uint32_t frames)
         if (w->settings) {
             if (due[k].at >= frames)
                 continue;                /* (it has nobody to take) */
-            block.settings = w->sound.delay, block.settings_at = due[k].at;
+            settings_add(&w->sound.effects, due[k].at);
         } else if (!start_voice(w, due[k].at))
             break;                       /* (those after it wait too, and keep their order) */
         PUBLISH();
@@ -764,15 +793,23 @@ static int take_sides(struct sides_used *used, struct voice *v)
     return 1;
 }
 
-/* The voices whose first frame is in this block begin. Each Part's fuzz follows its latest note, and the delay the latest that
+static void effect_ask(uint32_t which, const struct effects_note *note)
+{
+    if (which == S_DELAY)
+        delay_ask(&delay, &note->delay);
+    else
+        reverb_ask(&reverb, note->roomsize);
+}
+
+/* The voices whose first frame is in this block begin. Each Part's fuzz follows its latest note, and an effect the latest that
  * sends to it: of those at the same frame, the last that came. A Part that was silent starts as its first one asks, and goes on
  * from there to the latest. */
 static void begin_notes(uint32_t frames)
 {
-    const struct voice *first[PARTS] = {0}, *latest[PARTS] = {0}, *sends = 0;
+    const struct voice *first[PARTS] = {0}, *latest[PARTS] = {0}, *sends[SENDS] = {0};
     struct sides_used used = {{0}, {0}};
     uint8_t sounded[PARTS];
-    uint32_t k;
+    uint32_t k, e;
     for (k = 0; k < PARTS; k++)
         sounded[k] = (uint8_t)part_sounds(k);
     for (k = 0; k < VOICES; k++)
@@ -796,18 +833,19 @@ static void begin_notes(uint32_t frames)
             first[p] = v;
         if (!latest[p] || follows(v, latest[p]))
             latest[p] = v;
-        if ((v->sound.place.sends >> S_DELAY & 1u) && (!sends || follows(v, sends)))
-            sends = v;
+        for (e = 0; e < SENDS; e++)
+            if ((v->sound.place.sends >> e & 1u) && (!sends[e] || follows(v, sends[e])))
+                sends[e] = v;
     }
-    if (block.settings_at != NEVER && (!sends || sends->delay < block.settings_at)) {
-        if (sends)                       /* (what the settings do not say is as that note wants it) */
-            delay_ask(&delay, &sends->sound.delay);
-        delay_ask(&delay, &block.settings);
-    } else {
-        if (block.settings_at != NEVER)
-            delay_ask(&delay, &block.settings);
-        if (sends)
-            delay_ask(&delay, &sends->sound.delay);
+    for (e = 0; e < SENDS; e++) {        /* (what the settings do not say is as that note wants it) */
+        const struct voice *v = sends[e];
+        int settled = block.settings_at != NEVER && v && v->delay >= block.settings_at;
+        if (settled)
+            effect_ask(e, &block.settings);
+        if (v)
+            effect_ask(e, &v->sound.effects);
+        if (block.settings_at != NEVER && !settled)
+            effect_ask(e, &block.settings);
     }
     for (k = 0; k < PARTS; k++) {
         if (first[k] && first[k] != latest[k] && !sounded[k])
@@ -1224,16 +1262,27 @@ static void render_effects(uint32_t core)
     uint32_t e, i, k, cost, begun = work_clock(core);
     for (e = 0; e < SENDS; e++) {
         const float *send = desks[0].sends[e], *more = cores == 2u ? desks[1].sends[e] : 0;
-        struct delay next = delay;
+        union { struct delay delay; struct reverb reverb; } next;
+        int runs;
         if (!block.effects[e] || block.effect_core[e] != core || s->effects[e])
             continue;
         clear_mix(d);                    /* (one effect at most on the second core) */
         plat_cpu2_sync();
-        for (i = 0; !next.runs && i < block.frames && send[i] == 0.0f && (!more || more[i] == 0.0f); i++)
+        if (e == S_DELAY)
+            next.delay = delay, runs = delay.runs;
+        else
+            next.reverb = reverb, runs = reverb.runs;
+        for (i = 0; !runs && i < block.frames && send[i] == 0.0f && (!more || more[i] == 0.0f); i++)
             ;                            /* (it is counted from the first sound on) */
-        if (!next.runs)
-            delay_starts(&next);
-        cost = COST_DELAY + (delay_moves(&next) ? COST_DELAY_MOVE : 0u);
+        if (e == S_DELAY) {
+            if (!runs)
+                delay_starts(&next.delay);
+            cost = COST_DELAY + (delay_moves(&next.delay) ? COST_DELAY_MOVE : 0u);
+        } else {
+            if (!runs)
+                reverb_starts(&next.reverb);
+            cost = COST_REVERB;
+        }
         spend(d, i, block.frames - i, cost);
         spend_later(d, LATER_EFFECTS, block.frames - i, cost);
         work(core, block.frames, cost);
@@ -1241,15 +1290,24 @@ static void render_effects(uint32_t core)
             float both[LINE_SPAN];
             for (k = 0; k < LINE_SPAN; k++)
                 both[k] = more ? send[i + k] + more[i + k] : send[i + k];
-            delay_run(&next, both, d->left + i, d->right + i);
+            if (e == S_DELAY)
+                delay_run(&next.delay, both, d->left + i, d->right + i);
+            else
+                reverb_run(&next.reverb, both, d->left + i, d->right + i, d->lines);
             core2_step();
         }
         if (keeps(core)) {
             undo_keep(s, sizeof *s, 0);
-            undo_keep(&delay, sizeof delay, 0);
+            if (e == S_DELAY)
+                undo_keep(&delay, sizeof delay, 0);
+            else
+                undo_keep(&reverb, sizeof reverb, 0);
             undo_ready();
         }
-        delay = next;
+        if (e == S_DELAY)
+            delay = next.delay;
+        else
+            reverb = next.reverb;
         s->cost += (float)cost;
         s->effects[e] = 1;
         core2_step();
@@ -1363,9 +1421,11 @@ static void notes_render(float *left, float *right, uint32_t frames)
         second |= voices[k].stage != V_FREE && voices[k].core;
         sends |= voices[k].stage != V_FREE && !voices[k].ahead ? voices[k].sound.place.sends : 0u;
     }
-    sends |= delay.runs ? 1u << S_DELAY : 0u;
+    sends |= effects_running();
     for (p = 0; p < SENDS; p++)
         block.effects[p] = (uint8_t)(sends >> p & 1u), block.effect_core[p] = cores == 2u;
+    if (block.effects[S_ROOM])           /* (the dearer one on the second core, the other on the first) */
+        block.effect_core[S_DELAY] = 0;
     if (cores == 2u && !second)          /* (its desk is read all the same) */
         clear_desk(&desks[1]);
     plan_voices();

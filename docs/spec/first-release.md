@@ -294,14 +294,21 @@ Settled on the FM-1 on 2026-12-24:
   found on the way is fixed, also in the simulator only.
 
 **Stage 2**
-- Cost, load and sound on the FM-1 of the new clip, and of `vib`, `penv` and extra envelopes.
-- The real voice budget, whose estimated costs are marked in `firmware/costs.c`, the rule about late blocks, and mixing notes
-  together. Worst blocks were 3 to 13 points above
-  the model.
-- Falling back to one core while playing, and whether the stereo-to-mono change is heard.
-- Which released voice to take, the quietest or the oldest, by ear.
-- The old and the new fuzz on the punk bass: worth another listen on the Device.
-- The analogue output, never used to judge the sound.
+
+Measured on the user's FM-1 on 2026-12-25 ([results](https://github.com/spippoli/strudelino/issues/80)): what every sound,
+filter and effect costs. With those costs the 75 % ceiling holds, and it is confirmed with the user: no late block in 20,000, in
+the two hardest songs on two cores. Under a dense song no note in 14,400 was missing, and after the first minute they stayed
+within 1.3 ms, on two cores, with a heavy page and on one core. When the second core stops, the music goes on with one. A dense
+song is then 1 dB quieter, and a chord that fits is as loud.
+
+By ear, the same day, through the USB audio: the reference patterns, stabs and leads are fine. Neither the old and the new fuzz on
+the punk bass, nor the quietest and the oldest released voice, could be told apart: the new fuzz and the quietest stay. The acid
+line and the trance gate sound as the browser's, the acid line 3.6 dB quieter. The change to one core has no click. Still open:
+
+- The analogue output, with its noise. On this FM-1 what is equal on both sides is almost lost there, with two pairs of headphones
+  and a speaker, as when the ground contact is missing. Whether it is the socket, or something the firmware leaves out, is not known.
+- What the analogue output does in the one late block when the second core stops.
+- The first 40 seconds after play: up to 12 ms off in these recordings, more than the 6 ms of 2026-12-24.
 
 **Stage 3**
 - The cost of the delay crossfade, and its length by ear.

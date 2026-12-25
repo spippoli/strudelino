@@ -45,7 +45,7 @@ Issue [#48](https://github.com/spippoli/strudelino/issues/48). Close every other
 |---|---|
 | The pattern is heard from the Device, a key plays a sawtooth | `node bench/strudel.ts play OUT`, then a key, by ear |
 | Frames all read in the interrupt, none in the platform's queue | `uv run --with mido --with python-rtmidi python bench/frames.py`, at the default 100 frames a second and again with `--rate 250`. Repeat after any update of `fm1-base` |
-| Gap between time-stamped notes, against the prototype's 0.05 ms | MASTER at its top: the USB recording is taken after it. `node bench/strudel.ts clicks OUT`, then `analyse.py clicks`: `gap sd` |
+| Gap between time-stamped notes, against the prototype's 0.05 ms | MASTER at a quarter or more: the USB recording is taken after it, and the notes are hardly heard. `node bench/strudel.ts clicks OUT`, then `analyse.py clicks`: `gap sd` |
 | Shared clock, worst error over ten minutes, idle and with a heavy page | `node bench/strudel.ts clicks OUT --secs 600` and again with `--heavy`, then `analyse.py clicks`: `worst` against the line |
 | The fixed correction against Strudel's own sound | The FM-1 beside the computer's speakers, MASTER at half: `node bench/strudel.ts delay OUT --secs 60`, three fresh runs, then `analyse.py delay`. The median should be within about 1 ms of 0. `FIXED_LATENCY_MS` in `library/src/device.ts` is the one place to change |
 | No note hangs after stop, closing the page, pulling the cable | `node bench/strudel.ts hang OUT` each time: press stop, close the tab, pull the cable while a note sounds. The notes last 8 s, so a note that stops at once was released |
@@ -54,7 +54,9 @@ The recordings of `delay` are of a room: they are not published.
 
 ## Stage 2: the whole Synth
 
-Issue [#80](https://github.com/spippoli/strudelino/issues/80). **Not run yet**: the scripts were tried in the simulator only.
+Issue [#80](https://github.com/spippoli/strudelino/issues/80). Run on 2026-12-25: the results are in the issue. All but
+number 8, as the FM-1's socket seems to have no ground contact.
+Numbers 1 and 2 were run again with the costs measured then.
 
 One install does for all of it: `make -C firmware package-bench` builds `firmware/build/strudelino-bench.fwsc`, the same firmware with
 the switches of `firmware/bench.c`. It is never released. First everything in [Before installing](#before-installing), then
@@ -66,14 +68,24 @@ In this order:
 | | Acceptance criterion | How |
 |--:|---|---|
 | 1 | Every estimated cost | `PY bench/load.py costs OUT`: a minute, nothing to hear. Then correct `firmware/costs.c` and mark the rows `MEASURED` |
-| 2 | Worst block and late blocks at full polyphony, on one core and on two, with the screen and USB active; the guard of late blocks; the mix shared by a Part's notes | `PY bench/load.py full OUT`: three minutes, loud chords, MASTER low. `without the guard` tells whether the 75 % ceiling is right: `late` should stay 0. `with it`, `late` must stay 0 |
+| 2 | Worst block and late blocks at full polyphony, on one core and on two, with the screen and USB active; the guard of late blocks; the mix shared by a Part's notes | `PY bench/load.py full OUT`: three minutes, silent too. `without the guard` tells whether the 75 % ceiling is right: `late` should stay 0. `with it`, `late` must stay 0 |
 | 3 | Reference patterns, stabs and leads, by ear | `PY bench/phrases.py play techno_line techno_stab trance_chords garage_bass rave_stab trance_lead hoover punk_lead grinding_stab wrecked_stab fuzz_saw_lead --times 2` |
 | 4 | The old and the new fuzz on the punk bass | `PY bench/phrases.py blind punk_bass old_fuzz 0 1`: is A or B better, or are they the same? Then open the key |
 | 5 | The acid line and the trance gate, against the browser's | `node bench/strudel.ts acid OUT`, then `gate`: a cycle each in turn. Then MASTER at its top, the computer's volume at 100 %, nothing else playing: `node bench/strudel.ts levels OUT --secs 16` and `analyse.py levels OUT` |
 | 6 | Which released voice to take | `node bench/strudel.ts song OUT`, and meanwhile `PY bench/tell.py blind take_oldest 0 1 --secs 8` |
-| 7 | The notes on time under load | MASTER at its top: `node bench/strudel.ts clicks OUT --dense --secs 600`, again with `--heavy`, and again after `PY bench/tell.py set one_core 1`. Then `analyse.py clicks`, against the figures of stage 1. `set one_core 0` |
-| 8 | The analogue output, and its noise | Headphones or speakers on the FM-1: silence with MASTER at its top, then low, then `PY bench/phrases.py play sine garage_bass`, for hum, hiss, and whistles that change with the sound |
+| 7 | The notes on time under load | MASTER at a quarter or more, and then not moved: the notes are hardly heard, as they go on for half an hour. `node bench/strudel.ts clicks OUT --dense --secs 600`, again with `--heavy`, and again after `PY bench/tell.py set one_core 1`. Then `analyse.py clicks`, against the figures of stage 1. `set one_core 0` |
+| 8 | The analogue output, and its noise | Headphones or speakers on the FM-1: silence with MASTER at its top, then low, then `PY bench/phrases.py play sine garage_bass`, for hum, hiss, and whistles that change with the sound. First of all the checks by ear: a note with `pan(0)` must be heard on the left only. If it is on both sides, the plug has no ground contact, and what is equal on both sides is lost |
 | 9 | From two cores to one while playing | The change by itself: `node bench/strudel.ts gate OUT`, and `PY bench/tell.py set one_core 1`, then `0`, a few times. Then a real failure: `PY bench/load.py fail OUT`. No silence; is the change heard? |
+
+To hear the FM-1 without its socket, through the computer's headphones, about 0.2 s late:
+
+```sh
+arecord -q -D hw:CARD=FM1,DEV=0 -f S16_LE -r 44100 -c 2 -t raw --buffer-time=200000 |
+  pacat --playback --raw --rate=44100 --channels=2 --format=s16le --latency-msec=150
+```
+
+It takes the USB recording, so not together with `load.py full`, `clicks` or `levels`. With `acid` and `gate` that delay leaves a
+gap at each change, which is not the FM-1's.
 
 Number 9 is the last one, as after `load.py fail` the FM-1 stays on one core until it is switched off. `PY bench/tell.py show` tells
 how the switches are, and `set reset` puts them back.

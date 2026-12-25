@@ -66,8 +66,9 @@ $: note("<[c2 c3 c2 eb2] [g1 g2 bb1 c2]>*4").s('supersaw').unison(7).lpf(sine.ra
 $: note("<[c4,eb4,g4,bb4] [ab3,c4,eb4,g4]>*2").s('supersaw').lpf(1200).release(.8).room(.8).gain(.0001)._pianoroll()`;
 const PATTERNS: Record<string, string> = {
   play: `$: note("<a1 a1 c2 g1>*2 [~ a2] e2 a1").s("sawtooth").lino()`,
-  // a5 every 125 ms, 62.5 ms long: silence between them, so that each start is plain in the recording
-  clicks: `setcps(1)\n$: note("a5*8").s("sawtooth").clip(.5).drift(0).lino()`,
+  // a5 every 125 ms, 62.5 ms long: silence between them, so that each start is plain in the recording. Hardly heard, as it goes on
+  // for minutes: the USB recording has no noise, and analyse.py needs little of it
+  clicks: `setcps(1)\n$: note("a5*8").s("sawtooth").clip(.5).drift(0).postgain(.05).lino()`,
   // one cycle a second: the browser's click on the beat, the Device's c7 a third later, both short and bright
   delay: `setcps(1)\n$: s("white ~ ~").attack(0).decay(.006).sustain(0).hpf(3000)\n$: note("~ c7 ~").s("sawtooth").clip(.05).drift(0).lino()`,
   hang: `$: note("<a2 e2>").slow(4).s("sawtooth").lino()`, // 8 s each: a release on stop is plain
@@ -80,7 +81,7 @@ $: note("a1*8 a2*8").s("sawtooth").lpf(sine.range(300,2500).slow(4)).lpq(6).rele
 $: note("<[a3,e4] [f3,c4]>*8").s("square").hpf(400).release(.6).gain(.2)${to}.lino()
 $: note("a4 c5 e5 g4 a5 e5 c5 e4".fast(2)).s("supersaw").lpf(4000).release(.8).gain(.25)${to}.lino()`;
 PATTERNS.song = dense().trim();
-if (values.dense) PATTERNS.clicks = PATTERNS.clicks!.replace('.lino()', '.pan(0).lino()') + dense('.pan(1)');
+if (values.dense) PATTERNS.clicks = PATTERNS.clicks!.replace('.lino()', '.pan(0).lino()') + dense('.pan(1).postgain(.003)'); // (silent: it costs the same)
 /** with the controls of the prebake. MASTER at its top: the Device's level is then the one of its USB audio */
 const PREBAKED = {
   acid: `n("<0 0 7 0 3 0 0 10>*16").scale("a1:minor").s("sawtooth").acidenv(sine.range(.2, .8).slow(8))`,

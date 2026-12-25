@@ -474,13 +474,14 @@ There is no fixed number. All Parts share the Device's processor, and a rich not
 
 | Notes of one Block | About how many at once | On [one core](#one-core) |
 |---|--:|--:|
-| `sawtooth` | 44, the most | 32 |
-| `supersaw` | 17 | 10, in mono |
-| `sawtooth` with `lpf` | 15 | 7 |
-| `supersaw` with `lpf` | 6 | 5, in mono |
+| `sawtooth` | 44, the most | 27 |
+| `supersaw` | 14 | 8, in mono |
+| `sawtooth` with `lpf` | 12 | 6 |
+| `supersaw` with `lpf` | 4 | 4, in mono |
 
 Each other filter, `distort`, `vib` and `penv` takes a little more, and `fuzz` as much as a few plain notes, once for its
-whole Part. These numbers come partly from estimates, and will change once this firmware is measured on an FM-1.
+whole Part. These numbers come from what each part of a note takes on an FM-1, measured on 2026-12-25. They can still change
+a little: how much of the processor the notes may use is not final.
 
 **When there is no room, a new note still plays**, and others make way for it: first those already released, the quietest
 first, then the oldest of the Part that uses most. They fade in 3 ms, without a click. So in a dense
@@ -704,7 +705,7 @@ If the check fails, nothing is said.
 
 - The basic synth sounds and supersaws only, with level, envelope, pan, the filters, distortion, fuzz and the controls of
   [sounds](#5-sounds): no drums, FM or other effects yet.
-- From about 6 to 44 notes at once, by [what each one uses](#how-many-notes-at-once).
+- From about 4 to 44 notes at once, by [what each one uses](#how-many-notes-at-once).
 - The FM-1's knobs, buttons and screen do not act on the code yet, and its keys play only their own sawtooth.
 - No release: the firmware is installed with the developers' tools, and the only published Library is a trial.
 

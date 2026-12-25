@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Strudelino. For now the keys play a plain sawtooth, one note at a time, the screen shows the name and version, the
  * Device says hello to the Library (link.c) and plays its timed notes, in stereo (notes.c, oscillators.c, lowpass.c,
- * highband.c, distort.c, fuzz.c, mix.c), as many as the budget lets sound (costs.c), on both cores (cores.c), and in time (late.c).
+ * highband.c, distort.c, drums.c, fuzz.c, mix.c), as many as the budget lets sound (costs.c), on both cores (cores.c), and in time (late.c).
  * The limiter is the last stage (limiter.c); MASTER comes after it, and after the USB recording.
  * Compiled after fm1-base in the same unit (device/unity.c, host/plat_host.c): its drawing (gfx.c), screen reader
  * (announce.c) and USB code are in scope. */
@@ -13,6 +13,7 @@
 #include "bench.c"
 #include "highband.c"
 #include "distort.c"
+#include "drums.c"
 #include "fuzz.c"
 #include "costs.c"
 #include "sides.c"

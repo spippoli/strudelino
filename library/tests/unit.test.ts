@@ -391,16 +391,31 @@ test('a sound the Device lacks is silent, with one message per name at each eval
   for (const evaluation of [1, 2]) {
     evaluate();
     for (let i = 0; i < 3; i++) {
-      note(lines[0]!, { value: { note: 'a2', s: 'bd' }, duration: 1 });
+      note(lines[0]!, { value: { note: 'a2', s: 'perc' }, duration: 1 });
       note(lines[1]!, { value: { note: 'a2', s: 'gm_piano' }, duration: 1 });
     }
     assert.equal(log.length, 2 * evaluation, log.join('\n'));
   }
   assert.deepEqual(log.slice(0, 2), [
-    '[lino] The Device has no sound "bd" yet: its notes are silent.',
+    '[lino] The Device has no sound "perc": its notes are silent.',
     '[lino] The Device has no sound "gm_piano": its notes are silent.',
   ]);
   assert.deepEqual(played, []);
+});
+
+test('drums go to their own Part, also from .lino(2), and play to their end without clip', () => {
+  const { page, Pattern, log, evaluate, note } = fakePage();
+  const played: Timed[] = [];
+  loadOn(page, '1.0.0', () => device('connected', undefined, played));
+  const lines = [line(Pattern, 2), line(Pattern), ...['a', 'b', 'c', 'd'].map(() => line(Pattern))];
+  evaluate();
+  note(lines[0]!, { value: { s: 'bd' }, duration: 1 });
+  note(lines[1]!, { value: { s: 'hh', clip: 0.5 }, duration: 0.25 });
+  note(lines[2]!, { value: { s: 'cr', clip: 0 }, duration: 0 });
+  for (const [k, s] of ['saw', 'square', 'sine', 'pulse'].entries()) note(lines[2 + k]!, { value: { note: 'a2', s }, duration: 1 });
+  assert.deepEqual(played.map((n) => [n.sound, n.part, n.duration]), [
+    ['bd', 0, 0], ['hh', 0, 0.5], ['cr', 0, 0.001], ['sawtooth', 1, 2], ['square', 2, 2], ['sine', 3, 2], ['pulse', 4, 2]]);
+  assert.deepEqual(log, []);
 });
 
 test("a supersaw's own controls go with it, and on another sound they are named once at each evaluation", () => {

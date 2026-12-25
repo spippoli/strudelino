@@ -214,13 +214,18 @@ static const float saw_starts[SAWS] = {0.0f, 0.68f, 0.02f, 0.05f, 0.63f, 0.19f, 
 static volatile uint8_t supersaws_wide;
 
 /* -------------------------------------------------------------- oscillator --- */
-enum { W_NONE, W_SAWTOOTH, W_SUPERSAW, W_TRIANGLE, W_SQUARE, W_PULSE, W_SINE, W_FM, W_WHITE, W_PINK, W_BROWN, WAVES };
+enum { W_NONE, W_SAWTOOTH, W_SUPERSAW, W_TRIANGLE, W_SQUARE, W_PULSE, W_SINE, W_FM, W_WHITE, W_PINK, W_BROWN,
+       W_BD, W_SD, W_HH, W_OH, W_CP, W_RIM, W_LT, W_MT, W_HT, W_CR, W_RD, WAVES };   /* (the drums are not oscillators: drums.c) */
+
+#define NOTE_LEVEL (0.25f * 8388607.0f)  /* a sawtooth at gain 1, before the limiter and MASTER */
 
 /* The wave of each sound of the protocol (section 8) that plays, by number: W_NONE for the others. And each wave's level
  * against the sawtooth's, by Strudel's balance: the numbers it comes from are STRUDELS, in tests/test_notes.py. */
 static const uint8_t wave_of[] = {
     [1] = W_SAWTOOTH, [2] = W_SUPERSAW, [3] = W_TRIANGLE, [4] = W_SQUARE, [5] = W_PULSE, [6] = W_SINE, [7] = W_WHITE,
     [8] = W_PINK, [9] = W_BROWN, [16] = W_FM,
+    [32] = W_BD, [33] = W_SD, [34] = W_HH, [35] = W_OH, [36] = W_CP, [37] = W_RIM, [38] = W_LT, [39] = W_MT, [40] = W_HT,
+    [41] = W_CR, [42] = W_RD,
 };
 static const float wave_level[WAVES] = {
     [W_SAWTOOTH] = 1.0f, [W_SUPERSAW] = 1.18f, [W_TRIANGLE] = 1.18f, [W_SQUARE] = 1.0f, [W_PULSE] = 0.5f,
@@ -229,7 +234,7 @@ static const float wave_level[WAVES] = {
 
 static int has_sides(uint8_t wave) { return wave == W_SUPERSAW; }   /* can be stereo by itself */
 
-static int has_pitch(uint8_t wave) { return wave < W_WHITE; }   /* the noises, last in the enum, have none */
+static int has_pitch(uint8_t wave) { return wave < W_WHITE; }   /* the noises and the drums, last in the enum, have none */
 
 static uint8_t wave_for(uint32_t sound) { return sound < sizeof wave_of ? wave_of[sound] : W_NONE; }
 

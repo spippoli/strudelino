@@ -12,6 +12,8 @@ One with `distort` or `shape` is saturated by itself (`distort.c`), at 2x too, a
 of its Part are saturated together (`fuzz.c`), at 2x.
 `delay` sends notes, or a Part after its fuzz, into the Device's one delay (`delay.c`, `space.c`), up to 1 second, and
 `room` into its one reverb (`reverb.c`).
+The drums `bd sd hh oh cp rim lt mt ht cr rd` (`drums.c`) play on a Part of their own, with one voice each, for now in one Kit, techno. Hats
+and cymbals run at 1x, the others at 2x.
 The pitch slides with `penv`, `pattack` and `pdecay` and wavers with `vib` and `vibmod` (`oscillators.c`).
 Each core looks at the clock before each voice (`late.c`): when the block risks being late, its weakest voice fades out. The simulator's
 processor takes what `costs.c` says, or more with the script command `slow`.
@@ -41,7 +43,7 @@ When a screen changes on purpose, show the old and the new one in the PR. Once t
 maintainer approves it, copy it from `build/sim/` to `tests/approved/`.
 
 `make test` also plays the reference sounds of `tests/reference_sounds.py` and measures their aliasing, noise, level and
-clipping, or the slope of the spectrum of the noises. One past a limit of `tests/limits.py` fails: improve the sound,
+clipping, or the slope of the spectrum of the noises, or, of the drum loops, their level against the prototype's (`test_drums.py`). One past a limit of `tests/limits.py` fails: improve the sound,
 not the limit. One within the limits but unlike its render in `tests/approved/` fails too, and both WAVs are in
 `build/sim/changed/`, or in the CI run's `changed-sounds`. Once the maintainer has heard and approved the new one, `make
 approve-sounds` keeps it. Zipper noise is measured in

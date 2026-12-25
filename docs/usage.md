@@ -96,7 +96,7 @@ note("a1 a1 c2 g1").s("sawtooth").lino()
 `.lino()` goes last, after every function that changes the notes. Each note goes to the Device ahead of time, stamped
 with the moment at which Strudel means it to play, and the Device plays it at that moment.
 
-The Device has Strudel's basic synth sounds and supersaws. A note with another one is silent, and the log names the
+The Device has Strudel's basic synth sounds, supersaws and drums. A note with another one is silent, and the log names the
 missing sound once per evaluation.
 
 ```js
@@ -207,12 +207,32 @@ note("<[a2,c3,e3] [g2,b2,d3]>").s("sawtooth").gain(.4).drift(0).lino()    // sti
 
 The noises have no pitch, so `drift` does nothing there.
 
-**Planned, not usable yet.** The [spec of the first release](spec/first-release.md#1-sound) plans these, with Strudel's
-names. None of them plays today: a Block that uses one is silent.
+### Drums
 
-| Kind | Planned sounds |
-|---|---|
-| Drums | `bd`, `sd`, `hh`, `oh`, `cp`, `rim`, `lt`, `mt`, `ht`, `cr`, `rd`, in four Kits: `techno` (default), `trance`, `garage`, `punk` |
+```js
+$: s("bd*4, ~ cp, [~ oh]*4, hh*16").lino()
+$: s("bd sd [bd bd] sd, hh*8").gain("1 .7 .9 .7").lino()                       // gain, velocity, postgain and pan, as on notes
+$: s("[~ oh]*4, cr").decay("<.05 .3>").lino()                                  // shorter hits
+$: s("lt mt ht rim, rd*8").clip(.5).pan("0 .3 .7 1").lino()
+```
+
+| Sound | | Sound | |
+|---|---|---|---|
+| `bd` | bass drum | `lt`, `mt`, `ht` | low, mid and high tom |
+| `sd` | snare drum | `rim` | rimshot |
+| `cp` | clap | `cr` | crash cymbal |
+| `hh`, `oh` | closed and open hi-hat | `rd` | ride cymbal |
+
+- **They have a Part of their own**, whatever Block they are in. So they take none of the four [Parts](#8-parts-a-place-for-each-block) of
+  the synths, and `.lino(2)` does not move them.
+- **Each sound plays one hit at a time**: a new hit ends the one before, and `hh` always ends `oh`, as on a drum machine. Neither
+  clicks.
+- **A hit plays to its end.** `decay` is how many seconds it lasts, fading in a straight line. With `clip` it also ends with its
+  event, at the shorter of the two.
+- They are synthesized, not samples: there is one Kit for now, `techno`, and `bank` with another name has no effect. The log says so. Three
+  more are planned: `trance`, `garage` and `punk`.
+- `note`, `n`, `speed`, the filters, `distort`, `delay`, `room` and the other controls of the synths do nothing on them, and the
+  log names them. `hpf`, `distort`, `shape`, `delay` and `room` are planned.
 
 ## 6. Pitch, length, level, envelope, pan and filter
 
@@ -537,8 +557,8 @@ note("a1*8").s("sawtooth").duckdepth(.5).vowel("a").lino()
 [lino] The Device does not play vowel: the notes play without it.
 ```
 
-"Yet" marks what the [first release](spec/first-release.md#2-controls-a-pattern-can-use) will play. `orbit` and `bank`
-give no message, although they do nothing yet.
+"Yet" marks what the [first release](spec/first-release.md#2-controls-a-pattern-can-use) will play. `orbit`
+gives no message, although it does nothing yet.
 
 ### How many notes at once
 
@@ -552,7 +572,7 @@ There is no fixed number. All Parts share the Device's processor, and a rich not
 | `supersaw` with `lpf` | 4 | 4, in mono |
 
 Each other filter, `distort`, `vib` and `penv` takes a little more, and `fuzz` as much as a few plain notes, once for its
-whole Part. These numbers come from what each part of a note takes on an FM-1, measured on 2026-12-25. They can still change
+whole Part. A drum hit takes as much as two to five plain notes while it sounds, by our estimate. The other numbers come from what each part of a note takes on an FM-1, measured on 2026-12-25. They can still change
 a little: how much of the processor the notes may use is not final.
 
 **When there is no room, a new note still plays**, and others make way for it: first those already released, the quietest
@@ -656,7 +676,7 @@ Only the Blocks with `.lino()` go to the Device. The others play in the browser 
 ```js
 await import('https://cdn.jsdelivr.net/npm/strudelino@VERSION')
 
-$: s("bd*4, [~ sd]*2, hh*8").bank("RolandTR909")       // drums in the browser
+$: s("bd*4, [~ sd]*2, hh*8").bank("RolandTR909")       // a drum machine's samples, in the browser
 $: note("<a1 c2 g1 e2>*4").s("sawtooth").lino()       // bass on the FM-1
 ```
 
@@ -736,8 +756,10 @@ evaluation, while a Block with `.lino()` plays.
 | `Nothing comes from the Device: patterns with .lino() may be silent until it is heard again.` | The FM-1 is there, but has sent nothing for more than five seconds. | Wait a moment. If it stays silent, plug the FM-1 in again. |
 | `Another page has the Device ...` | Another tab took the Device. | Reload this page to take it back. |
 | `The Device speaks protocol X (firmware Y) and Strudelino Z speaks W: update ...` | Firmware and Library do not speak the same protocol. Nothing is sent. | Update the side the message names. |
-| `The Device has no sound "bd" yet: its notes are silent.` / `... no sound "gm_piano": ...` | A Block with `.lino()` uses a sound that the Device does not have, yet or at all. | Choose one of [these](#5-sounds). |
+| `The Device has no sound "gm_piano": its notes are silent.` | A Block with `.lino()` uses a sound that the Device does not have. | Choose one of [these](#5-sounds). |
 | `The Device does not play duckdepth yet: the notes play without it.` / `... does not play vowel: ...` | A control that the Device does not have, yet or at all. | Nothing: see [other controls](#other-controls). |
+| `The Device does not play note on drums: the hits play without it.` | A control that other sounds have, on a [drum](#drums). | Nothing, or remove it. |
+| `The Device has no Kit "RolandTR909": its drums play with techno.` | A `bank` that is not one of the Device's Kits. | Nothing, or remove it. |
 | `The Device plays at most 7 oscillators: notes with a higher unison play with 7.` | A `unison` above 7. | Nothing, or lower it. |
 | `The Device plays unison on supersaw only: the notes of other sounds play without it.` | `unison`, `detune` or `spread` on another sound. | Nothing, or use a [supersaw](#supersaw). |
 | `The Device has one distort shape, its own: notes with the shape "fold" play with that one.` | A `distorttype`, or a control such as `fold()` or `soft()`. | Nothing: see [distortion](#distortion). |
@@ -777,8 +799,8 @@ If the check fails, nothing is said.
 
 ## 16. Limits today
 
-- The basic synth sounds, supersaws and FM only, with level, envelope, pan, the filters, distortion, fuzz, delay, reverb
-  and the controls of [sounds](#5-sounds): no drums or ducking yet.
+- The basic synth sounds, supersaws, FM and one Kit of drums only, with level, envelope, pan, the filters, distortion, fuzz, delay, reverb
+  and the controls of [sounds](#5-sounds): no ducking yet, and few of those controls on drums.
 - From about 4 to 44 notes at once, by [what each one uses](#how-many-notes-at-once).
 - The FM-1's knobs, buttons and screen do not act on the code yet, and its keys play only their own sawtooth.
 - No release: the firmware is installed with the developers' tools, and the only published Library is a trial.

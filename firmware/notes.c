@@ -99,6 +99,9 @@ static uint32_t blocks_locked;           /* 0: no timeline yet */
 /* ------------------------------------------------------------- main loop --- */
 static float frames_of(float seconds) { return fm_maxf(seconds, SHORTEST) * AUDIO_RATE; }
 
+/* A sound that is in stereo by itself. One without spread has equal sides: it is computed once, and costs half. */
+static int goes_wide(const struct sound *s) { return has_sides(s->wave) && s->spread > 0.0f; }
+
 /* The note into its Part's fuzz, at `level`; pan and postgain then belong to the Part, after the fuzz. The fuzz is mono: a
  * stereo sound goes in as loud as it is in mono. */
 static void place_in_part(struct sound *s, const struct controls *c, float level, const float *send)
@@ -107,7 +110,7 @@ static void place_in_part(struct sound *s, const struct controls *c, float level
     pan_mono(c->pan, &left, &right);
     fuzz_note(&s->fuzz, c->fuzz, left * both, right * both, both, send);
     s->into = level * FUZZ_IN;
-    s->into_wide = has_sides(s->wave) ? s->into * both_sides(s->spread) : 0.0f;
+    s->into_wide = goes_wide(s) ? s->into * both_sides(s->spread) : 0.0f;
 }
 
 static struct effects_note effects_note(const struct controls *c)
@@ -250,12 +253,12 @@ static int notes_wait(uint32_t clock, int at_once, uint32_t part, uint8_t wave, 
     s->loud = level * own * wave_loud(wave, s->width) * c->gain * c->postgain;
     in = s->distort.on ? 1.0f : in * c->gain;   /* (the distortion has applied the wave's level and the gain) */
     s->level = in * c->postgain * NOTE_LEVEL;
-    s->place = place_for(c->pan, has_sides(wave), s->spread, send, c->orbit);
+    s->place = place_for(c->pan, goes_wide(s), s->spread, send, c->orbit);
     s->effects = effects_note(c);
     place_in_part(s, c, in, send);
     s->fuzz.orbit = s->place.orbit;
     for (k = 0; k < 2u; k++)
-        s->cost[k] = (uint16_t)voice_cost(wave, s->saws, &s->slide, &s->lowpass, &s->highband, &s->distort, k && has_sides(wave));
+        s->cost[k] = (uint16_t)voice_cost(wave, s->saws, &s->slide, &s->lowpass, &s->highband, &s->distort, k && goes_wide(s));
     PUBLISH();
     w->full = 1;
     return 1;
@@ -509,7 +512,7 @@ static struct load load_at(uint32_t at, const struct voice *mine)
         p = v->sound.part;
         f = &fuzzes[p];
         l.sounding++;
-        sides = has_sides(v->sound.wave);
+        sides = goes_wide(&v->sound);
         if (sides && supersaws_wide) {   /* (a note ahead can still turn it, either way) */
             int goes = v->ahead ? v->sound.fuzz.on : f->to.wet > 0.0f;
             wide = clean[p] || !goes;
@@ -753,7 +756,7 @@ static int start_voice(const struct waiting *w, uint32_t at)
     v->osc.saws = v->sound.saws;
     v->osc.detune = v->sound.detune;
     v->osc.spread = v->sound.spread;
-    v->osc.mono = v->sound.fuzz.on;
+    v->osc.mono = v->sound.fuzz.on || !goes_wide(&v->sound);
     oscillator_start(&v->osc, v->serial);
     v->sides = no_sides;                 /* (until it begins) */
     v->highband = (struct highband){{0}, {0}};
@@ -888,7 +891,7 @@ static int follows(const struct voice *a, const struct voice *b)
 static int take_sides(struct sides_used *used, struct voice *v)
 {
     const struct sound *s = &v->sound;
-    uint32_t n = has_sides(s->wave) ? 2u : 1u;   /* (one in mono can go to stereo at any time) */
+    uint32_t n = goes_wide(s) ? 2u : 1u;   /* (one in mono can go to stereo at any time) */
     int drum = is_drum(s->wave);          /* (its filters are in its hit) */
     if (!sides_take(used, &v->sides, s->lowpass.on ? n : 0u, s->distort.on && !drum ? n : 0u, drum))
         return 0;
@@ -929,7 +932,7 @@ static void begin_notes(uint32_t frames)
         if (v->stage == V_FREE)
             continue;
         if (!v->ahead)                   /* (as its Part was when the block began: a change may come only later in it) */
-            v->osc.mono = fuzzes[p].to.wet > 0.0f;
+            v->osc.mono = fuzzes[p].to.wet > 0.0f || !goes_wide(&v->sound);
         if (!v->ahead || v->delay >= frames)
             continue;
         if (!take_sides(&used, v)) {
@@ -1127,7 +1130,7 @@ static void voice_render(struct desk *d, struct voice *v, int fuzzed, uint32_t f
 /* in stereo in this block, or on its way there or back? */
 static int voice_wide(const struct voice *v)
 {
-    return has_sides(v->sound.wave) && ((supersaws_wide && !v->osc.mono) || v->osc.widened || v->osc.wide > 0.0f);
+    return goes_wide(&v->sound) && ((supersaws_wide && !v->osc.mono) || v->osc.widened || v->osc.wide > 0.0f);
 }
 
 /* How far a core is with its share of a job. If the second one stops, the first goes on with it from the step that it had begun

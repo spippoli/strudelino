@@ -23,6 +23,7 @@ static struct {
 } due;
 static float pace[CORES] = {1.0f, 1.0f}; /* 1: a cost takes as long as costs.c says */
 static volatile uint32_t dropped[CORES]; /* voices, each core counts its own */
+static volatile uint32_t took_too_long;  /* blocks */
 
 /* What the "load" readout tells: sums and worst since it was last read, in hundredths of a percent of a block. */
 struct load_figures {
@@ -39,7 +40,7 @@ static volatile uint8_t figures_asked, figures_given;
 /* ----------------------------------------------------------- simulator only --- */
 /* The simulator's processor takes as long as costs.c says, times `slow` percent: each core has a clock that its work moves. */
 #ifdef PLAT_HOST
-static uint32_t work_time[CORES], slow = 100, late_simulated, work_worst;
+static uint32_t work_time[CORES], slow = 100, work_worst;
 static uint32_t work_clock(uint32_t core) { return work_time[core]; }
 static void work(uint32_t core, uint32_t frames, uint32_t cost)
 {
@@ -49,13 +50,17 @@ static void work_together(void)          /* the cores wait for each other */
 {
     work_time[0] = work_time[1] = work_time[0] > work_time[1] ? work_time[0] : work_time[1];
 }
-static uint32_t late_blocks(void) { return late_simulated; }
+#define late_there() 0u
 #else
 #define work_clock(core) plat_ticks24()
 #define work(core, frames, cost) ((void)0)
 #define work_together() ((void)0)
-static uint32_t late_blocks(void) { return plat_xruns(); }
+#define late_there() plat_xruns()
 #endif
+
+/* fm1-base counts the blocks that missed their half of the buffer, but not one that was late by about two blocks, as when the
+ * second core stops: that half is free again. So those that took too long are counted here too. */
+static uint32_t late_blocks(void) { return late_there() > took_too_long ? late_there() : took_too_long; }
 
 static uint32_t voices_dropped(void) { return dropped[0] + dropped[1]; }
 
@@ -111,8 +116,8 @@ static void block_begins(void)
 static void block_ends(void)             /* the first core has finished it */
 {
     uint32_t took = work_clock(0) - due.started;
+    took_too_long += share_of_block(took) > 10000u;
 #ifdef PLAT_HOST
-    late_simulated += share_of_block(took) > 10000u;
     work_worst = share_of_block(took) > work_worst ? share_of_block(took) : work_worst;
 #endif
     figures.blocks++;

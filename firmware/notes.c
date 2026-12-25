@@ -1258,7 +1258,7 @@ static int notes_host_cmd(const char *what, const char *value, const char *more)
     } else if (!strcmp(what, "guard")) {
         guarded = *value != '0';
     } else if (!strcmp(what, "work")) {
-        printf("work %u %u %u\n", work_worst, late_simulated, voices_dropped());
+        printf("work %u %u %u\n", work_worst, took_too_long, voices_dropped());
         work_worst = 0;
     } else if (!strcmp(what, "load_log")) {
         app_log(log_line_print);

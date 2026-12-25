@@ -20,7 +20,7 @@ from test_budget import CEILING, START_MS, loads, note, record, taken_in, tri
 from test_link import HELLO, SESSION, Device, of
 from test_notes import FULL, LOWEST, RATE, steps
 
-FREE = "ceiling 100000"
+FREE = "guard 0\nceiling 100000"           # (so that late.c takes no note either)
 LSB = 1 / 2 ** 23
 BLOCK = 256
 

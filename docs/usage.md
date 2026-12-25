@@ -484,7 +484,8 @@ whole Part. These numbers come partly from estimates, and will change once this 
 
 **When there is no room, a new note still plays**, and others make way for it: first those already released, the quietest
 first, then the oldest of the Part that uses most. They fade in 3 ms, without a click. So in a dense
-song the tails of a long `release` go first. If held notes disappear, use fewer notes, `unison` or filters, or a shorter `release` or `clip`.
+song the tails of a long `release` go first. The same happens, less often, when the notes that play take longer than planned: the
+weakest one fades out, so that the sound is never late, and the log says so. If held notes disappear, use fewer notes, `unison` or filters, or a shorter `release` or `clip`.
 
 #### One core
 
@@ -676,6 +677,8 @@ evaluation, while a Block with `.lino()` plays.
 | `Too many notes at once for the Device: some are left out.` | More than 100 frames of notes in one second. | Play fewer notes at once. |
 | `N notes reached the Device late, and played late.` / `... too late to play.` | Notes arrived after their time, usually from a busy computer. | Close heavy tabs, or try `lino.latencyMs()`. |
 | `N notes were left out: too many were waiting on the Device.` | More than the Device can keep waiting. | Play fewer notes at once. |
+| `N notes were cut short: the Device had too much to render to be on time.` | The notes took longer to render than planned, and the weakest faded out so that you hear no crackle. | Play fewer or [cheaper notes](#how-many-notes-at-once). |
+| `The Device was late with its sound ...: you may have heard a crackle.` | A piece of sound was not ready in time. It should not happen. | Play fewer notes at once, and report it with the pattern. |
 | `N frames reached the Device damaged ...` / `N bundles of notes never reached the Device.` | Something went wrong on USB. | Try another cable or port. |
 | `N frames reached the Device by the wrong path ...` | A fault of the firmware. | Report it, as the message says. |
 | `lino.latencyMs() takes a number of milliseconds from -100 to 1000 ...` | The value is not one. | Give a number in that range. |

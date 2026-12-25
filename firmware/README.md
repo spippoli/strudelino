@@ -11,6 +11,8 @@ Strudel's (`highband.c`).
 One with `distort` or `shape` is saturated by itself (`distort.c`), at 2x too, and keeps its volume. With `fuzz` all the notes
 of its Part are saturated together (`fuzz.c`), at 2x.
 The pitch slides with `penv`, `pattack` and `pdecay` and wavers with `vib` and `vibmod` (`oscillators.c`).
+Each core looks at the clock before each voice (`late.c`): when the block risks being late, its weakest voice fades out. The simulator's
+processor takes what `costs.c` says, or more with the script command `slow`.
 Both cores render the voices (`cores.c`). If the second one does not start, or fails while playing, the Device goes on with one
 until power-off, and the block in which it fails is still whole. In the simulator, the script command `core2` makes it fail.
 All Parts share one budget of processor time, up to 75 % of each core, by the table of costs in `costs.c`: some are measured on

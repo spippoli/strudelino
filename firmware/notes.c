@@ -399,9 +399,10 @@ static int released_by(const struct voice *v, uint32_t at)
     return v->stage == V_RELEASE || (!v->ahead && v->held > FADE && release_in(v) <= at + FADE);
 }
 
-/* The voice to take at frame `at` among those of one core, or of ANY. mine: the new note, which is not one of them, or 0. */
+/* The voice to take at frame `at` among those of one core, or of ANY. mine: the new note, which is not one of them, or 0.
+ * part: what each Part uses. not: voices, by number, that cannot be taken, or 0. */
 #define ANY CORES
-static struct voice *weakest(const struct voice *mine, uint32_t at, const struct load *l, uint32_t core)
+static struct voice *weakest_of(const struct voice *mine, uint32_t at, const uint32_t *part, uint32_t core, const uint8_t *not)
 {
     struct voice *best = 0;
     uint32_t k, best_cost = 0;
@@ -412,10 +413,11 @@ static struct voice *weakest(const struct voice *mine, uint32_t at, const struct
         uint32_t cost;
         int released, older;
         float level;
-        if (v->stage == V_FREE || v == mine || v->cutting || (core != ANY && v->core != core) || silent_in(v) + SHIFT <= at)
+        if ((core != ANY && v->core != core) || v->stage == V_FREE || v == mine || v->cutting || (not && not[k]) ||
+            silent_in(v) + SHIFT <= at)
             continue;
         released = released_by(v, at);
-        level = v->env * v->sound.loud, cost = l->part[v->sound.part];
+        level = v->env * v->sound.loud, cost = part[v->sound.part];
         if (best) {
             older = (int32_t)(v->serial - best->serial) < 0;
             if (released != best_released ? !released
@@ -426,6 +428,11 @@ static struct voice *weakest(const struct voice *mine, uint32_t at, const struct
         best = v, best_released = released, best_level = level, best_cost = cost;
     }
     return best;
+}
+
+static struct voice *weakest(const struct voice *mine, uint32_t at, const struct load *l, uint32_t core)
+{
+    return weakest_of(mine, at, l->part, core, 0);
 }
 
 /* The next voice to take for a new note. Room on one core is enough for it, so after the first one those of the same core come
@@ -480,6 +487,7 @@ static void make_room(struct voice *mine)
         if (!v)
             return;                      /* (never: the dearest note fits alone) */
         from = v->core;
+        figures.taken++;
         taken(v, released_by(v, mine->delay));
         cut_voice(v, mine->delay > NOTICE ? mine->delay - NOTICE : 0u);
     }
@@ -773,6 +781,7 @@ static void voice_render(struct desk *d, struct voice *v, int fuzzed, uint32_t f
             levels[k] *= v->fade, loud[k] *= v->fade;
         }
         spend(d, i, n, s->cost[stereo]);
+        work(d != desks, n, s->cost[stereo]);
         if (bus) {
             for (k = 0; k < n; k++) {
                 float in = wave[k] * s->into;
@@ -803,6 +812,10 @@ static struct {
     uint32_t frames;
     uint8_t fuzzed[PARTS];               /* the Part's fuzz runs, and a note of it sounds */
     uint8_t fuzz_core[PARTS];            /* and who runs it */
+    uint32_t part[PARTS];                /* what each Part's voices cost, */
+    float cost[CORES];                   /* and each core's in this block */
+    uint8_t last[CORES];                 /* its weakest voice, which it renders last: if one must go, it can. VOICES: none */
+    uint32_t took[CORES];                /* clock24 counts of its share of a job: each core writes its own */
 } block;
 
 /* What the second core was going to change, as it was, so that the first can do its share again. A copy counts once `there`
@@ -872,28 +885,104 @@ static void clear_desk(struct desk *d)
             d->fuzz[p].sum[i] = d->fuzz[p].loud[i] = 0.0f;
 }
 
+/* in stereo in this block, or on its way there or back? */
+static int voice_wide(const struct voice *v)
+{
+    return has_sides(v->sound.wave) && ((supersaws_wide && !v->osc.mono) || v->osc.widened || v->osc.wide > 0.0f);
+}
+
+/* What a voice costs in this block, about, without its way into the mix. */
+static float voice_costs(const struct voice *v)
+{
+    uint32_t from = v->delay, to = silent_in(v);
+    if (v->ahead || from >= block.frames)
+        return 0.0f;
+    to = to < block.frames ? to : block.frames;
+    return to > from ? (float)v->sound.cost[voice_wide(v)] * (float)(to - from) / (float)APP_BLOCK : 0.0f;
+}
+
+/* What late.c needs to know before the voices. */
+static void plan_voices(void)
+{
+    uint32_t k, c;
+    uint8_t mixed[VOICES] = {0};         /* by voice.together: 1 in mono, 2 in stereo */
+    for (k = 0; k < PARTS; k++)
+        block.part[k] = 0;
+    for (c = 0; c < CORES; c++)
+        block.cost[c] = 0.0f, block.took[c] = 0;
+    for (k = 0; k < VOICES; k++) {
+        const struct voice *v = &voices[k];
+        if (v->stage == V_FREE)
+            continue;
+        block.part[v->sound.part] += v->sound.cost[0];
+        block.cost[v->core] += voice_costs(v);
+        if (!v->ahead && !(mixed[v->together] & (1u << voice_wide(v)))) {
+            mixed[v->together] |= (uint8_t)(1u << voice_wide(v));
+            block.cost[v->core] += voice_wide(v) ? COST_MIX_WIDE : COST_MIX;
+        }
+    }
+    for (c = 0; c < CORES; c++) {
+        const struct voice *v = weakest_of(0, 0, block.part, c, 0);
+        block.last[c] = v ? (uint8_t)(v - voices) : VOICES;
+    }
+}
+
+/* Before a core renders its next voice: if the block risks being late, the weakest that are left go, one after the other. left:
+ * what they all cost, and it is what is left after that. done: the ones it has rendered since `begun`, which cost `cost`. */
+static float keep_in_time(uint32_t core, float left, const uint8_t *done, float cost, uint32_t begun)
+{
+    while (at_risk(core, left, cost, begun)) {
+        struct voice *v = weakest_of(0, 0, block.part, core, done);
+        if (!v || v->ahead)
+            break;
+        left -= voice_costs(v);
+        cut_voice(v, 0);
+        left += voice_costs(v);
+        dropped[core]++;
+    }
+    return left;
+}
+
 /* A core's voices, those with the same place together: its job, whichever core runs it. */
 static void render_voices(uint32_t core)
 {
     struct desk *d = &desks[core];
-    uint8_t done[VOICES] = {0};          /* by voice.together */
-    uint32_t k, j;
+    uint8_t done[VOICES] = {0}, mixed[VOICES] = {0};   /* (the second by voice.together) */
+    uint32_t k, j, turn, last = block.last[core];
+    uint32_t begun = work_clock(core);
+    float left = block.cost[core], cost = 0.0f, mixes;
     clear_desk(d);
-    for (k = 0; k < VOICES; k++) {
-        uint8_t together = voices[k].together;
-        if (voices[k].core != core || voices[k].stage == V_FREE || done[together])
+    for (turn = 0; turn <= VOICES; turn++) {   /* (the group of the weakest at the end, and it at the end of the group) */
+        uint8_t together;
+        k = turn < VOICES ? turn : last;
+        if (k == VOICES || voices[k].core != core || voices[k].stage == V_FREE || mixed[voices[k].together])
             continue;                    /* (the other core's first: it is changing the rest of them) */
-        done[together] = 1;
-        for (j = k; j < VOICES; j++) {
-            struct voice *v = &voices[j];
-            if (v->core != core || v->stage == V_FREE || v->together != together)
+        together = voices[k].together;
+        if (turn < VOICES && last < VOICES && together == voices[last].together)
+            continue;
+        mixed[together] = 1;
+        for (j = 0; j <= VOICES; j++) {
+            struct voice *v = &voices[j < VOICES ? j : last];
+            float costs;
+            if ((j == VOICES && last == VOICES) || (j == last && j < VOICES) || v->core != core || v->stage == V_FREE ||
+                v->together != together || done[v - voices])
                 continue;
+            left = keep_in_time(core, left, done, cost, begun);
+            costs = voice_costs(v);
             if (core)
-                keep_voice(j);
+                keep_voice((uint32_t)(v - voices));
             voice_render(d, v, block.fuzzed[v->sound.part], block.frames);
+            done[v - voices] = 1;
+            left -= costs, cost += costs;
         }
+        mixes = (float)(d->mix.has_mono ? COST_MIX : 0) + (float)(d->mix.has_sides ? COST_MIX_WIDE : 0);
+        left -= mixes, cost += mixes;
+        work(core, block.frames, (uint32_t)mixes);
         mix_out(d, &voices[k].sound.place, block.frames);
     }
+    block.took[core] += work_clock(core) - begun;
+    learn_pace(core, cost, (float)(work_clock(core) - begun) * (10000.0f / BLOCK_TICKS));
+    block.cost[core] = cost;
 }
 
 /* does the Part's fuzz work at this frame, on some note? */
@@ -929,7 +1018,7 @@ static void share_fuzzes(void)
 static void render_fuzzes(uint32_t core)
 {
     struct desk *d = &desks[core];
-    uint32_t p, i;
+    uint32_t p, i, begun = work_clock(core);
     if (core)
         clear_mix(d);                    /* (the voices' was added up already) */
     for (p = 0; p < PARTS; p++) {
@@ -940,8 +1029,11 @@ static void render_fuzzes(uint32_t core)
             keep_fuzz(p);
         for (i = 0; i < block.frames; i++)
             spend_fuzz(d, i, fuzz_works(p, i));
+        work(core, block.frames, COST_WHOLE_FUZZ);
         fuzz_run(&fuzzes[p], a, b, d->left, d->right, block.frames);
+        block.cost[core] += COST_WHOLE_FUZZ;
     }
+    block.took[core] += work_clock(core) - begun;
 }
 
 /* Both cores' shares of a job, or with `both` 0 only the first's, into the mix. If the second core fails, the first does its
@@ -958,9 +1050,12 @@ static void share_out(void (*job)(uint32_t), int both)
     second = second_starts(job);
     job(0);
     if (!second || plat_cpu2_wait() != 0) {
+        work_together();
+        due.lost = 1;
         put_back();
         job(1);
     }
+    work_together();
     for (i = 0; i < block.frames; i++) {
         desks[0].left[i] += second_mix[0][i];
         desks[0].right[i] += second_mix[1][i];
@@ -1017,6 +1112,9 @@ static void notes_render(float *left, float *right, uint32_t frames)
         second |= voices[k].stage != V_FREE && voices[k].core;
     if (cores == 2u && !second)          /* (its desk is read all the same) */
         clear_desk(&desks[1]);
+    plan_voices();
+    due.after = (float)(cores == 2u ? (fuzzed + 1u) / 2u : fuzzed) * (float)COST_WHOLE_FUZZ;
+    count(&figures.plan, &figures.plan_worst, work_clock(0) - due.started);
     share_out(render_voices, second);
     for (p = 0; p < PARTS; p++)
         block.fuzz_core[p] = 0;
@@ -1024,6 +1122,9 @@ static void notes_render(float *left, float *right, uint32_t frames)
         share_fuzzes();
     if (fuzzed)
         share_out(render_fuzzes, cores == 2u && fuzzed > 1u);
+    count(&figures.second, &figures.second_worst, block.took[1]);
+    figures.cost[0] += (uint32_t)block.cost[0] + COST_ALWAYS + (cores == 2u ? COST_SECOND : 0u);
+    figures.cost[1] += (uint32_t)block.cost[1];
     spend_block(frames);
 }
 
@@ -1084,6 +1185,8 @@ static void record(const int32_t *lr, uint32_t n)
     recorded += n;
 }
 
+static void log_line_print(const char *t) { printf("log %s\n", t); }
+
 /* the commands about voices, their budget and the cores, as link.c lists them. 0: not one of these */
 static int notes_host_cmd(const char *what, const char *value, const char *more)
 {
@@ -1110,6 +1213,15 @@ static int notes_host_cmd(const char *what, const char *value, const char *more)
             cores = 2, supersaws_wide = 1;
         else
             lose_core();
+    } else if (!strcmp(what, "slow")) {
+        slow = (uint32_t)strtoul(value, 0, 10);
+    } else if (!strcmp(what, "guard")) {
+        guarded = *value != '0';
+    } else if (!strcmp(what, "work")) {
+        printf("work %u %u %u\n", work_worst, late_simulated, voices_dropped());
+        work_worst = 0;
+    } else if (!strcmp(what, "load_log")) {
+        app_log(log_line_print);
     } else if (!strcmp(what, "cores_now")) {
         printf("cores %u\n", (unsigned)cores);
     } else if (!strcmp(what, "core2")) {

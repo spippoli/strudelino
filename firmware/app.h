@@ -29,6 +29,8 @@ void app_say(const char *a, const char *b);   /* a short message from fm1-base *
 void app_sysex_byte(uint8_t b);          /* USB interrupt: every SysEx byte; ours are read here */
 #define APP_SYSEX
 int app_sysex(const uint8_t *p, uint32_t n);   /* main loop: the frames the platform does not take (and plat_sysex_send) */
+#define APP_LOG
+void app_log(void (*line)(const char *t));   /* main loop: our lines in fm1-base's readout for development (late.c) */
 #ifdef PLAT_HOST
 #define APP_HOST_CPU2                    /* our own simulation of the second core, which can fail (cores.c) */
 #define APP_HOST_CMD

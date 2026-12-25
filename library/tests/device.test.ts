@@ -249,6 +249,23 @@ test("the Device's counts that grow are told in the log, from the status after t
   assert.match(warned[5]!, /2 notes reached the Device late/, 'counts wrap at 16384');
 });
 
+test('notes dropped to be on time and late sound are told, each under its name', async (t) => {
+  const { fake, warned } = await playing(t);
+  const zero = Object.fromEntries(COUNTERS.map((name) => [name, 0]));
+  const status = (dropped: number, late: number) =>
+    fake.deliver(write.status({ session: SESSION, cores: 2, counters: { ...zero, 'dropped voices': dropped, 'late blocks': late } }));
+  status(1, 0);
+  status(1, 1);
+  status(1, 1);
+  status(9, 4);
+  // (load.ts says each of these names once at an evaluation)
+  assert.deepEqual(warned.map((w) => w.split(':')[0]), ['dropped voices', 'late blocks', 'dropped voices', 'late blocks']);
+  assert.match(warned[0]!, /1 note was cut short/);
+  assert.match(warned[1]!, /late with its sound: /);
+  assert.match(warned[2]!, /8 notes were cut short/);
+  assert.match(warned[3]!, /late with its sound 3 times/);
+});
+
 test('a frame of ours in the platform\'s queue is told as a firmware fault to report', async (t) => {
   const { fake, warned } = await playing(t);
   const zero = Object.fromEntries(COUNTERS.map((name) => [name, 0]));

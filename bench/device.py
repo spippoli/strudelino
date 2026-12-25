@@ -119,14 +119,18 @@ class Fm1(Device):
     def __init__(self):
         super().__init__()
         import mido
+        import rtmidi
         self.mido = mido
         outs = [n for n in mido.get_output_names() if PORT in n]
-        ins = [n for n in mido.get_input_names() if PORT in n]
+        # Read straight from RtMidi: mido's input calls Python from RtMidi's own thread, and a message that comes while a script
+        # ends left it waiting forever, or crashed it.
+        self.inp = rtmidi.MidiIn()
+        ins = [k for k, n in enumerate(self.inp.get_ports()) if PORT in n]
         if not outs or not ins:
             sys.exit(f"no {PORT} among the MIDI ports: {mido.get_output_names()}")
-        self.out, self.inp = mido.open_output(outs[0]), mido.open_input(ins[0])
-        for _ in self.inp.iter_pending():
-            pass                         # what was left from before
+        self.out = mido.open_output(outs[0])
+        self.inp.ignore_types(sysex=False)
+        self.inp.open_port(ins[0])
 
     def now(self):
         return time.monotonic()
@@ -137,9 +141,9 @@ class Fm1(Device):
     def wait(self, s):
         end = self.now() + s
         while True:
-            for m in self.inp.iter_pending():
-                if m.type == "sysex":
-                    self.heard(bytes([0xF0, *m.data, 0xF7]), self.now())
+            while message := self.inp.get_message():
+                if message[0][0] == 0xF0:
+                    self.heard(bytes(message[0]), self.now())
             if self.now() >= end:
                 return
             time.sleep(0.002)

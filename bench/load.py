@@ -201,6 +201,7 @@ def fail(b):
     lines = [(1, "supersaw", 3, 2.0, 1.9, {"lpf": 2500, "release": 0.4}), (2, "supersaw", 1, 0.25, 0.2, {"release": 0.3})]
     print("both cores, in stereo", flush=True)
     before = song(b, lines, 8)
+    start = d.load()
     base = d.ticks(0.4)
     print("now the second core stops", flush=True)
     turn = [0, 0]
@@ -217,8 +218,8 @@ def fail(b):
             d.switch("fail_second", 1)
             failed = True
     after = d.load()
-    print(f"cores {after['cores']}, why {after['why']} (2: it was late), late blocks {after['late'] - before['late']}, "
-          f"worst block {after['worst'] / 100:.1f} %, voices taken {after['taken']}, dropped {after['dropped'] - before['dropped']}")
+    print(f"cores {after['cores']}, why {after['why']} (2: it was late), late blocks {after['late'] - start['late']}, "
+          f"worst block {after['worst'] / 100:.1f} %, voices taken {after['taken']}, dropped {after['dropped'] - start['dropped']}")
     return {"before": before, "after": after}
 
 

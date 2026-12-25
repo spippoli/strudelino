@@ -19,6 +19,7 @@
 //   stops    the bass line, stopped and played again for S seconds, with stops of 1, 5 and 7 s and of random lengths
 // --secs S   how long clicks and delay record, and stops goes on (default 60). --heavy adds a heavy pattern, quiet, with visuals.
 // --dense    with clicks: the dense song under them, on the right side only, so that the left one has only the clicks.
+// --block     with acid and gate: another Block, without .lino(), to hear in the same way.
 // --latency  adds lino.latencyMs(MS) to the code.
 // --tabs 2   with play or hang: a second tab plays the same code 15 s after the first, and takes the Device from it.
 //            Each line of the log says which tab it comes from.
@@ -36,7 +37,7 @@ const { chromium } = createRequire(new URL('package.json', library))('playwright
 const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: {
-    secs: { type: 'string', default: '60' }, heavy: { type: 'boolean' }, dense: { type: 'boolean' }, latency: { type: 'string' }, tabs: { type: 'string', default: '1' },
+    secs: { type: 'string', default: '60' }, heavy: { type: 'boolean' }, dense: { type: 'boolean' }, latency: { type: 'string' }, block: { type: 'string' }, tabs: { type: 'string', default: '1' },
   },
 });
 const [mode, out] = positionals;
@@ -85,7 +86,10 @@ const PREBAKED = {
   acid: `n("<0 0 7 0 3 0 0 10>*16").scale("a1:minor").s("sawtooth").acidenv(sine.range(.2, .8).slow(8))`,
   gate: `note("<[a2,c3,e3,g3] [f2,a2,c3,e3]>").s("supersaw").lpf(1800).release(.2).gain(.4).trancegate(1.5, 45, 1)`,
 };
-for (const [name, block] of Object.entries(PREBAKED)) PATTERNS[name] = `$: ${block}.mask("<1 0>")\n$: ${block}.mask("<0 1>").lino()`;
+for (const [name, own] of Object.entries(PREBAKED)) {
+  const block = values.block ?? own;
+  PATTERNS[name] = `$: ${block}.mask("<1 0>")\n$: ${block}.mask("<0 1>").lino()`;
+}
 PATTERNS.levels = `$: ${PREBAKED.acid}\n$: ${PREBAKED.acid}.lino()`;
 const PREBAKE = 'https://raw.githubusercontent.com/switchangel/strudel-scripts/main/prebake.strudel'; // (it has no licence: never keep it here)
 let prebake = '';

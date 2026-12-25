@@ -10,8 +10,8 @@ from test_late import crowd, work
 from test_link import BUILD, Device
 from test_notes import RATE
 
-NAMES = ["ceiling", "take_oldest", "old_fuzz", "guarded", "one_core", "fail_second", "redraw"]
-FIRSTS = [CEILING, 0, 0, 1, 0, 0, 0]
+NAMES = ["ceiling", "take_oldest", "old_fuzz", "guarded", "one_core", "fail_second", "redraw", "limited"]
+FIRSTS = [CEILING, 0, 0, 1, 0, 0, 0, 1]
 
 
 def switch(name=None, value=0, which=None):

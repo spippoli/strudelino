@@ -3,7 +3,7 @@
  * added together at their levels, and go to their place once (render_part in notes.c). The same pan is the same place, but for
  * a panned supersaw: its place depends on its spread and sawtooths too. Included by app.c, after costs.c. */
 
-#define NOTE_LEVEL (0.25f * 8388607.0f)  /* a note at gain 1, before MASTER: no limiter yet */
+#define NOTE_LEVEL (0.25f * 8388607.0f)  /* a note at gain 1, before the limiter and MASTER */
 
 /* what the left and the right get */
 struct place {

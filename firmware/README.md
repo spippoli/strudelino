@@ -17,7 +17,8 @@ Both cores render the voices (`cores.c`). If the second one does not start, or f
 until power-off, and the block in which it fails is still whole. In the simulator, the script command `core2` makes it fail.
 All Parts share one budget of processor time, up to 75 % of each core, by the table of costs in `costs.c`: some are measured on
 the FM-1, the others estimated. A note that does not fit takes the quietest released voice, then the oldest of the Part that
-uses most, and they fade out in the 3 ms before it starts. Notes of a Part with the same pan are mixed once (`mix.c`). Checked on one FM-1: the hello, the clock, notes at their time,
+uses most, and they fade out in the 3 ms before it starts. Notes of a Part with the same pan are mixed once (`mix.c`). A limiter (`limiter.c`) comes last, then
+MASTER; the USB recording is taken between the two. Checked on one FM-1: the hello, the clock, notes at their time,
 their release, and a key's sawtooth. The rest was tested in the simulator only. How to install it:
 [`bench/README.md`](../bench/README.md#before-installing).
 

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* The Synth's basic sounds: what a voice's oscillator plays before its envelope and level (notes.c). A new sound is a
+/* The Synth's basic sounds and the FM Engine: what a voice's oscillator plays before its envelope and level (notes.c). A new sound is a
  * wave, with its number in `wave_of`, its level in `wave_level` and a case in oscillate(). Included by app.c. */
 
 /* ------------------------------------------------------- jumps and corners --- */
@@ -168,6 +168,39 @@ static float slid_triangle(float p, float step)
     return step > SLIDE_BARE ? bared(y, p, step, 8.0f / (FM_PI * FM_PI)) : y;
 }
 
+/* ---------------------------------------------------------------------- FM --- */
+/* A sine that moves the phase of another one, by `index` radians each way. Its frequency then moves by index * ratio * the note's
+ * frequency, as Strudel's fm and fmh ask (applyFM in superdough's helpers.mjs), with the same partials, and none at 0 Hz. */
+#define FM_LEAST 0.001f                  /* where Strudel's exponential envelopes start, instead of 0 */
+#define FM_RELEASE 0.01f                 /* s: Strudel's, when a note does not say it */
+
+/* what a note asks for, worked out by the main loop */
+struct fm_note {
+    float index, ratio;
+    uint8_t shaped, linear;              /* it has an envelope, and of which kind */
+    float attack, decay, sustain, hold;  /* frames, and sustain a level */
+};
+
+/* The envelope `at` frames after the start, as Strudel's (getParamADSR there): a note that ends during its attack or decay goes
+ * straight to where a straight line would be then. */
+static float fm_envelope(const struct fm_note *n, float at)
+{
+    float least = n->linear ? 0.0f : FM_LEAST, sustain = least + n->sustain * (1.0f - least);
+    float attack = fm_minf(n->attack, n->hold), end = fm_minf(n->attack + n->decay, n->hold), from = least, to = 1.0f, way;
+    if (at < attack) {
+        to = attack < n->attack ? least + (1.0f - least) * attack / n->attack : 1.0f;
+        way = at / attack;
+    } else {
+        if (attack < n->attack)
+            return least + (1.0f - least) * attack / n->attack;
+        from = 1.0f, to = 1.0f + (sustain - 1.0f) * (end - attack) / n->decay;
+        way = at < end ? (at - attack) / (end - attack) : 1.0f;
+    }
+    if (n->linear)
+        return from + (to - from) * way;
+    return from * fm_exp2f(fm_log2f(to / from) * way);
+}
+
 /* ---------------------------------------------------------------- supersaw --- */
 #define SAWS 7u                          /* the most in one supersaw (protocol.md, section 8): a higher unison plays these */
 #define WIDENING 32u                     /* the straight lines, of DRIFT_FRAMES each, from mono to stereo or back: 23 ms */
@@ -181,17 +214,17 @@ static const float saw_starts[SAWS] = {0.0f, 0.68f, 0.02f, 0.05f, 0.63f, 0.19f, 
 static volatile uint8_t supersaws_wide;
 
 /* -------------------------------------------------------------- oscillator --- */
-enum { W_NONE, W_SAWTOOTH, W_SUPERSAW, W_TRIANGLE, W_SQUARE, W_PULSE, W_SINE, W_WHITE, W_PINK, W_BROWN, WAVES };
+enum { W_NONE, W_SAWTOOTH, W_SUPERSAW, W_TRIANGLE, W_SQUARE, W_PULSE, W_SINE, W_FM, W_WHITE, W_PINK, W_BROWN, WAVES };
 
 /* The wave of each sound of the protocol (section 8) that plays, by number: W_NONE for the others. And each wave's level
  * against the sawtooth's, by Strudel's balance: the numbers it comes from are STRUDELS, in tests/test_notes.py. */
 static const uint8_t wave_of[] = {
     [1] = W_SAWTOOTH, [2] = W_SUPERSAW, [3] = W_TRIANGLE, [4] = W_SQUARE, [5] = W_PULSE, [6] = W_SINE, [7] = W_WHITE,
-    [8] = W_PINK, [9] = W_BROWN,
+    [8] = W_PINK, [9] = W_BROWN, [16] = W_FM,
 };
 static const float wave_level[WAVES] = {
     [W_SAWTOOTH] = 1.0f, [W_SUPERSAW] = 1.18f, [W_TRIANGLE] = 1.18f, [W_SQUARE] = 1.0f, [W_PULSE] = 0.5f,
-    [W_SINE] = 1.18f, [W_WHITE] = 1.18f, [W_PINK] = 1.18f, [W_BROWN] = 1.18f,
+    [W_SINE] = 1.18f, [W_FM] = 1.18f, [W_WHITE] = 1.18f, [W_PINK] = 1.18f, [W_BROWN] = 1.18f,
 };
 
 static int has_sides(uint8_t wave) { return wave == W_SUPERSAW; }   /* can be stereo by itself */
@@ -228,6 +261,13 @@ struct oscillator {
     float semitones, left;               /* where the envelope is, and where the release began */
     float waver;                         /* the vibrato's phase */
     float narrow, loud, louder;          /* a pulse's: what its width moves by a frame, its level, and the same of that */
+    struct fm_note fm;                   /* the FM Engine's: */
+    float turned, turns, turning;        /* the phase of the sine that moves the other, its step, and what that moves by a frame */
+    float index, grow, add;              /* in turns: each frame it is multiplied by grow, and add is added */
+    uint32_t aimed, passed;              /* frames before the index's own line ends, and since the note's start or its release */
+    uint8_t let_go;
+    float left_at;                       /* the envelope where the release began */
+    float shape;                         /* and now */
     /* a supersaw's: */
     uint32_t saws;
     uint8_t mono;                        /* in mono also where supersaws are wide: its Part has a fuzz, which is mono */
@@ -354,6 +394,53 @@ static void slide_aim(struct oscillator *o, uint32_t held)
     }
 }
 
+/* The index's next line, up to a corner of its envelope or, in `held` frames, the note's end. */
+static void fm_aim(struct oscillator *o, uint32_t held)
+{
+    const struct fm_note *n = &o->fm;
+    float at, to, least = n->linear ? 0.0f : FM_LEAST, release = FM_RELEASE * AUDIO_RATE, by, corner = 0.0f;
+    if (!held && !o->let_go)
+        o->let_go = 1, o->passed = 0, o->left_at = o->shape;
+    at = (float)o->passed;
+    o->aimed = DRIFT_FRAMES;
+    if (n->shaped) {
+        corner = o->let_go ? release : at < n->attack ? n->attack : n->attack + n->decay;
+        if (corner > at && corner - at < (float)o->aimed)
+            o->aimed = (uint32_t)(corner - at) + 1u;
+    }
+    if (!o->let_go && held < o->aimed)
+        o->aimed = held;
+    o->passed += o->aimed, at += (float)o->aimed, by = 1.0f / (float)o->aimed;
+    if (!n->shaped)
+        to = 1.0f;
+    else if (!o->let_go)
+        to = fm_envelope(n, at);
+    else if (n->linear)
+        to = o->left_at * fm_maxf(1.0f - at / release, 0.0f);
+    else
+        to = o->left_at * fm_exp2f(fm_log2f(least / o->left_at) * fm_minf(at / release, 1.0f));
+    o->index = o->shape * n->index;
+    o->grow = 1.0f, o->add = 0.0f;
+    if (to != o->shape) {
+        if (n->linear)
+            o->add = (to - o->shape) * n->index * by;
+        else
+            o->grow = fm_exp2f(fm_log2f(to / o->shape) * by);
+    }
+    o->shape = to;
+}
+
+static void fm_start(struct oscillator *o)
+{
+    o->turns = o->pitch > 0.0f ? o->step * o->fm.ratio : 0.0f, o->turning = 0.0f;
+    if (o->turns >= 0.5f)                /* above half the sample rate it moves nothing */
+        o->turns = 0.0f, o->fm.index = 0.0f;
+    o->turned = o->phase * o->fm.ratio;  /* (as if the note had begun a little earlier: every note has the same sound) */
+    o->turned -= fm_floorf(o->turned);
+    o->aimed = o->passed = 0, o->let_go = 0;
+    o->shape = o->fm.shaped ? o->fm.linear ? 0.0f : FM_LEAST : 1.0f;
+}
+
 /* Starts it. Without drift every note is the same; with it, each has its own phase and is a little out of tune. */
 static void oscillator_start(struct oscillator *o, uint32_t number)
 {
@@ -369,6 +456,8 @@ static void oscillator_start(struct oscillator *o, uint32_t number)
         o->tune = chance(&o->dice);
         o->step = drifted(o);
     }
+    if (o->wave == W_FM)
+        fm_start(o);
     if (o->slide.on)
         slide_start(o);
     if (o->wave == W_SUPERSAW)
@@ -383,6 +472,8 @@ static void oscillator_drift(struct oscillator *o)   /* the next straight line *
     if (o->drift <= 0.0f || !has_pitch(o->wave))
         return;
     o->wander += (chance(&o->dice) * DRIFT_REACH - o->wander) * DRIFT_SPEED;
+    if (o->wave == W_FM && o->turns > 0.0f)   /* (it does not slide, as Strudel's) */
+        o->turning = (fm_minf(drifted(o) * o->fm.ratio, 0.5f) - o->turns) * (1.0f / (float)DRIFT_FRAMES);
     if (!o->slide.on)                    /* (else the slide's next line has the new drift too) */
         o->bend = (drifted(o) - o->step) * (1.0f / (float)DRIFT_FRAMES);
 }
@@ -391,11 +482,18 @@ static void oscillator_drift(struct oscillator *o)   /* the next straight line *
  * before the note's release, 0 from then on. */
 static uint32_t oscillator_line(struct oscillator *o, uint32_t held)
 {
-    if (!o->slide.on)
-        return o->straight;
-    if (!o->bent)
-        slide_aim(o, held);
-    return o->bent < o->straight ? o->bent : o->straight;
+    uint32_t n = o->straight;
+    if (o->slide.on) {
+        if (!o->bent)
+            slide_aim(o, held);
+        n = o->bent < n ? o->bent : n;
+    }
+    if (o->wave == W_FM) {
+        if (!o->aimed)
+            fm_aim(o, held);
+        n = o->aimed < n ? o->aimed : n;
+    }
+    return n;
 }
 
 /* a sawtooth of a supersaw in n frames of a slide: none goes past SLIDE_TOP */
@@ -483,6 +581,22 @@ static int oscillate(struct oscillator *o, float *x, float *y, uint32_t n)
     case W_SINE:
         EACH_FRAME(fm_sin_turns(p))
         break;
+    case W_FM: {
+        float m = o->turned, turns = o->turns, turning = o->turning, index = o->index, grow = o->grow, add = o->add, high, higher;
+        high = 1.0f, higher = 0.0f;
+        if (o->slide.on && turns > 0.0f)  /* (Strudel's index follows the slide, and the moving sine's frequency does not) */
+            high = step * o->fm.ratio / turns, higher = bend * o->fm.ratio / turns;
+        for (i = 0; i < n; i++) {
+            x[i] = fm_sin_turns(p + index * (high + higher * (float)i) * fm_sin_turns(m));
+            p += step, m += turns;
+            p -= p >= 1.0f ? 1.0f : 0.0f, m -= m >= 1.0f ? 1.0f : 0.0f;
+            step += bend, turns += turning;
+            index = index * grow + add;
+        }
+        o->turned = m, o->turns = turns, o->index = index;
+        o->aimed -= n;
+        break;
+    }
     case W_WHITE:
         for (i = 0; i < n; i++)
             x[i] = chance(&o->dice);

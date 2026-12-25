@@ -91,6 +91,7 @@ def costs(b):
     for sound, name in (("triangle", "TRIANGLE"), ("square", "PULSE"), ("sine", "SINE"), ("white", "WHITE"), ("pink", "PINK"),
                         ("brown", "BROWN")):
         row(f"{sound}, without its voice", b.each({"sound": sound}, 4, 16) - voice, (name, 1))
+    row("fm, without its voice", b.each({"sound": "fm", "fm": 2, "fmh": 2, "fmattack": 0.001, "fmdecay": 20, "fmsustain": 0.3}, 4, 16) - voice, ("FM", 1))
     slide = {"penv": 7, "pattack": 0, "pdecay": 20}
     more = {}
     for name, controls in (("SLIDE", slide), ("VIBRATO", {"vib": 5, "vibmod": 0.3})):

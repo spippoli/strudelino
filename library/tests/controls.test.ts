@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { controls } from '../src/controls.ts';
 import * as protocol from '../src/protocol.ts';
+import type { SoundName } from '../src/protocol.ts';
 
 const NOTE = { note: 'a2', s: 'sawtooth' };
 const played = (value: Record<string, unknown>, curve?: (x: number) => number) => controls({ ...NOTE, ...value }, curve).controls;
@@ -264,8 +265,8 @@ test('the text of a number is a number, as in Strudel, and anything else is name
 });
 
 test('controls planned for the Device are "not yet", under the name people write; the others are not played', () => {
-  assert.deepEqual(said({ fmi: 2, duckorbit: 2, duckdepth: 0.5, roomlp: 900 }), [
-    'The Device does not play fm yet: the notes play without it.',
+  assert.deepEqual(said({ duckattack: 2, duckorbit: 2, duckdepth: 0.5, roomlp: 900 }), [
+    'The Device does not play duckattack yet: the notes play without it.',
     'The Device does not play duckorbit yet: the notes play without it.',
     'The Device does not play duckdepth yet: the notes play without it.',
     'The Device does not play roomlp: the notes play without it.',
@@ -285,15 +286,12 @@ test('what is not a control of the sound gives no message', () => {
   }), []);
 });
 
-test('every planned control of the protocol says "not yet", and every one played says nothing', () => {
+test('every control of the protocol is played, and says nothing', () => {
   // Strudel's names for the protocol's controls, where they differ; kit is bank, and orbit is only for ducking
   const strudels: Record<string, string> = { lpf: 'cutoff', lpq: 'resonance', hpf: 'hcutoff', hpq: 'hresonance', bpf: 'bandf', bpq: 'bandq', fm: 'fmi' };
-  const silent = ['gain', 'postgain', 'pan', 'orbit', 'attack', 'decay', 'sustain', 'release', 'unison', 'detune', 'spread', 'pw', 'drift', 'kit',
-    'lpf', 'lpq', 'lpenv', 'lpattack', 'lpdecay', 'lpsustain', 'lprelease', 'ftype', 'drive', 'hpf', 'hpq', 'bpf', 'bpq',
-    'penv', 'pattack', 'pdecay', 'vib', 'vibmod', 'distort', 'distortvol', 'shape', 'fuzz', 'delay', 'delaytime', 'delayfeedback', 'room', 'roomsize'];
   for (const name of Object.keys(protocol.CONTROLS)) {
-    const messages = name === 'kit' ? said({ bank: 'techno' }) : controls({ [strudels[name] ?? name]: 1 }, undefined, 'supersaw').messages.map((m) => m.message);
-    assert.deepEqual(messages, silent.includes(name) ? [] : [`The Device does not play ${name} yet: the notes play without it.`]);
+    const note = name === 'kit' ? { bank: 'techno' } : { s: name.startsWith('fm') ? 'sine' : 'supersaw', [strudels[name] ?? name]: 1 };
+    assert.deepEqual(controls(note, undefined, name.startsWith('fm') ? 'fm' : 'supersaw').messages, [], name);
   }
 });
 
@@ -317,6 +315,27 @@ test('a delay of more than a second plays as 1, with a message', () => {
   const messages = [{ key: 'longest delay', message: "The Device's delay is at most 1 second long: a longer delaytime plays as 1." }];
   assert.deepEqual(controls({ ...NOTE, delay: 0.5, delaytime: 1.5 }), { controls: { delay: 0.5, delaytime: 1 }, messages });
   assert.deepEqual(controls({ ...NOTE, delay: 0.5 }, undefined, 'sawtooth', 0.1), { controls: { delay: 0.5, delaytime: 1 }, messages });
+});
+
+test('fm goes with its envelope, completed by Strudel\'s rule, and nothing else without fm', () => {
+  const sent = (value: Record<string, unknown>) => controls({ note: 'a2', s: 'sine', ...value }, undefined, 'fm');
+  assert.deepEqual(sent({ fmi: 4 }), { controls: { fm: 4 }, messages: [] });
+  assert.deepEqual(sent({ fmi: -4, fmh: 2 }).controls, { fm: 4, fmh: 2 });
+  assert.deepEqual(sent({ fmi: 4, fmenv: 'lin' }).controls, { fm: 4 });
+  assert.deepEqual(sent({ fmi: 4, fmdecay: 0.1 }).controls, { fm: 4, fmattack: 0.001, fmdecay: 0.1, fmsustain: 0.001 });
+  assert.deepEqual(sent({ fmi: 4, fmattack: 0.1, fmenv: 'lin' }).controls, { fm: 4, fmenv: 1, fmattack: 0.1, fmdecay: 0.001, fmsustain: 1 });
+  assert.deepEqual(sent({ fmh: 2, fmdecay: 1 }), { controls: {}, messages: [] });
+  assert.deepEqual(sent({ fmi: 4, fmenv: 'log', fmwave: 'square' }).messages.map((m) => m.message), [
+    'fmenv takes exp or lin, not "log": the notes play without it.', 'The Device does not play fmwave: the notes play without it.']);
+});
+
+test('fm on another sound plays with a sine, and on a noise not at all, with a message', () => {
+  const said = (value: Record<string, unknown>, sound: SoundName) => controls({ note: 'a2', fmi: 4, ...value }, undefined, sound);
+  assert.deepEqual(said({ s: 'saw' }, 'fm').messages.map((m) => m.message), ['The Device plays fm with sines: notes with fm and another sound, as "saw", play with a sine.']);
+  assert.match(said({}, 'fm').messages[0]!.message, /as "triangle"/);
+  assert.deepEqual(said({ s: 'sin' }, 'fm').messages, []);
+  assert.deepEqual(said({ s: 'white' }, 'white'),
+    { controls: {}, messages: [{ key: 'no fm', message: 'The Device does not play fm on noises and drums: those notes play without it.' }] });
 });
 
 test('a send to the reverb goes with its size, unless it is 2, and the gain curve does not touch it', () => {
@@ -355,6 +374,7 @@ const EXAMPLES: [string, Record<string, unknown>][] = [
   ['the bass line of the spec: lpf from a slider, fuzz on the Part, two notes', { cutoff: 800, fuzz: 0.5 }],
   ['a fuzz, which has the pan and the postgain of its latest note', { postgain: 0.5, pan: 0.25, fuzz: 0.8 }],
   ['a note into the delay, as delay("0.4:0.3:0.6") of a pattern gives it', { delay: 0.4, delaytime: 0.3, delayfeedback: 0.6 }],
+  ['an FM note with its envelope, distort and shape', { fmi: 2, fmh: 1.5, fmenv: 'lin', fmattack: 0.01, fmdecay: 0.2, fmsustain: 0.3, distort: 1.5, distortvol: 0.8, shape: 0.3 }],
   ['a note into the reverb, as room("0.5:4") of a pattern gives it', { room: 0.5, size: 4 }],
   ['a fuzz whose Part goes into the delay, with 3/16 of a cycle of 2 s', { fuzz: 0.5, delay: 0.25 }],
 ];

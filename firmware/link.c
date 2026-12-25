@@ -585,9 +585,11 @@ static void note_read(uint32_t part, uint32_t time, uint32_t sound, uint32_t pit
  *   stereo 0|1         supersaws in mono, as with one working core, or in stereo, as with two, then "ok"
  *   cores 1|2          one core from now on, as if the second had failed between two blocks, or both again, then "ok"
  *   core2 WHAT         the second core's next jobs, then "ok". "later": they run after the first core's share, and not before it
- *                      as at the start. "fault N": it stops at the Nth straight line of a voice. "misread": it refuses the next,
+ *                      as at the start. "fault N": it stops at the Nth of its straight lines and steps. "misread": it refuses the next,
  *                      "misread_fuzz" the next with fuzzes
  *   cores_now          "cores 1" or "cores 2", then "ok"
+ *   core2_failed       "failed FRAME voices|fuzzes": the first frame of the block in which the second core failed, in the recording,
+ *                      and at what, then "ok"
  *   costs              the table of costs.c, a line "cost NAME HUNDREDTHS MEASURED|ESTIMATED" each, then "ok"
  *   ceiling HUNDREDTHS the budget's ceiling from now on, then "ok": high, to hear a sound that takes nobody's voice
  *   load               "load MOST CEILING FIRST SECOND BLOCK": the most that a frame has cost a core since the last time, the

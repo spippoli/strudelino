@@ -3,8 +3,8 @@
  * the budget gave it (notes.c), at its own desk (mix.c); when both have finished, the fuzzes are shared out in the same way.
  *
  * If the second core does not start, or fails while playing, the Device goes on with one until power-off (fm1.toml:
- * cpu2_fallback). It can fail in the middle of a voice: it keeps a copy of each one before it touches it, so that the first
- * core can start again from there and the block is complete.
+ * cpu2_fallback). It can fail in the middle of a voice: it keeps what it is about to change (undo.c), so that the first core can go
+ * on from there and the block is complete.
  *
  * Included by app.c, after mix.c. */
 
@@ -35,7 +35,7 @@ static int second_starts(void (*fn)(uint32_t)) { return plat_cpu2_run(fn, 1u); }
 static struct {
     uint8_t on, inside, later, misread;  /* takes jobs; one runs now; they run when they are waited for; the next is refused */
     uint8_t failed, why;
-    uint32_t steps;                      /* the voices' straight lines before a fault, 0 for none */
+    uint32_t steps;                      /* the calls of core2_step before a fault, 0 for none */
     void (*job)(uint32_t);               /* the only one that is refused, or 0 for any */
     void (*fn)(uint32_t);                /* a job that has not run yet */
     uint32_t arg;
@@ -71,7 +71,7 @@ static void second_stops(void)           /* bench.c's fail_second */
     if (core2.inside)
         longjmp(core2.out, 2);
 }
-static void core2_step(void)             /* a fault can come here: in the middle of a voice */
+static void core2_step(void)             /* a fault can come here: in the middle of a voice, or of a step (undo.c) */
 {
     if (core2.inside && core2.steps && !--core2.steps)
         longjmp(core2.out, 1);

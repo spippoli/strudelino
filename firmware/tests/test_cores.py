@@ -126,9 +126,27 @@ class Failure(unittest.TestCase):
                     self.assertIn("cores 1", out)
                     self.assertLess(apart(whole, x), 6 * LSB)
 
+    def test_not_one_bit_of_the_block_changes(self):
+        # wherever it stops, with everything that its voices can change: the low-passes and distortions of both sides, supersaws
+        # on their way to mono and back, as their Part's fuzz comes and goes, notes with a place of their own, and the fuzzes
+        turning = [note(100 * k, 50 + k, 0.25, 0.2, part=3, sound="supersaw", lpf=2000, distort=0.5, hpf=100, **({"fuzz": 0.5} if k % 2 else {}))
+                   for k in range(8)]
+        notes = sorted([n for n in song() if n[0] < 700] + turning, key=lambda n: n[0])
+        whole, _ = record("exact", notes, 800, (FREE,))
+        first, where = RATE * START_MS // 1000, set()
+        for ms in (300, 306, 420):
+            for n in (*range(1, 40), *range(40, 170, 6)):
+                with self.subTest(ms=ms, step=n):
+                    x, out = record("exact_fails", notes, 800, (FREE,), during=[(ms, f"core2 fault {n}")], end=("core2_failed",))
+                    at, what = re.search(r"failed (\d+) (\w+)", out).groups()
+                    end = int(at) + BLOCK - first
+                    self.assertGreater(end, RATE * ms // 1000)
+                    self.assertTrue(all(p[:end] == q[:end] for p, q in zip(x, whole)), f"the block at {at} is not whole")
+                    where.add(what)
+        self.assertEqual(where, {"voices", "fuzzes"})
+
     def test_in_the_middle_of_the_fuzzes(self):
-        # two Parts with a fuzz and one note each: the second core has one voice and one fuzz. A fuzz has no straight lines, so
-        # only a refused job can fall on it
+        # two Parts with a fuzz and one note each: the second core has one voice and one fuzz, and refuses the fuzz
         notes = [note(0, 40 + 7 * p, 0.6, 0.3, part=1 + p, sound="sawtooth", fuzz=0.5) for p in range(2)]
         whole, _ = record("fuzzes", notes, 700, (FREE,))
         x, out = record("fuzzes_fail", notes, 700, (FREE,), during=[(300, "core2 misread_fuzz")], end=("cores_now",))

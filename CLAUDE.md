@@ -18,7 +18,9 @@ None of them talks to an FM-1, except those in `bench/`.
   which `bench/tell.py` moves while it plays. The simulator has them too.
 
 Tests of single sounds run on one core (`cores 1`), so that equal sums are equal to the bit. What both cores do, and a second
-core that fails, is tested in `test_cores.py`: a change to what a core writes while it renders needs its own copy in `struct desk`.
+core that fails, is tested in `test_cores.py`: a change to what a core writes while it renders needs its own copy in `struct desk`,
+and is kept before it is changed (`keep_voice` in `notes.c`, `undo.c`). State that only some voices use, and that the costs limit, goes
+in a store as the filters' (`sides.c`), not in `struct voice`, where a byte takes 48.
 
 The simulator's processor takes the time that `costs.c` says: `slow PERCENT` makes it slower, to test late blocks (`test_late.py`).
 A test that lifts the ceiling, to hear every note, also needs `guard 0`.

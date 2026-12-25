@@ -319,6 +319,9 @@ line and the trance gate sound as the browser's, the acid line 3.6 dB quieter. T
 - What the analogue output does in the one late block when the second core stops.
 
 **Stage 3**
+Every step of the check is prepared in [`bench/README.md`](../../bench/README.md#stage-3-drums-fm-and-effects), and has run in the simulator only.
+
+- What FM, drums, delay, reverb and ducking cost, and whether the RAM layout starts.
 - The cost of the delay crossfade, and its length by ear.
 - `decay`, `clip` and `hpf` on drums by ear.
 - USB recording with the longer buffer, which may cure the rare breaks.

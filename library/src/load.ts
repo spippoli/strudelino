@@ -2,9 +2,10 @@
 import { keepAwake } from './awake.ts';
 import { type Curve, controls, OURS } from './controls.ts';
 import { connect, type Device } from './device.ts';
+import { Effects, SYNC } from './effects.ts';
 import { sound } from './notes.ts';
 import { Output } from './output.ts';
-import { byHand, type Line, Parts, PARTS } from './parts.ts';
+import { byHand, type Line, name, Parts, PARTS } from './parts.ts';
 
 /** The parts of Strudel's page that the Library uses. They are not a versioned API: `load` checks them first. */
 interface Page {
@@ -45,6 +46,8 @@ interface Scheduler {
   setStarted(started: boolean): void;
   /** The cycle that plays now, with its fraction. 0 when stopped. */
   now(): number;
+  /** Cycles a second. Not in NEEDS: without it the tempo is that of the notes that go to the Device. */
+  cps?: unknown;
 }
 
 interface Pattern {
@@ -82,6 +85,8 @@ type Lino = ((this: Pattern, part?: unknown) => Pattern) & { [VERSION]?: string 
 /** How long after the audio clock the sound is heard, in ms: output.ts. */
 const DELAY_KEPT = 'strudelino.outputDelay';
 const LOOK_EVERY = 50; // ms
+/** How long before its time a change without a note is sent, in ms. */
+const SETTINGS_AHEAD = 50;
 
 const NEEDS = [
   'Pattern.prototype.onSchedule', 'Pattern.prototype.withHap', 'Pattern.prototype.withState', 'Pattern.prototype.queryArc',
@@ -239,13 +244,24 @@ export function load(
       output.look({ now: performance.now(), current, heardAt: performanceTime ?? 0, heard: (contextTime ?? 0) * 1000 });
     } catch {}
   };
+
+  // The Device's one delay, and Strudel's tempo, which its time can come from. A new tempo goes after the notes already sent.
+  const effects = new Effects();
+  let lastAt = 0;
+  const tempo = (cps: unknown) => {
+    const changed = typeof cps === 'number' ? effects.tempo(cps) : undefined;
+    if (changed) found.settings(Math.max(performance.now() + SETTINGS_AHEAD, lastAt + 1), changed);
+  };
   let looking: ReturnType<typeof setInterval> | undefined;
   const stayAwake = () => {
     if (!page.getAudioContext) return;
     try {
       keepAwake(page.getAudioContext());
     } catch {}
-    looking ??= setInterval(look, LOOK_EVERY);
+    looking ??= setInterval(() => {
+      look();
+      tempo(page.strudelMirror.repl.scheduler.cps);
+    }, LOOK_EVERY);
     (looking as { unref?(): void }).unref?.(); // (in Node, for the tests)
   };
 
@@ -257,6 +273,7 @@ export function load(
     playing: (pattern) => {
       stayAwake();
       latency = asked;
+      effects.evaluated();
       parts.plan(ahead(pattern));
     },
     stopped: () => found.release(),
@@ -283,9 +300,14 @@ export function load(
     if (sharing) {
       warn(`part ${sharing}`, `No Part is left for ${sharing}: the Device has ${PARTS} synth Parts. It shares Part ${part}.`);
     }
-    const c = controls(value, curve, s.sound);
+    const c = controls(value, curve, s.sound, cps);
+    const sync = value.delaytime == null ? (Number.isFinite(Number(value.delaysync ?? SYNC)) ? Number(value.delaysync ?? SYNC) : SYNC) : undefined;
+    const [, block] = name(hap.context?.lino ?? {}, s.sound);
+    c.messages.push(...effects.note(block, c.controls, sync));
     for (const { key, message } of c.messages) warn(key, message);
+    lastAt = Math.max(lastAt, at + latency);
     found.play({ at: at + latency, part, sound: s.sound, pitch: s.pitch, duration: Number(hap.duration) / cps, gain: s.gain, controls: c.controls });
+    tempo(cps);
   };
 
   // A Part already chosen by hand stays: all(lino) comes after the Block's own .lino(2).

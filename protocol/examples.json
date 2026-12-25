@@ -1068,6 +1068,56 @@
       }
     },
     {
+      "name": "a note into the delay, as delay(\"0.4:0.3:0.6\") of a pattern gives it",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 0C 01 00 11 01 1F 20 01 39 00 3D 14 2A 19 4C 2C 49 6B 2D 26 33 3A F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 12,
+        "records": [
+          {
+            "record": "note",
+            "part": 1,
+            "time": 4000,
+            "sound": "sawtooth",
+            "pitch": 57,
+            "duration": 0.1,
+            "controls": {
+              "delay": 0.4,
+              "delaytime": 0.3,
+              "delayfeedback": 0.6
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "a fuzz whose Part goes into the delay, with 3/16 of a cycle of 2 s",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 0D 01 00 11 02 20 68 04 2D 00 3D 14 29 20 00 2A 10 00 2C 4C 35 3D F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 13,
+        "records": [
+          {
+            "record": "note",
+            "part": 2,
+            "time": 4200,
+            "sound": "square",
+            "pitch": 45,
+            "duration": 0.1,
+            "controls": {
+              "fuzz": 0.5,
+              "delay": 0.25,
+              "delaytime": 0.375
+            }
+          }
+        ]
+      }
+    },
+    {
       "name": "KNOB 1 moved the slider of Binding 0, which feeds lpf",
       "direction": "to device",
       "bytes": "F0 7D 55 10 24 34 0C 04 00 04 00 09 4F 5D 4F F7",

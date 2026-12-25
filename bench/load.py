@@ -112,6 +112,15 @@ def costs(b):
     together, apart = (b.measure([{"pan": k / 16 if own else 0.3} for k in range(16)], "mix")["avg"] for own in (0, 1))
     mix = (apart - together) / 15
     row("a way into the mix", mix, ("MIX", 1))
+    d.switch("delay_move", 16383)        # (so that it goes on for as long as the measure)
+    sent, all_sent = (b.measure([{"pan": k / 16, "delay": 0.01 if k < n else 0} for k in range(16)], "sends")["avg"] - apart for n in (1, 16))
+    send = (all_sent - sent) / 15
+    row("a send", send, ("SEND", 1))
+    row("the delay", sent - send, ("DELAY", 1))
+    moving = b.measure([{"pan": k / 16, "delay": 0.01 if k < 1 else 0, "delaytime": 0.3} for k in range(16)], "move")["avg"] - apart
+    row("the delay, on its way to a new time", moving - sent, ("DELAY_MOVE", 1))
+    d.switch("delay_move", 20)
+    d.wait(1.5)                          # (it rests when the last second of it was silent)
     parts = [{"part": p} for p in range(1, 5)]
     clean, fuzzed = (b.measure([{**c, **f} for c in parts], "fuzz")["avg"] for f in ({}, {"fuzz": 0.5}))
     # (its notes no longer have their own way into the mix)

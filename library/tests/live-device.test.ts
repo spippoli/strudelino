@@ -223,6 +223,10 @@ const CONTROLS: [string, Record<string, number>, string[]?][] = [
   [`${A2}.fuzz(.5).lino()`, { fuzz: 0.5 }],
   [`${A2}.fuzz(2).pan(.2).postgain(.5).lino()`, { postgain: 0.5, pan: 0.2, fuzz: 1 }],
   [`${A2}.set(fuzz("<0>")).lino()`, {}],
+  [`${A2}.delay(.5).lino()`, { delay: 0.5, delaytime: 0.375 }],
+  [`${A2}.delay(".5:.2:.7").lino()`, { delay: 0.5, delaytime: 0.2, delayfeedback: 0.7 }],
+  [`${A2}.delay(.5).delaysync(1/8).delayfb(.3).lino()`, { delay: 0.5, delaytime: 0.25, delayfeedback: 0.3 }],
+  [`${A2}.delay(.5).delayt(2).lino()`, { delay: 0.5, delaytime: 1 }, ["[lino] The Device's delay is at most 1 second long: a longer delaytime plays as 1."]],
   [`${A2}.penv(12).lino()`, { penv: 12, pattack: 0.2, pdecay: 0 }],
   [`${A2}.penv(-7).pdec(.1).lino()`, { penv: -7, pattack: 0.001, pdecay: 0.1 }],
   [`${A2}.penv(12).patt(.1).pcurve(1).panchor(.5).lino()`, { penv: 12, pattack: 0.1, pdecay: 0 }, [
@@ -454,6 +458,43 @@ test("the guide's examples of the fuzz reach the Device with it", async () => {
       assert.ok(recording.rms(recording.read(file).x) > 0.005, `${code}: it sounds`);
       assert.equal(await s.evalError(), undefined, code);
     }
+    assert.deepEqual(await s.problems(), []);
+    assert.deepEqual(s.errors, []);
+  } finally {
+    await device.stop();
+  }
+});
+
+test("the guide's examples of the delay reach the Device with it", async () => {
+  const guide = readFileSync(new URL('../../docs/usage.md', import.meta.url), 'utf8');
+  const section = guide.split('### Delay')[1]!.split('\n### ')[0]!;
+  const examples = [...section.matchAll(/```js\n([^]*?)```/g)].flatMap(([, code]) => code!.trim().split('\n'));
+  assert.ok(examples.length >= 3, `${examples.length} examples`);
+  const device = new Simulator();
+  const file = scratch();
+  try {
+    const s = await strudel(device);
+    await s.evaluate(`${LOAD}${A2}.lino()`);
+    await s.connected();
+    for (const code of examples) {
+      await s.evaluate(LOAD + code);
+      await wait(1000); // (notes already sent before the evaluation)
+      const from = device.time;
+      await device.record(file);
+      await wait(2300); // (more than a cycle, of 2 s)
+      await device.stopRecording();
+      const notes = sent(device, s.index, from);
+      assert.ok(notes.length >= 1, `${code}: ${notes.length} notes`);
+      const sends = notes.filter((n) => n.controls.some((b, i) => i % 3 === 0 && b === CONTROL_IDS.delay!.id));
+      assert.equal(sends.length, notes.length, code);
+      assert.ok(recording.rms(recording.read(file).x) > 0.003, `${code}: it sounds`);
+      assert.equal(await s.evalError(), undefined, code);
+    }
+    // a new tempo reaches the delay, whose time comes from it, also when no note uses it any more
+    await s.evaluate(`${LOAD}setcps(1)\n${A2}.lino()`);
+    await wait(1000);
+    const settings = device.traffic.filter((t) => t.from === s.index && t.data[3] === 0x10 && t.data[7] === 0x03);
+    assert.ok(settings.length >= 1, 'a settings record');
     assert.deepEqual(await s.problems(), []);
     assert.deepEqual(s.errors, []);
   } finally {

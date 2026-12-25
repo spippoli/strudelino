@@ -610,7 +610,16 @@ belongs to the Part: its pan, sends and ducking then come from the Part, not fro
 - Drums have no `fuzz`: the Device ignores it there.
 
 `delaytime`, `delayfeedback` and `roomsize` belong to the single delay and reverb
-([ADR 0004](../docs/adr/0004-one-shared-delay-and-reverb.md)).
+([ADR 0004](../docs/adr/0004-one-shared-delay-and-reverb.md)):
+
+- `delay` sends the note into the delay, after its `postgain`. The dry note does not change, and `pan` does not move the
+  repeats. With a `fuzz` the send belongs to the Part, as `pan` and `postgain`: it is that of the latest note.
+- **The latest note that uses the effect sets it**: `delaytime` and `delayfeedback` count on a note with `delay` above 0, from its
+  start. Without `delaytime` the time stays as it was, without `delayfeedback` it is 0.5.
+- The first repeat comes on the left, the second on the right and so on, each darker than the one before. A `delaytime` below
+  0.0008 s plays as that, and one above 1 s as 1.
+- A new time arrives through a crossfade of about 20 ms, without a click or a change of pitch.
+- The repeats go on after a release record, a goodbye and a page that goes away.
 
 ### Resolved in the Library, not sent
 

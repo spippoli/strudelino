@@ -16,7 +16,8 @@
     X(one_core, 0, "1: the second core gets no work, as if it did not start. 2: and new supersaws stay in stereo, to measure them") \
     X(fail_second, 0, "the second core stops in the middle of a voice: one core until power-off") \
     X(redraw, 0, "the whole screen is drawn again at every frame") \
-    X(limited, 1, "the limiter turns loud peaks down. 0: it does not run, they are cut off, and the sound comes 0.7 ms early")
+    X(limited, 1, "the limiter turns loud peaks down. 0: it does not run, they are cut off, and the sound comes 0.7 ms early") \
+    X(delay_move, 20, "ms in which the delay goes over to a new time")
 
 #if BENCH
 #define X(name, first, what) static volatile uint32_t name = first;

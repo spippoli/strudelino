@@ -7,8 +7,8 @@
  *
  * Included by app.c, after cores.c. */
 
-#define UNDO_THINGS 16u
-#define UNDO_BYTES 8448u                 /* the largest step: notes.c checks it */
+#define UNDO_THINGS 18u
+#define UNDO_BYTES 9472u                 /* the largest step: notes.c checks it */
 
 PLAT_POOL static struct {
     volatile uint8_t ready;              /* a step is under way, and all that it changes is here */

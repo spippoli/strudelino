@@ -34,4 +34,5 @@ silent, and the Library says so once per name at each evaluation.
 - When the second core fails, the first renders its share again: that block is whole, but on a very busy Device it can end late.
 - The ceiling is what the budget plans. When the work takes longer, each core drops its weakest voice before 90 % of the block has
   gone, by the same rule as for a new note.
-- The load ceiling starts at 75 % of a core and needs tuning on the real firmware.
+- The load ceiling is 75 % of a core. On the FM-1, on 2026-12-25, blocks were late with it, as the table of costs was partly
+  estimated and too low. The costs are now the measured ones, and the ceiling is to be measured again with them.

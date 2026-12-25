@@ -10,6 +10,7 @@ import random
 import re
 import subprocess
 import unittest
+from pathlib import Path
 
 import protocol
 import sound
@@ -18,6 +19,11 @@ from test_link import HELLO, SESSION, sysex
 from test_notes import BUILD, FULL, LOWEST, RATE, SIMULATOR, steps
 
 CEILING = 7500                                     # 75 % of a core, as the spec has it
+COSTS = {name: int(cost) for name, cost in re.findall(r"^    X\((\w+), (\d+), ", (Path(__file__).parent.parent / "costs.c").read_text(), re.M)}
+ALWAYS = COSTS["FIXED"] + COSTS["KEYS"]            # what the first core pays with nothing playing
+PLAIN = COSTS["VOICE"] + COSTS["TRIANGLE"]         # a triangle, without its way into the mix, which is
+MIX = COSTS["MIX"]
+LOW = COSTS["LOWPASS"] + COSTS["TWICE"] + 2 * COSTS["CLIP"]   # the default low-pass, whole
 START_MS = 500                                     # the notes' time 0
 STEADY = {"drift": 0, "attack": 0.001, "decay": 0.001, "sustain": 1, "release": 0.01}
 FADE_MS = 3
@@ -91,18 +97,17 @@ class Costs(unittest.TestCase):
             with self.subTest(name):
                 self.assertGreater(value, 0)
                 self.assertIn(how, ("MEASURED", "ESTIMATED"))
-        for name in ("CLIP", "VIBRATO", "SLIDE", "LOWPASS_ENV"):
-            self.assertEqual(costs[name][1], "ESTIMATED", f"{name} was never measured on the FM-1")
+        for name in ("CLIP", "TWICE", "SECOND"):
+            self.assertEqual(costs[name][1], "ESTIMATED", f"{name} was never measured on the FM-1 by itself")
 
-    def test_a_note_costs_what_the_tickets_measured_and_our_estimates_add(self):
-        # 8.1 always and 1 the keys' sawtooth; 5.8 with the default low-pass and 0.9 into the mix, measured; 1.6 to twice the
-        # rate and back, and 1.2 its two averaged clips
-        self.assertEqual(cost(lpf=800), 810 + 100 + 580 + 90 + 160 + 120)
+    def test_a_note_costs_what_the_fm1_measured(self):
+        # issue 80, to a tenth: 3.4 always, 1.1 a voice, 1.5 its sawtooth, 8.2 the default low-pass, 0.55 into the mix
+        self.assertAlmostEqual(cost(lpf=800), 340 + 110 + 151 + 821 + 55, delta=20)
 
     def test_every_sound_costs(self):
         for name in ("sawtooth", "supersaw", "triangle", "square", "pulse", "sine", "white", "pink", "brown"):
             with self.subTest(name):
-                self.assertGreater(cost(sound=name), 910 + 90 + 100)
+                self.assertGreater(cost(sound=name), ALWAYS + MIX + COSTS["VOICE"])
 
     def test_every_filter_and_stage_costs(self):
         low = {"lpf": 800}
@@ -113,12 +118,12 @@ class Costs(unittest.TestCase):
                 ("both", {"vib": 5}, {"vib": 5, "penv": 12}), ("unison", {"sound": "supersaw"}, {"sound": "supersaw", "unison": 7})):
             with self.subTest(name):
                 self.assertGreater(cost(**controls), cost(**without))
-        self.assertGreater(cost(("stereo 1",), sound="supersaw", lpf=800), cost(sound="supersaw", lpf=800) + 580)
+        self.assertGreater(cost(("stereo 1",), sound="supersaw", lpf=800), cost(sound="supersaw", lpf=800) + LOW)
 
     def test_notes_of_a_part_with_the_same_pan_go_into_the_mix_once(self):
         two = lambda name, one, other: play(name, [note(0, 57, 0.1, **one), note(0, 64, 0.1, **other)], 200)[1]
         apart = two("pans", {"pan": 0.2}, {"pan": 0.3})
-        self.assertEqual(two("same_pan", {"pan": 0.2}, {"pan": 0.2}), apart - 90)
+        self.assertEqual(two("same_pan", {"pan": 0.2}, {"pan": 0.2}), apart - MIX)
         self.assertEqual(two("two_parts", {"pan": 0.2}, {"pan": 0.2, "part": 2}), apart)
 
 
@@ -163,9 +168,9 @@ class NeverPastTheCeiling(unittest.TestCase):
                 self.assertTrue(taken)
 
 
-# The ceiling at which so many triangles of one Part and place fit: 9.1 always, 2.5 each, 0.9 their way into the mix
+# The ceiling at which so many triangles of one Part and place fit
 def room_for(voices, places=1):
-    return (f"ceiling {910 + 250 * voices + 90 * places}",)
+    return (f"ceiling {ALWAYS + PLAIN * voices + MIX * places}",)
 
 
 tri = functools.partial(note, sound="triangle")
@@ -175,7 +180,7 @@ class WhoGivesWay(unittest.TestCase):
     def test_nobody_when_there_is_room(self):
         _, most, taken = play("room", [tri(100 * k, 50 + k, 1) for k in range(4)], 600, room_for(4))
         self.assertEqual(taken, [])
-        self.assertEqual(most, 910 + 4 * 250 + 90)
+        self.assertEqual(most, ALWAYS + 4 * PLAIN + MIX)
 
     def test_a_released_voice_first_the_quietest(self):
         # by its level now: 50 is the oldest and held, 52 the first released but loud, 54 the quietest, 56 as far in its release
@@ -193,7 +198,7 @@ class WhoGivesWay(unittest.TestCase):
         # two filtered supersaws cost more than four triangles
         notes = [*(tri(k, 50 + k, 1) for k in range(4)), *(note(10 + k, 40 + k, 1, part=2, sound="supersaw", lpf=900) for k in range(2)),
                  tri(200, 60, 0.3, part=3)]
-        taken = play("by_cost", notes, 600, (f"ceiling {910 + 4 * 250 + 2 * 1260 + 2 * 90}",))[2]
+        taken = play("by_cost", notes, 600, (f"ceiling {ALWAYS + 4 * PLAIN + 2 * (COSTS["VOICE"] + 5 * COSTS["SAWTOOTH"] + LOW) + 2 * MIX}",))[2]
         self.assertEqual([t[:2] for t in taken], [(2, 40)])
 
     def test_a_note_that_ends_as_the_new_one_starts_counts_as_released(self):
@@ -215,9 +220,10 @@ class WhoGivesWay(unittest.TestCase):
 
     def test_only_as_many_as_needed(self):
         notes = [*(tri(k, 50 + k, 1) for k in range(6)), note(200, 60, 0.3, part=2, sound="sawtooth", lpf=900)]
-        # 8.6 and its way into the mix, for 15 of six triangles: four of them go
-        taken = play("needed", notes, 600, (f"ceiling {910 + 6 * 250 + 90}",))[2]
-        self.assertEqual([t[1] for t in taken], [50, 51, 52, 53])
+        # a filtered note and its way into the mix, for some of six triangles
+        needs = COSTS["VOICE"] + COSTS["SAWTOOTH"] + LOW + MIX
+        taken = play("needed", notes, 600, (f"ceiling {ALWAYS + 6 * PLAIN + MIX}",))[2]
+        self.assertEqual([t[1] for t in taken], [50, 51, 52, 53, 54][:-(-needs // PLAIN)])
 
     def test_a_voice_already_silent_takes_no_room(self):
         # each ends right before the next begins
@@ -231,7 +237,7 @@ class ANewNoteAlwaysPlays(unittest.TestCase):
         held = [tri(0, LOWEST, 1.5, 0.1, part=1, pan=0) for _ in range(8)]
         new = [tri(200 + 100 * k, 69, 0.05, 1, part=2, pan=1) for k in range(5)]
         (_, right), most, taken = play("always", [*held, *new], 900, room_for(8))
-        self.assertLessEqual(most, 910 + 8 * 250 + 90)
+        self.assertLessEqual(most, ALWAYS + 8 * PLAIN + MIX)
         self.assertTrue(taken)
         for k in range(5):
             at = RATE * (200 + 100 * k) // 1000
@@ -245,7 +251,7 @@ class ANewNoteAlwaysPlays(unittest.TestCase):
         held = [tri(0, LOWEST, 1.5, 0.1, pan=0) for _ in range(8)]
         late = tri(300, 69, 0.05, 1, part=2, pan=1)
         (_, right), most, _ = play("late", held, 900, room_for(8), during=[(300, sysex(bundle(SESSION, 9, late[1])))])
-        self.assertLessEqual(most, 910 + 8 * 250 + 90)
+        self.assertLessEqual(most, ALWAYS + 8 * PLAIN + MIX)
         first = next(i for i, v in enumerate(right) if v)
         self.assertLess(first / RATE, 0.300 + 0.012 + FADE_MS / 1000)
 
@@ -275,7 +281,7 @@ class NoClicks(unittest.TestCase):
         level = 1.18 * FULL * 0.1
         notes = [tri(ms, LOWEST, 1, 0.1, attack=0.01, part=1 + part) for part, ms in enumerate((0, 230, 236)) for _ in range(8)]
         (x, _), most, taken = play("chords", notes, 600, room_for(8))
-        self.assertLessEqual(most, 910 + 8 * 250 + 90)
+        self.assertLessEqual(most, ALWAYS + 8 * PLAIN + MIX)
         self.assertGreaterEqual(len(taken), 16)
         self.assertLess(steps(x, 1000, RATE // 2), 8 * (4 * level * 8.18 / RATE + 1.2 * level / 128))
 
@@ -285,7 +291,7 @@ class NoClicks(unittest.TestCase):
         gate = (1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1)
         chord = functools.partial(note, sound="supersaw", lpf=700, attack=0.004, release=0.4)
         ms = round(16 * sixteenth) + 100
-        for stereo, pitches in ((0, (45, 57, 60, 64)), (1, (45, 57, 60))):   # (each as many as fit)
+        for stereo, pitches in ((0, (45, 57, 60, 64)), (1, (45, 60))):   # (each as many as fit)
             with self.subTest(stereo=stereo):
                 notes = [chord(sixteenth * k, p, 0.7 * sixteenth / 1000, 0.3) for k, on in enumerate(gate) if on for p in pitches]
                 before = (f"stereo {stereo}",)
@@ -293,7 +299,7 @@ class NoClicks(unittest.TestCase):
                 (free, _), _, none = play(f"gate_free_{stereo}", notes, ms, (*before, "ceiling 100000", "guard 0"))
                 self.assertLessEqual(most, CEILING)
                 self.assertEqual(none, [])
-                self.assertGreater(len(taken), 20)
+                self.assertGreater(len(taken), 5 * len(pitches))
                 self.assertEqual({t[3] for t in taken}, {"released"})
                 # what is missing is the tails that were taken: smooth too, where a cut would leave an edge
                 gone = [p - q for p, q in zip(free, x)]

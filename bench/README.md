@@ -54,7 +54,8 @@ The recordings of `delay` are of a room: they are not published.
 
 ## Stage 2: the whole Synth
 
-Issue [#80](https://github.com/spippoli/strudelino/issues/80). **Not run yet**: the scripts were tried in the simulator only.
+Issue [#80](https://github.com/spippoli/strudelino/issues/80). Run on 2026-12-25, all but number 7: the results are in the issue. Numbers 1 and 2 are to be
+run again with the costs measured then.
 
 One install does for all of it: `make -C firmware package-bench` builds `firmware/build/strudelino-bench.fwsc`, the same firmware with
 the switches of `firmware/bench.c`. It is never released. First everything in [Before installing](#before-installing), then
@@ -71,7 +72,7 @@ In this order:
 | 4 | The old and the new fuzz on the punk bass | `PY bench/phrases.py blind punk_bass old_fuzz 0 1`: is A or B better, or are they the same? Then open the key |
 | 5 | The acid line and the trance gate, against the browser's | `node bench/strudel.ts acid OUT`, then `gate`: a cycle each in turn. Then MASTER at its top, the computer's volume at 100 %, nothing else playing: `node bench/strudel.ts levels OUT --secs 16` and `analyse.py levels OUT` |
 | 6 | Which released voice to take | `node bench/strudel.ts song OUT`, and meanwhile `PY bench/tell.py blind take_oldest 0 1 --secs 8` |
-| 7 | The notes on time under load | MASTER at its top: `node bench/strudel.ts clicks OUT --dense --secs 600`, again with `--heavy`, and again after `PY bench/tell.py set one_core 1`. Then `analyse.py clicks`, against the figures of stage 1. `set one_core 0` |
+| 7 | The notes on time under load | MASTER low, as `analyse.py clicks` gives the same figures down to 30 dB below its top, and half an hour of it is loud: `node bench/strudel.ts clicks OUT --dense --secs 600`, again with `--heavy`, and again after `PY bench/tell.py set one_core 1`. Then `analyse.py clicks`, against the figures of stage 1. `set one_core 0` |
 | 8 | The analogue output, and its noise | Headphones or speakers on the FM-1: silence with MASTER at its top, then low, then `PY bench/phrases.py play sine garage_bass`, for hum, hiss, and whistles that change with the sound |
 | 9 | From two cores to one while playing | The change by itself: `node bench/strudel.ts gate OUT`, and `PY bench/tell.py set one_core 1`, then `0`, a few times. Then a real failure: `PY bench/load.py fail OUT`. No silence; is the change heard? |
 

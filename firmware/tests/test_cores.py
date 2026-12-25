@@ -16,7 +16,7 @@ from unittest import mock
 import protocol
 import sound
 from protocol import answer
-from test_budget import CEILING, START_MS, loads, note, record, taken_in, tri
+from test_budget import ALWAYS, CEILING, COSTS, MIX, PLAIN, START_MS, loads, note, record, taken_in, tri
 from test_link import HELLO, SESSION, Device, of
 from test_notes import FULL, LOWEST, RATE, steps
 
@@ -104,7 +104,7 @@ class Budgets(unittest.TestCase):
     def test_a_released_voice_of_the_other_core_goes_before_a_held_one(self):
         held = [tri(k, 40 + k, 1, 0.1) for k in range(8)]
         tails = [tri(20 + k, 60 + k, 0.05, 0.1, release=2) for k in range(4)]
-        room = f"ceiling {910 + 40 + 6 * 250 + 90}"
+        room = f"ceiling {ALWAYS + COSTS["SECOND"] + 6 * PLAIN + MIX}"
         out = record("other_core", [*held, *tails, *(tri(300 + 20 * k, 70 + k, 0.5) for k in range(4))], 700, (room,))[1]
         self.assertGreaterEqual(len(taken_in(out)), 1)
         self.assertEqual({how for *_, how in taken_in(out)}, {"released"})
@@ -150,7 +150,7 @@ class Failure(unittest.TestCase):
 
     def test_what_no_longer_fits_goes_by_the_usual_rules(self):
         # both cores full of held notes, and some tails: the tails go first, then the oldest of the Part that uses most
-        fits = 910 + 40 + 5 * 250 + 90
+        fits = ALWAYS + COSTS["SECOND"] + 5 * PLAIN + MIX
         held = [tri(k, LOWEST, 1, 0.05, part=1) for k in range(8)]
         tails = [tri(10 + k, LOWEST, 0.05, 0.05, part=1, release=2) for k in range(2)]
         level = 1.18 * FULL * 0.05
@@ -158,8 +158,8 @@ class Failure(unittest.TestCase):
         taken = taken_in(out)
         self.assertEqual([t[3] for t in taken], ["released"] * 2 + ["held"] * 3)
         full, _, after = loads(out)
-        self.assertGreater(min(full), 910)
-        self.assertLessEqual(after[0], fits - 40)
+        self.assertGreater(min(full), ALWAYS)
+        self.assertLessEqual(after[0], fits - COSTS["SECOND"])
         self.assertEqual(after[1], 0)
         self.assertLess(steps(x, 1000, RATE // 2), 10 * (4 * level * 8.18 / RATE + 1.2 * level / 128))
 

@@ -13,7 +13,7 @@
 #define WAITING_ROOM 64u                 /* timed records waiting for their time: at least 64 (protocol.md, section 10) */
 #define VOICES 48u                       /* more than the budget lets sound at once, so that the others can fade meanwhile */
 #define CLOCK_PER_FRAME ((float)PLAT_TICKS_PER_US * 1000000.0f / AUDIO_RATE)   /* clock24 counts in one frame */
-#define MOST_SOUNDING 44u                /* of them. Two cores have room for more of the cheapest */
+#define MOST_SOUNDING 44u                /* of them. The budget has room for more of the cheapest */
 #define SHORTEST 0.001f                  /* s: no part of an envelope is shorter, so that none clicks */
 #define FADE 128u                        /* frames, 3 ms: how a voice ends when another note takes it, or on a panic */
 #define SNAP_CLOCK (20u * 1000u * PLAT_TICKS_PER_US)   /* a block this far from where it was expected: start again */
@@ -253,7 +253,6 @@ static int part_sounds(uint32_t part)
 #define NOTICE (FADE + SHIFT)            /* frames before a note at which the voices it takes begin to fade */
 #define SHIFT 1u                         /* the timeline can still move a note by this, from one block to the next */
 _Static_assert(CEILING == 7500u, "the switch in bench.c starts there too");
-_Static_assert(MOST_SOUNDING * COST_LEAST > CEILING - COST_ALWAYS, "on one core the budget ends before the voices do");
 _Static_assert(COST_SECOND <= COST_ALWAYS, "the first core has the least room");
 _Static_assert(COST_MOST + COST_WHOLE_FUZZ <= CEILING - COST_ALWAYS - COST_SECOND, "the dearest note fits, alone");
 _Static_assert(VOICES <= 256u, "voice.together counts them");
@@ -339,7 +338,7 @@ struct load {
  * among the voices already but has no core yet, or 0. */
 static struct load load_at(uint32_t at, const struct voice *mine)
 {
-    struct load l = {{COST_ALWAYS, 0}, {0}, {0}, 0};
+    struct load l = {{COST_ALWAYS, COST_KEYS}, {0}, {0}, 0};   /* (the second waits for what comes before the voices) */
     uint8_t sounds[PARTS] = {0}, asks[PARTS] = {0}, clean[PARTS] = {0};   /* notes ahead with a fuzz, and without */
     uint8_t shared[CORES][VOICES] = {{0}}, counted[PARTS] = {0};
     uint32_t begins[PARTS];              /* the first frame of the block in which the first note ahead starts, or `at` is */

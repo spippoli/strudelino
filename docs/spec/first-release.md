@@ -294,14 +294,16 @@ Settled on the FM-1 on 2026-12-24:
   found on the way is fixed, also in the simulator only.
 
 **Stage 2**
-- Cost, load and sound on the FM-1 of the new clip, and of `vib`, `penv` and extra envelopes.
-- The real voice budget, whose estimated costs are marked in `firmware/costs.c`, the rule about late blocks, and mixing notes
-  together. Worst blocks were 3 to 13 points above
-  the model.
-- Falling back to one core while playing, and whether the stereo-to-mono change is heard.
-- Which released voice to take, the quietest or the oldest, by ear.
-- The old and the new fuzz on the punk bass: worth another listen on the Device.
-- The analogue output, never used to judge the sound.
+
+Checked on the user's FM-1 on 2026-12-25 ([results](https://github.com/spippoli/strudelino/issues/80)): what every sound,
+filter and effect costs, the reference patterns by ear, and the acid line and trance gate against the browser's. The quietest
+released voice goes first, and the new fuzz stays: by ear neither could be told from the other choice. The analogue output is
+clean. When the second core stops, the music goes on with one. Still open:
+
+- The 75 % ceiling with the measured costs. With the estimated ones, dense songs had late blocks at 75 % and none at 55 %.
+- The rule about late blocks: with it they were fewer, but not none.
+- How much quieter one core is than two: 1 dB in the USB audio of a dense song, but much quieter by ear.
+- The notes on time under a dense song.
 
 **Stage 3**
 - The cost of the delay crossfade, and its length by ear.

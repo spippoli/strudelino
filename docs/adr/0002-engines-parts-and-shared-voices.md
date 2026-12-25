@@ -35,4 +35,5 @@ silent, and the Library says so once per name at each evaluation.
 - The ceiling is what the budget plans. When the work takes longer, each core drops its weakest voice before 90 % of the block has
   gone, by the same rule as for a new note.
 - The load ceiling is 75 % of a core. On the FM-1, on 2026-12-25, blocks were late with it, as the table of costs was partly
-  estimated and too low. The costs are now the measured ones, and the ceiling is to be measured again with them.
+  estimated and too low. With the measured costs, the same day, no block was late in the same songs, with the guard of late
+  blocks or without.

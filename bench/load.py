@@ -8,7 +8,8 @@
                                          voice. Then listen for 8 s more. Two cores again only after a power-off
     --sim                                the simulator instead: the table then says the same as the measures, or the script is wrong
 
-It needs the package that `make package-bench` builds, and the session: close Strudel's tab. MASTER can be low: it changes nothing.
+It needs the package that `make package-bench` builds, and the session: close Strudel's tab. costs and full are silent: their notes
+play at a postgain of 0.003, which costs the same as any other. Only fail is there to be heard.
 The figures go in OUT/WHAT.json too. Shares of a core, or of a block, in %.
 """
 import argparse
@@ -25,6 +26,9 @@ TABLE = {name: (int(cost), how) for name, cost, how in
          re.findall(r"^    X\((\w+), (\d+), (MEASURED|ESTIMATED)\)", (FIRMWARE / "costs.c").read_text(), re.M)}
 
 
+SILENT = {"postgain": 0.003}               # (after the fuzz, which would make a low gain loud again)
+
+
 class Bench:
     def __init__(self, d):
         self.d, self.wrong = d, []
@@ -35,7 +39,7 @@ class Bench:
         at = d.ticks(0.35)
         long = secs + 0.9
         d.play([note(at, c.get("pitch", 45 + k), long, c.get("gain", 0.03), c.get("part", 1), c.get("sound", "sawtooth"),
-                     **{"attack": 0.01, "sustain": 1, "release": 0.01,
+                     **{**SILENT, "attack": 0.01, "sustain": 1, "release": 0.01,
                         **{n: v for n, v in c.items() if n not in ("pitch", "gain", "part", "sound")}}) for k, c in enumerate(notes)])
         while d.ticks(0) < at + 1200:    # (0.3 s after the first: the attack and what turns are over)
             d.wait(0.02)
@@ -69,6 +73,7 @@ def costs(b):
     d.switch("guarded", 0)
     d.wait(0.3)
     print("one core, shares of it in %")
+    d.load()                             # (what was counted before this check)
     idle = b.measure([])["avg"]
     row("nothing playing", idle, ("FIXED", 1), ("KEYS", 1))
     saw = b.each({}, 4, 20)
@@ -137,7 +142,7 @@ SONGS = {
 }
 
 
-def song(b, lines, secs):
+def song(b, lines, secs, level=SILENT):
     """Plays it for secs, and says what the FM-1 measured after the first half second."""
     d = b.d
     base = d.ticks(0.4)
@@ -147,7 +152,7 @@ def song(b, lines, secs):
         now, due = d.ticks(0.25), []
         for k, (part, sound, many, every, long, controls) in enumerate(lines):
             while (at := base + round(turn[k] * every * 4000)) <= now:
-                due += [note(at, 40 + (7 * turn[k]) % 24 + 4 * n, long, 0.1, part, sound, **controls) for n in range(many)]
+                due += [note(at, 40 + (7 * turn[k]) % 24 + 4 * n, long, 0.1, part, sound, **level, **controls) for n in range(many)]
                 turn[k] += 1
         d.play(due)
         d.wait(0.01)
@@ -200,7 +205,7 @@ def fail(b):
         sys.exit("The FM-1 already renders on one core: switch it off and on first")
     lines = [(1, "supersaw", 3, 2.0, 1.9, {"lpf": 2500, "release": 0.4}), (2, "supersaw", 1, 0.25, 0.2, {"release": 0.3})]
     print("both cores, in stereo", flush=True)
-    before = song(b, lines, 8)
+    before = song(b, lines, 8, {})
     start = d.load()
     base = d.ticks(0.4)
     print("now the second core stops", flush=True)

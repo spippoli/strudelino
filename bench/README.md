@@ -54,8 +54,8 @@ The recordings of `delay` are of a room: they are not published.
 
 ## Stage 2: the whole Synth
 
-Issue [#80](https://github.com/spippoli/strudelino/issues/80). Run on 2026-12-25, all but number 7: the results are in the issue. Numbers 1 and 2 are to be
-run again with the costs measured then.
+Issue [#80](https://github.com/spippoli/strudelino/issues/80). Run on 2026-12-25, all but number 7: the results are in the issue.
+Numbers 1 and 2 were run again with the costs measured then.
 
 One install does for all of it: `make -C firmware package-bench` builds `firmware/build/strudelino-bench.fwsc`, the same firmware with
 the switches of `firmware/bench.c`. It is never released. First everything in [Before installing](#before-installing), then
@@ -67,7 +67,7 @@ In this order:
 | | Acceptance criterion | How |
 |--:|---|---|
 | 1 | Every estimated cost | `PY bench/load.py costs OUT`: a minute, nothing to hear. Then correct `firmware/costs.c` and mark the rows `MEASURED` |
-| 2 | Worst block and late blocks at full polyphony, on one core and on two, with the screen and USB active; the guard of late blocks; the mix shared by a Part's notes | `PY bench/load.py full OUT`: three minutes, loud chords, MASTER low. `without the guard` tells whether the 75 % ceiling is right: `late` should stay 0. `with it`, `late` must stay 0 |
+| 2 | Worst block and late blocks at full polyphony, on one core and on two, with the screen and USB active; the guard of late blocks; the mix shared by a Part's notes | `PY bench/load.py full OUT`: three minutes, silent too. `without the guard` tells whether the 75 % ceiling is right: `late` should stay 0. `with it`, `late` must stay 0 |
 | 3 | Reference patterns, stabs and leads, by ear | `PY bench/phrases.py play techno_line techno_stab trance_chords garage_bass rave_stab trance_lead hoover punk_lead grinding_stab wrecked_stab fuzz_saw_lead --times 2` |
 | 4 | The old and the new fuzz on the punk bass | `PY bench/phrases.py blind punk_bass old_fuzz 0 1`: is A or B better, or are they the same? Then open the key |
 | 5 | The acid line and the trance gate, against the browser's | `node bench/strudel.ts acid OUT`, then `gate`: a cycle each in turn. Then MASTER at its top, the computer's volume at 100 %, nothing else playing: `node bench/strudel.ts levels OUT --secs 16` and `analyse.py levels OUT` |

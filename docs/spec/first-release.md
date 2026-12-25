@@ -298,10 +298,9 @@ Settled on the FM-1 on 2026-12-24:
 Checked on the user's FM-1 on 2026-12-25 ([results](https://github.com/spippoli/strudelino/issues/80)): what every sound,
 filter and effect costs, the reference patterns by ear, and the acid line and trance gate against the browser's. The quietest
 released voice goes first, and the new fuzz stays: by ear neither could be told from the other choice. The analogue output is
-clean. When the second core stops, the music goes on with one. Still open:
+clean. When the second core stops, the music goes on with one. With the measured costs the 75 % ceiling holds: no late block in
+20,000, in the two hardest songs on two cores. Still open:
 
-- The 75 % ceiling with the measured costs. With the estimated ones, dense songs had late blocks at 75 % and none at 55 %.
-- The rule about late blocks: with it they were fewer, but not none.
 - How much quieter one core is than two: 1 dB in the USB audio of a dense song, but much quieter by ear.
 - The notes on time under a dense song.
 

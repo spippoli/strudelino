@@ -10,8 +10,8 @@ from test_late import crowd, work
 from test_link import BUILD, Device
 from test_notes import RATE
 
-NAMES = ["ceiling", "take_oldest", "old_fuzz", "guarded", "one_core", "fail_second", "redraw", "limited"]
-FIRSTS = [CEILING, 0, 0, 1, 0, 0, 0, 1]
+NAMES = ["ceiling", "take_oldest", "old_fuzz", "guarded", "one_core", "fail_second", "redraw", "limited", "delay_move"]
+FIRSTS = [CEILING, 0, 0, 1, 0, 0, 0, 1, 20]
 
 
 def switch(name=None, value=0, which=None):
@@ -107,7 +107,7 @@ class Scripts(unittest.TestCase):
                 self.assertAlmostEqual(row["measured"], row["table"], delta=0.03)
         script = (root / "bench" / "load.py").read_text()
         for name in re.findall(r"^    X\((\w+),", (root / "firmware" / "costs.c").read_text(), re.M):
-            self.assertIn(f'"{name}"', script, "measured too")
+            self.assertTrue(f'"{name}"' in script, f"{name} is measured too")
 
 
 class OldFuzz(unittest.TestCase):

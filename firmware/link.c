@@ -30,6 +30,7 @@ enum { R_NOTE = 0x01, R_DUCK = 0x02, R_SETTINGS = 0x03, R_KNOB = 0x04, R_RELEASE
 /* notes.c's, after this file */
 static int notes_wait(uint32_t clock, int at_once, uint32_t part, uint8_t wave, float pitch, float duration,
                       const struct controls *c);
+static int settings_wait(uint32_t clock, int at_once, const struct controls *c);
 static void notes_release(void);
 static void lowpass_knob(uint32_t binding, float hz);   /* lowpass.c's */
 static uint32_t cores_working(void);     /* cores.c's */
@@ -400,30 +401,50 @@ static int records_whole(const uint8_t *p, uint32_t n)
     return 1;
 }
 
+/* When a timed record is due, whose time is `t`: its clock24, and whether that is just over (late, and counted). 0: long over. */
+static int due_at(uint32_t t, uint32_t *clock, int *at_once)
+{
+    uint32_t d = (t - time_now) & TICKS_14;
+    *at_once = d >= 8192u;
+    if (*at_once && 16384u - d > LATE_TICKS) {
+        counters[C_TOO_LATE]++;
+        return 0;
+    }
+    counters[C_LATE] += (uint32_t)*at_once;
+    *clock = time_clock + (*at_once ? 0u : d * CLOCK_PER_TICK);
+    return 1;
+}
+
 /* A note record (section 7): into the waiting room, or dropped and counted. `p` is its payload. */
 static void note(const uint8_t *p, uint32_t length)
 {
-    uint32_t part = p[0], t = get14(p + 1), sound = p[3], pitch = get14(p + 4), duration = get14(p + 6);
-    uint32_t d, now = time_now & TICKS_14;
+    uint32_t part = p[0], t = get14(p + 1), sound = p[3], pitch = get14(p + 4), duration = get14(p + 6), clock;
     struct controls c;
-    int at_once = 0;
+    int at_once;
     counters[C_SKIPPED] += controls_read(&c, p + 8, length - 8u);
     note_read(part, t, sound, pitch, duration, p + 8, length - 8u);
     if (!wave_for(sound) || part < 1u || part > 4u) {
         counters[C_SKIPPED]++;           /* a sound not played yet or unknown, or a Part that is not a synth's */
         return;
     }
-    d = (t - now) & TICKS_14;
-    if (d >= 8192u) {
-        if (16384u - d > LATE_TICKS) {
-            counters[C_TOO_LATE]++;
-            return;
-        }
-        counters[C_LATE]++;
-        at_once = 1, d = 0;
+    if (due_at(t, &clock, &at_once) &&
+        !notes_wait(clock, at_once, part, wave_for(sound), from_kind(K_SMALL, pitch), from_kind(K_TIME, duration), &c))
+        counters[C_FULL]++;
+}
+
+/* A settings record (section 7): the controls of the whole Device that it has, and only those, at its time. */
+static void settings(const uint8_t *p, uint32_t length)
+{
+    struct controls c;
+    uint32_t clock, k;
+    int at_once, time = 0, feedback = 0;
+    counters[C_SKIPPED] += controls_read(&c, p + 2, length - 2u);
+    for (k = 2; k < length; k += 3u) {
+        time |= p[k] == CTL_DELAYTIME, feedback |= p[k] == CTL_DELAYFEEDBACK;
+        counters[C_SKIPPED] += p[k] && p[k] < CTL_DELAYTIME;   /* a note's */
     }
-    if (!notes_wait(time_clock + d * CLOCK_PER_TICK, at_once, part, wave_for(sound), from_kind(K_SMALL, pitch),
-                    from_kind(K_TIME, duration), &c))
+    c.delayfeedback = feedback ? c.delayfeedback : UNSET;
+    if ((time || feedback) && due_at(get14(p), &clock, &at_once) && !settings_wait(clock, at_once, &c))
         counters[C_FULL]++;
 }
 
@@ -462,8 +483,10 @@ static void bundle(const uint8_t *p, uint32_t n)
         case R_KNOB:
             knob(r);
             break;
-        case R_DUCK:
         case R_SETTINGS:
+            settings(r, length);
+            break;
+        case R_DUCK:
             break;                       /* known, and acted on from later stages */
         default:
             counters[C_SKIPPED]++;
@@ -585,11 +608,11 @@ static void note_read(uint32_t part, uint32_t time, uint32_t sound, uint32_t pit
  *   stereo 0|1         supersaws in mono, as with one working core, or in stereo, as with two, then "ok"
  *   cores 1|2          one core from now on, as if the second had failed between two blocks, or both again, then "ok"
  *   core2 WHAT         the second core's next jobs, then "ok". "later": they run after the first core's share, and not before it
- *                      as at the start. "fault N": it stops at the Nth of its straight lines and steps. "misread": it refuses the next,
- *                      "misread_fuzz" the next with fuzzes
+ *                      as at the start. "fault N": it stops at the Nth of its straight lines and steps. "misread": it refuses the
+ *                      next, "misread_fuzz" the next with fuzzes, "misread_effects" with the delay
  *   cores_now          "cores 1" or "cores 2", then "ok"
- *   core2_failed       "failed FRAME voices|fuzzes": the first frame of the block in which the second core failed, in the recording,
- *                      and at what, then "ok"
+ *   core2_failed       "failed FRAME voices|fuzzes|effects": the first frame of the block in which the second core failed,
+ *                      in the recording, and at what, then "ok"
  *   costs              the table of costs.c, a line "cost NAME HUNDREDTHS MEASURED|ESTIMATED" each, then "ok"
  *   ceiling HUNDREDTHS the budget's ceiling from now on, then "ok": high, to hear a sound that takes nobody's voice
  *   load               "load MOST CEILING FIRST SECOND BLOCK": the most that a frame has cost a core since the last time, the

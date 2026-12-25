@@ -55,6 +55,18 @@ class InTime(unittest.TestCase):
                         self.assertEqual(late, 0)
                         self.assertGreater(longest, 6500, "and no more go than need to")
 
+    def test_an_interrupt_does_not_pass_for_slow_work(self):
+        # (on the FM-1 four fuzzes lost voices although no block came near its end: spippoli/strudelino#80)
+        notes = [note(120 * t, 40 + 7 * t % 24 + 4 * n, 0.2, 0.1, part=p, sound="square", fuzz=0.6, lpf=1500, release=0.3)
+                 for t in range(20) for p in (1, 2, 3, 4) for n in range(2)]
+        for cores, how, stall in ((1, ("cores 1",), 400), (2, (), 200)):
+            with self.subTest(cores=cores):
+                _, out = record(f"late_stall_{cores}", notes, 2500, (*how, f"stall {stall}"), end=("work",))
+                longest, late, dropped = work(out)
+                self.assertGreater(longest, 7500, "the budget is full")
+                self.assertLess(longest, IN_TIME)
+                self.assertEqual((late, dropped), (0, 0))
+
     def test_none_goes_once_the_load_is_normal_again(self):
         for cores, how in BOTH:
             with self.subTest(cores=cores):

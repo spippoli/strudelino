@@ -593,6 +593,7 @@ static void note_read(uint32_t part, uint32_t time, uint32_t sound, uint32_t pit
  *   load               "load MOST CEILING FIRST SECOND BLOCK": the most that a frame has cost a core since the last time, the
  *                      ceiling, the most of each core, and of a whole block, in hundredths, then "ok"
  *   slow PERCENT       from now on the work takes that many percent of what costs.c says, then "ok": 100 at the start
+ *   stall HUNDREDTHS   from now on an interrupt takes that much of a block's time after each core's first voice, then "ok"
  *   guard 0            no voice is dropped to be in time from now on, then "ok". 1: again, as at the start
  *   work               "work WORST LATE DROPPED": the longest block since the last time, in hundredths of a percent of its time,
  *                      and the late blocks and dropped voices since the start, then "ok"

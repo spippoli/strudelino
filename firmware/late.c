@@ -4,7 +4,8 @@
  * voices. If what is left would not be ready in time, the weakest voice that it has not rendered yet fades out at once, and
  * another, until it would: one note less, and not a crackle. The effects never give way.
  *
- * What is left is worked out from the costs and from the core's pace: how long a cost really took in the blocks before.
+ * What is left is worked out from the costs and from the core's pace: how long a cost really took in the blocks before, the
+ * fuzzes too, and in this one.
  *
  * And what the "load" readout tells (app_log), for the checks on the FM-1 (bench/README.md). Included by app.c, after cores.c. */
 
@@ -14,7 +15,8 @@
 #define PACE_LEAST 0.25f                 /* a core's pace is never thought faster than this, */
 #define PACE_SPAN 15000.0f               /* and it is learnt over about this much cost: 2 full blocks, or many of a few notes, in */
                                          /* which one interrupt would weigh more than the voices */
-#define PACE_NOW 1000.0f                 /* after this much cost, a block tells its own pace, if slower */
+#define PACE_TRUST 4000.0f               /* a block tells its own pace, if slower, as far as it has done this much cost: sooner, one */
+                                         /* interrupt would pass for slow work, and voices would go for nothing */
 
 static struct {
     uint32_t started;                    /* when this block did, on work_clock */
@@ -41,11 +43,13 @@ static volatile uint8_t figures_asked, figures_given;
 /* The simulator's processor takes as long as costs.c says, times `slow` percent: each core has a clock that its work moves. */
 #ifdef PLAT_HOST
 static uint32_t work_time[CORES], slow = 100, work_worst;
+static uint32_t stall;                   /* hundredths of a percent of a block that an interrupt takes after a core's first voice */
 static uint32_t work_clock(uint32_t core) { return work_time[core]; }
 static void work(uint32_t core, uint32_t frames, uint32_t cost)
 {
     work_time[core] += (uint32_t)((float)cost * (float)frames / (float)APP_BLOCK * (float)slow / 100.0f * (BLOCK_TICKS / 10000.0f));
 }
+static void work_stalls(uint32_t core) { work_time[core] += (uint32_t)((float)stall * (BLOCK_TICKS / 10000.0f)); }
 static void work_together(void)          /* the cores wait for each other */
 {
     work_time[0] = work_time[1] = work_time[0] > work_time[1] ? work_time[0] : work_time[1];
@@ -54,6 +58,7 @@ static void work_together(void)          /* the cores wait for each other */
 #else
 #define work_clock(core) plat_ticks24()
 #define work(core, frames, cost) ((void)0)
+#define work_stalls(core) ((void)0)
 #define work_together() ((void)0)
 #define late_there() plat_xruns()
 #endif
@@ -74,12 +79,11 @@ static float gone(uint32_t core) { return (float)(work_clock(core) - due.started
 static int at_risk(uint32_t core, float left, float done, uint32_t begun)
 {
     float p = pace[core];
-    if (done > PACE_NOW)                 /* (the first block of slower work: the blocks before did not tell) */
-        p = fm_maxf(p, (float)(work_clock(core) - begun) * (10000.0f / BLOCK_TICKS) / done);
+    p = fm_maxf(p, ((float)(work_clock(core) - begun) * (10000.0f / BLOCK_TICKS) + p * PACE_TRUST) / (done + PACE_TRUST));
     return guarded && !due.lost && gone(core) + (fm_maxf(left, 0.0f) + due.after) * p > (float)IN_TIME;
 }
 
-/* A core's voices are ready: they cost this much, and took so long. */
+/* A core's share of a block is ready, voices and fuzzes: it cost this much, and took so long. */
 static void learn_pace(uint32_t core, float cost, float took)
 {
     if (cost > 0.0f && !due.lost)

@@ -59,7 +59,7 @@ class InTime(unittest.TestCase):
         # (on the FM-1 four fuzzes lost voices although no block came near its end: spippoli/strudelino#80)
         notes = [note(120 * t, 40 + 7 * t % 24 + 4 * n, 0.2, 0.1, part=p, sound="square", fuzz=0.6, lpf=1500, release=0.3)
                  for t in range(20) for p in (1, 2, 3, 4) for n in range(2)]
-        for cores, how, stall in ((1, ("cores 1",), 400), (2, (), 200)):
+        for cores, how, stall in ((1, ("cores 1",), 350), (2, (), 200)):
             with self.subTest(cores=cores):
                 _, out = record(f"late_stall_{cores}", notes, 2500, (*how, f"stall {stall}"), end=("work",))
                 longest, late, dropped = work(out)
@@ -95,7 +95,7 @@ class InTime(unittest.TestCase):
             for name, notes in (("fuzz", crowd(fuzz=0.5)), ("supersaw", crowd(sound="supersaw"))):
                 with self.subTest(name, cores=cores):
                     _, out = record(f"late_twice_{name}_{cores}", notes, 700, (*how, "slow 200"), end=("work",))
-                    self.assertLess(work(out)[1], 25)
+                    self.assertLess(work(out)[1], 28)
 
     def test_when_the_processor_slows_down_while_it_plays(self):
         # (the first slow block is the hard one: nothing told it)

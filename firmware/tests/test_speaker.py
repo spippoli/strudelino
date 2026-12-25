@@ -10,8 +10,9 @@ RATE = 44100
 
 class Speaker(unittest.TestCase):
     def outputs(self, name, notes, ms=700, before=(), during=()):
-        """What the output, the USB recording and the app's own render play: (left, right) each, from the same moment."""
-        app, _ = record(name, notes, ms, ("wav out.wav", "usb_rec usb.wav", *before), during=during, end=("usb_recstop", "wavstop"))
+        """What the output, the USB recording and the app's own render play: (left, right) each, from the same moment. MASTER is
+        at its highest, as the recording is taken before it."""
+        app, _ = record(name, notes, ms, ("master 4096", "wav out.wav", "usb_rec usb.wav", *before), during=during, end=("usb_recstop", "wavstop"))
         found = [app]
         for file in ("out.wav", "usb.wav"):
             left, right, _ = sound.read_stereo(BUILD / "sim" / "budget" / name / file)

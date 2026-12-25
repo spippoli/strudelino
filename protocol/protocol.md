@@ -510,6 +510,23 @@ The Library sends these three controls only with a `supersaw`.
 
 The Device plays the sounds of the Synth at Strudel's own balance between them.
 
+**FM** is a sine whose frequency another sine moves, as Strudel's: the other one's is `fmh` times the note's, and it moves the first
+one's by `fm` × `fmh` × the note's frequency each way at most.
+
+- Both start with the note, at the start of their cycles, so that every note sounds the same. With `drift` they start further on
+  by as much, and wander together.
+- `penv` and `vib` move the note and the strength of the FM, and not the other sine, as in Strudel.
+- `fmattack fmdecay fmsustain` are an envelope for `fm`, from nothing to `fm` and to its part `fmsustain`. When `duration` ends it goes to
+  nothing in 0.01 s, Strudel's shortest release. The exponential one starts and ends at 0.001. If `duration` ends before the attack or
+  the decay, they reach the level they would have there, on a curve of their own, as Strudel's do.
+- None of the three is no envelope: `fm` stays still. The Library sends all three or none, completed by Strudel's rule.
+- Another sine above half the Device's rate moves nothing.
+- `fm` of 0, or none, is a sine. The Library sends the size of a negative `fm`, which has the same partials.
+- The controls that the table gives to the Synth only do nothing here.
+
+In the Library a note with an `fm` other than 0 takes this sound whatever its own, with a message if that is not a sine. The noises play
+without `fm`, with a message.
+
 The **pitch envelope** adds semitones to a note's pitch, in lines straight in semitones. As in Strudel, it has two shapes:
 
 - **Without a decay**, which a `pdecay` of 0 says, it starts at `-penv` semitones, so below the note if `penv` is positive,

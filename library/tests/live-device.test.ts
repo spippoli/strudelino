@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { type Browser, chromium } from 'playwright-core';
 import { CONTROLS as CONTROL_IDS, KINDS, note, SOUNDS } from '../src/protocol.ts';
 import { readBundle } from './fake-device.ts';
+import { guideSounds, read, WHOLE, written } from './guide-sounds.ts';
 import * as recording from './recording.ts';
 import { Simulator } from './simulator.ts';
 import { listen, published } from './strudel-page.ts';
@@ -660,6 +661,47 @@ test("the guide's kicks turn the Device's notes down, also from the browser", as
     }
     const missing = (await s.log()).filter((line) => line.includes('duck target orbit'));
     assert.ok(missing.length > 0, 'the guide says so');
+    assert.deepEqual(await s.problems(), []);
+    assert.deepEqual(s.errors, []);
+  } finally {
+    await device.stop();
+  }
+});
+
+test("the guide's whole sounds are those that the firmware's tests play and measure", async () => {
+  const sounds = guideSounds();
+  assert.equal(sounds.length, 17);
+  assert.ok(written(await read(browser, sounds)) === readFileSync(WHOLE, 'utf8'), 'the guide changed: npm run guide-sounds, then the firmware tests');
+});
+
+/** A record's controls, three bytes each, as pairs of a control and its value in steps. */
+const inSteps = (controls: number[]) =>
+  controls.flatMap((id, i) => (i % 3 ? [] : [id * 1000, controls[i + 1]! * 128 + controls[i + 2]!])); // (another control is never a step away)
+
+test("the guide's whole sounds reach the Device, each with all its notes", async () => {
+  const whole = JSON.parse(readFileSync(WHOLE, 'utf8'));
+  const device = new Simulator();
+  try {
+    const s = await strudel(device);
+    await s.evaluate(`${LOAD}${A2}.lino()`);
+    await s.connected();
+    for (const { name, code } of guideSounds()) {
+      await s.evaluate(LOAD + code);
+      await wait(1000); // (notes already sent before the evaluation)
+      const from = device.time;
+      await wait(2300); // (more than a cycle: 1.4 to 1.8 s)
+      // (which Part a Block gets depends on the ones before)
+      const heard = sent(device, s.index, from).map((n) => [Number(n.part > 0), n.sound, n.pitch * 128, n.duration, ...inSteps(n.controls)]);
+      const known = whole[name].notes.map(([, part, sound, pitch, duration, { gain, ...others }]: any) => {
+        const controls = gain === 0.8 ? others : { gain, ...others }; // (the Library leaves out what the Device plays anyway)
+        const record = readBundle([0xf0, 0x7d, 0x55, 0x10, 0, 0, 0, ...note({ part, time: 0, sound, pitch, duration, controls }), 0, 0xf7]).notes[0]!;
+        return [Number(part > 0), record.sound, record.pitch, record.duration, ...inSteps(record.controls)];
+      });
+      assert.ok(heard.length >= 2, `${name}: ${heard.length} notes`);
+      for (const n of heard) // (whole.json has five digits of each number: the last step can differ)
+        assert.ok(known.some((k: number[]) => k.length === n.length && k.every((x, i) => Math.abs(x - n[i]!) <= 1)), `${name}: ${n} is not in whole.json`);
+      assert.equal(await s.evalError(), undefined, name);
+    }
     assert.deepEqual(await s.problems(), []);
     assert.deepEqual(s.errors, []);
   } finally {

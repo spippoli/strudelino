@@ -76,15 +76,42 @@ static uint32_t sends_cost(uint32_t mask)
     return cost;
 }
 
-/* What the effects cost the core that has most of them: with two cores they are shared out, and one waits for the other. */
-static uint32_t effects_cost(uint32_t mask, int two)
+/* The last things that two cores share out: the fuzzes that no effect waits for, as they send nothing, the effects, and the drum
+ * Part's saturation, which stays on the first. The least that the core with more of them can have: neither waits long for the
+ * other. fuzz: what each of the `dry` ones costs. */
+static uint32_t last_cost(uint32_t dry, uint32_t fuzz, uint32_t drums, const uint32_t *effect)
 {
-    uint32_t e, cost = 0;
-    for (e = 0; e < SENDS; e++) {
-        uint32_t one = mask >> e & 1u ? effect_cost[e] : 0u;
-        cost = !two ? cost + one : one > cost ? one : cost;
-    }
-    return cost;
+    uint32_t best = 0xFFFFFFFFu, mine, mask, e;
+    for (mine = 0; mine <= dry; mine++)
+        for (mask = 0; mask < 1u << SENDS; mask++) {
+            uint32_t one = drums + (dry - mine) * fuzz, two = mine * fuzz;
+            for (e = 0; e < SENDS; e++)
+                *(mask >> e & 1u ? &two : &one) += effect[e];
+            one = one > two ? one : two;
+            best = one < best ? one : best;
+        }
+    return best;
+}
+
+/* How many of the dry fuzzes go with the ones that send, before the rest: one, when else a core would do nothing meanwhile. All of
+ * them if nothing comes after. */
+static uint32_t dry_before(uint32_t wet, uint32_t dry, uint32_t effects, int drums)
+{
+    return !effects && !drums ? dry : (wet & 1u) && dry ? 1u : 0u;
+}
+
+/* What a core does after the voices, or waits for: `wet` fuzzes that send, `dry` ones that do not, the effects of a mask and the
+ * drum Part. out: what the dearest fuzz costs after it, its sends and its duck. */
+static uint32_t after_voices(uint32_t wet, uint32_t dry, uint32_t out, uint32_t effects, int drums, int two)
+{
+    uint32_t e, before, effect[SENDS], all = 0;
+    for (e = 0; e < SENDS; e++)
+        all += effect[e] = effects >> e & 1u ? effect_cost[e] : 0u;
+    if (!two)
+        return (wet + dry) * (COST_WHOLE_FUZZ + out) + all + (drums ? COST_DRUMS : 0u);
+    before = dry_before(wet, dry, effects, drums);
+    return (wet + before + 1u) / 2u * (COST_WHOLE_FUZZ + out) +
+           last_cost(dry - before, COST_WHOLE_FUZZ + COST_DUCK, drums ? COST_DRUMS : 0u, effect);
 }
 
 /* the dearest voice, with its own way into the mix */

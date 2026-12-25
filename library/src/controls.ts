@@ -5,6 +5,7 @@
 // To play one more control: a rule in PLAYED, and its name out of PLANNED.
 
 import { LONGEST, SYNC } from './effects.ts';
+import { isDrum } from './notes.ts';
 import type { SoundName } from './protocol.ts';
 
 /** Strudel's gain curve, which setGainCurve() sets: it is applied to each level on its own. */
@@ -21,6 +22,8 @@ interface Rule {
   from: readonly string[];
   /** Their numbers, undefined for those not set, into the Device's controls. undefined: the defaults, nothing to send. */
   to(values: (number | undefined)[], curve: Curve, cps: number): Record<string, number> | undefined;
+  /** The drums have these controls too, or only they. A rule without it is for the other sounds: on a drum they are named, and not sent. */
+  drums?: 'too' | 'only';
   /** the one sound that has them: on another, they are named and not sent */
   only?: SoundName;
   /** the names that a control takes, in the order of Strudel's numbers for them, which it takes too */
@@ -47,10 +50,17 @@ const PLAYED: readonly Rule[] = [
       const level = Math.max(0, curve(postgain));
       return level === 1 ? undefined : { postgain: level };
     },
+    drums: 'too',
   },
   {
     from: ['pan'], // (0.5 too: the centre is 3 dB below no pan)
     to: ([pan]) => (pan === undefined ? undefined : { pan }),
+    drums: 'too',
+  },
+  {
+    from: ['decay'], // (a sample's envelope in Strudel, with a sustain of 0.001 when there is a decay)
+    to: ([decay]) => (decay === undefined ? undefined : { decay: Math.max(decay, 0.001) }),
+    drums: 'only',
   },
   {
     from: ['attack', 'decay', 'sustain', 'release'],
@@ -238,6 +248,13 @@ function word(value: unknown, words: readonly string[]): number | undefined {
 const list = (words: readonly string[]) => `${words.slice(0, -1).join(', ')} or ${words.at(-1)}`;
 
 const RULED = new Set(PLAYED.flatMap((rule) => rule.from));
+const ON_DRUMS = PLAYED.filter((rule) => rule.drums);
+const ON_NOTES = PLAYED.filter((rule) => rule.drums !== 'only');
+
+/** The Kits, the sets of drum sounds that `bank` chooses, in the order of their numbers. */
+const KITS = ['techno'];
+/** What a drum has not, although other sounds do and the rest of the Library reads it. */
+const PITCH = ['note', 'freq', 'octave'];
 
 /**
  * The Device's controls of a note of this sound besides its gain, and what to say of those it does not play. The note
@@ -258,7 +275,7 @@ export function controls(value: Record<string, unknown>, curve: Curve = linear, 
     const written = RENAMED.get(name) ?? name;
     if (v === undefined) return v;
     if (name === 'fmi' && v && sound && sound !== 'fm') {
-      messages.push({ key: 'no fm', message: 'The Device does not play fm on noises and drums: those notes play without it.' });
+      messages.push({ key: 'no fm', message: 'The Device does not play fm on noises: those notes play without it.' });
       return undefined;
     }
     if (only && only !== sound) {
@@ -273,7 +290,9 @@ export function controls(value: Record<string, unknown>, curve: Curve = linear, 
     messages.push({ key: `invalid ${written}`, message: `${written} takes ${taken ? list(taken) : 'a number'}, not "${String(value[name])}": the notes play without it.` });
     return undefined;
   };
-  const played: Record<string, number> = Object.assign({}, ...PLAYED.map((rule) => rule.to(rule.from.map((name) => read(name, rule)), curve, cps)));
+  const drum = !!sound && isDrum(sound);
+  const rules = drum ? ON_DRUMS : ON_NOTES;
+  const played: Record<string, number> = Object.assign({}, ...rules.map((rule) => rule.to(rule.from.map((name) => read(name, rule)), curve, cps)));
   if (played.delaytime! > LONGEST) {
     messages.push({ key: 'longest delay', message: `The Device's delay is at most ${LONGEST} second long: a longer delaytime plays as ${LONGEST}.` });
     played.delaytime = LONGEST;
@@ -281,6 +300,18 @@ export function controls(value: Record<string, unknown>, curve: Curve = linear, 
   const carrier = String(value.s ?? 'triangle').toLowerCase(); // (Strudel's default)
   if (sound === 'fm' && !['sine', 'sin'].includes(carrier)) {
     messages.push({ key: 'fm sine', message: `The Device plays fm with sines: notes with fm and another sound, as "${carrier}", play with a sine.` });
+  }
+  if (drum) {
+    const has = new Set(rules.flatMap((rule) => rule.from));
+    for (const key of [...PITCH, ...RULED]) {
+      if (value[key] === undefined || value[key] === null || has.has(key)) continue;
+      const name = RENAMED.get(key) ?? key;
+      messages.push({ key: `drums ${name}`, message: `The Device does not play ${name} on drums: the hits play without it.` });
+    }
+    const bank = value.bank;
+    if (bank !== undefined && bank !== null && !KITS.includes(String(bank).toLowerCase())) { // (Strudel's banks have no capitals either)
+      messages.push({ key: `bank ${String(bank)}`, message: `The Device has no Kit "${String(bank)}": its drums play with ${KITS[0]}.` });
+    }
   }
   for (const [key, v] of Object.entries(value)) {
     if (v === undefined || v === null || RULED.has(key) || NOT_SOUND.has(key) || /^[_^]/.test(key)) continue;

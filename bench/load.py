@@ -2,8 +2,8 @@
 """What the Synth costs on the FM-1, against the table in firmware/costs.c, and its worst blocks when it is full.
 
     uv run --with mido --with python-rtmidi python bench/load.py costs OUT    every row of the table, on one core. A minute
-    ... load.py full OUT                 dense songs on one core and on two, without the guard of late blocks and with it, while the
-                                         screen draws, the USB audio is recorded and 100 frames a second arrive. Three minutes
+    ... load.py full OUT                 dense songs on one core and on two, some with everything on, without the guard of late blocks and with it, while the
+                                         screen draws, the USB audio is recorded and 100 frames a second arrive. Six minutes
     ... load.py fail OUT                 a chord and an arpeggio of supersaws: after 8 s the second core stops in the middle of a
                                          voice. Then listen for 8 s more. Two cores again only after a power-off
     --sim                                the simulator instead: the table then says the same as the measures, or the script is wrong
@@ -20,6 +20,7 @@ import sys
 from pathlib import Path
 
 from device import device, FIRMWARE
+import dense_songs
 from protocol import duck, note
 
 TABLE = {name: (int(cost), how) for name, cost, how in
@@ -185,21 +186,47 @@ SONGS = {
     "four fuzzes": [(p, "square", 2, 0.12, 0.2, {"fuzz": 0.6, "lpf": 1500, "release": 0.3}) for p in (1, 2, 3, 4)],
     "every control": [(p, "supersaw", 2, 0.13, 0.25, {"lpf": 2000, "ftype": 1, "hpf": 200, "bpf": 900, "distort": 1, "vib": 5, "penv": 3,
                                                        "release": 0.3}) for p in (1, 2)],
+    # everything on: drums, FM, effects, fuzz and ducking (firmware/tests/dense_songs.py)
+    **{f"dense {name}": name for name in dense_songs.SONGS},
 }
+
+
+def coming(lines, level):
+    """What plays, one record after the other, for ever: when, in ticks from the start, and the record for a Device time. lines: as
+    above, or the name of a dense song."""
+    turn = 0
+    while isinstance(lines, str):
+        for at, part, *n in dense_songs.SONGS[lines]:
+            when = round(4000 * (turn * dense_songs.seconds(lines) + at))
+            if part == "duck":
+                yield when, lambda at, n=n: duck(at, *n)
+            else:
+                sound, pitch, duration, c = n
+                c = {"gain": 0.8, **c, **level}
+                yield when, lambda at, n=(pitch, duration), c={"part": part, "sound": sound, **c}: note(at, *n, **c)
+        turn += 1
+    turns = [0] * len(lines)
+    while True:
+        k = min(range(len(lines)), key=lambda k: turns[k] * lines[k][3])
+        part, sound, many, every, long, controls = lines[k]
+        for n in range(many):
+            pitch = 40 + (7 * turns[k]) % 24 + 4 * n
+            yield round(turns[k] * every * 4000), lambda at, n=(pitch, long, 0.1, part, sound), c={**level, **controls}: note(at, *n, **c)
+        turns[k] += 1
 
 
 def song(b, lines, secs, level=SILENT):
     """Plays it for secs, and says what the FM-1 measured after the first half second."""
     d = b.d
     base = d.ticks(0.4)
-    turn = [0] * len(lines)
+    records = coming(lines, level)
+    after, record = next(records)
     started = None
     while d.ticks(0) < base + secs * 4000:
         now, due = d.ticks(0.25), []
-        for k, (part, sound, many, every, long, controls) in enumerate(lines):
-            while (at := base + round(turn[k] * every * 4000)) <= now:
-                due += [note(at, 40 + (7 * turn[k]) % 24 + 4 * n, long, 0.1, part, sound, **level, **controls) for n in range(many)]
-                turn[k] += 1
+        while base + after <= now:
+            due.append(record(base + after))
+            after, record = next(records)
         d.play(due)
         d.wait(0.01)
         if started is None and d.ticks(0) > base + 2000:
@@ -221,12 +248,12 @@ def full(b, simulated, secs):
     recording = recorder(simulated)
     d.switch("redraw", 1)
     print("each song: the average and the worst block, late blocks and dropped voices\n"
-          f"  {'':16}{'':10}{'without the guard':>26}{'with it':>30}")
+          f"  {'':18}{'':10}{'without the guard':>26}{'with it':>30}")
     try:
         for cores in (1, 2):
             d.switch("one_core", 2 - cores)
             for name, lines in SONGS.items():
-                text = f"  {name:16}{cores} core{'s' if cores > 1 else ' '}  "
+                text = f"  {name:18}{cores} core{'s' if cores > 1 else ' '}  "
                 for guarded in (0, 1):
                     d.switch("guarded", guarded)
                     r = song(b, lines, secs)

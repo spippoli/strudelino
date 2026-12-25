@@ -132,14 +132,17 @@ class Failure(unittest.TestCase):
 
     def test_not_one_bit_of_the_block_changes(self):
         # wherever it stops, with everything that its voices can change: the low-passes and distortions of both sides, supersaws
-        # on their way to mono and back, as their Part's fuzz comes and goes, notes with a place of their own, and the fuzzes
+        # on their way to mono and back, as their Part's fuzz comes and goes, notes with a place of their own, the fuzzes, those that
+        # the effects wait for too, the effects, and the drum Part
         turning = [note(100 * k, 50 + k, 0.25, 0.2, part=3, sound="supersaw", lpf=2000, distort=0.5, hpf=100, **({"fuzz": 0.5} if k % 2 else {}))
                    for k in range(8)]
-        notes = sorted([n for n in song() if n[0] < 700] + turning, key=lambda n: n[0])
+        sending = [note(90 * k, 40 + k, 0.08, 0.2, part=4, sound="sawtooth", fuzz=0.4, delay=0.4, delaytime=0.05, room=0.3) for k in range(8)]
+        hits = [note(110 * k, 0, 0, 0.3, part=0, sound="bd" if k % 2 else "sd", room=0.2) for k in range(7)]
+        notes = sorted([n for n in song() if n[0] < 700] + turning + sending + hits, key=lambda n: n[0])
         whole, _ = record("exact", notes, 800, (FREE,))
         first, where = RATE * START_MS // 1000, set()
-        for ms, all_of in ((300, 40), (306, 40), (420, 120)):   # (every step of a block, at one time)
-            for n in (*range(1, all_of), *range(all_of, 170, 6)):
+        for ms, all_of in ((300, 110), (306, 40), (420, 120)):   # (every step of a block, at one time)
+            for n in (*range(1, all_of), *range(all_of, 220, 6)):
                 with self.subTest(ms=ms, step=n):
                     x, out = record("exact_fails", notes, 800, (FREE,), during=[(ms, f"core2 fault {n}")], end=("core2_failed",))
                     at, what = re.search(r"failed (\d+) (\w+)", out).groups()
@@ -147,7 +150,7 @@ class Failure(unittest.TestCase):
                     self.assertGreater(end, RATE * ms // 1000)
                     self.assertTrue(all(p[:end] == q[:end] for p, q in zip(x, whole)), f"the block at {at} is not whole")
                     where.add(what)
-        self.assertEqual(where, {"voices", "fuzzes", "effects"})
+        self.assertEqual(where, {"voices", "fuzzes", "last"})
 
     def test_in_the_middle_of_the_fuzzes(self):
         # two Parts with a fuzz and one note each: the second core has one voice and one fuzz, and refuses the fuzz

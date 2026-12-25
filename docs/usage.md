@@ -617,16 +617,21 @@ note("a1*8").s("sawtooth").vowel("a").lino()
 
 There is no fixed number. All Parts share the Device's processor, and a rich note uses more of it than a plain one:
 
-| Notes of one Block | About how many at once | On [one core](#one-core) |
-|---|--:|--:|
-| `sawtooth` | 44, the most | 27 |
-| `supersaw` | 14 | 8, in mono |
-| `sawtooth` with `lpf` | 12 | 6 |
-| `supersaw` with `lpf` | 4 | 4, in mono |
+| Notes of one Block | About how many at once | With `delay`, `room` and five drums at once | On [one core](#one-core) | On one core, with all that |
+|---|--:|--:|--:|--:|
+| `sawtooth` | 44, the most | 39 | 26 | 15 |
+| FM | 39 | 30 | 20 | 11 |
+| `supersaw` | 14 | 11 | 8, in mono | 4 |
+| `sawtooth` with `lpf` | 12 | 9 | 6 | 3 |
+| FM with `lpf` | 10 | 9 | 5 | 3 |
+| `supersaw` with `lpf` | 4 | 4 | 4, in mono | 2 |
 
 Each other filter, `distort`, `vib` and `penv` takes a little more, and `fuzz` as much as a few plain notes, once for its
-whole Part. A drum hit takes as much as two to five plain notes while it sounds, by our estimate. The other numbers come from what each part of a note takes on an FM-1, measured on 2026-12-25. They can still change
-a little: how much of the processor the notes may use is not final.
+whole Part: less on two cores, if that Part has no `delay` and no `room`. The numbers come from what each part of a note takes on an
+FM-1, measured on 2026-12-25. What FM, drums, `delay` and `room` take is our estimate, still to be measured.
+
+In our densest test songs, with drums, four Parts and every effect, a fifth to a third of the notes make way before their end on two
+cores, and a third to a half on one. The effects never do: an echo or a reverb always goes on to its end.
 
 **When there is no room, a new note still plays**, and others make way for it: first those already released, the quietest
 first, then the oldest of the Part that uses most. They fade in 3 ms, without a click. So in a dense

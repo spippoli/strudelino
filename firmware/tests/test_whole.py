@@ -13,7 +13,7 @@ def lost(name):
     log = render(OUT / "whole" / f"{name}.wav", whole_phrase(WHOLE[name]["notes"], seconds), {}, FIRST + seconds + 0.1, budget=("cores 2",),
                  end=("taken", "work")).with_suffix(".log").read_text().splitlines()
     taken = [line.split()[-1] for line in log if line.startswith("taken")]
-    assert len(taken) < 256, "the simulator keeps no more: some are missing"
+    assert len(taken) < 1024, "the simulator keeps no more: some are missing"
     late, dropped = next(line.split()[2:] for line in log if line.startswith("work"))
     return taken.count("held"), int(late), int(dropped)
 

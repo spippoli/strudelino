@@ -299,13 +299,15 @@ Measured on the user's FM-1 on 2026-12-25 ([results](https://github.com/spippoli
 filter and effect costs. With those costs the 75 % ceiling holds, and it is confirmed with the user: no late block in 20,000, in
 the two hardest songs on two cores. Under a dense song no note in 14,400 was missing, and after the first minute they stayed
 within 1.3 ms, on two cores, with a heavy page and on one core. When the second core stops, the music goes on with one. A dense
-song is then 1 dB quieter, and a chord that fits is as loud. Still open:
+song is then 1 dB quieter, and a chord that fits is as loud.
 
-- Everything by ear. It was judged that day, and nothing was found wrong, but through headphones without a ground contact: what is
-  equal on both sides, as most sounds are, was largely cancelled. To hear again: the reference patterns, stabs and leads, the old
-  and the new fuzz on the punk bass, which released voice to take, the acid line and the trance gate against the browser's, the
-  change to one core, and the analogue output with its noise.
-- Whether the missing contact is in the headphones or in the FM-1's socket.
+By ear, the same day, through the USB audio: the reference patterns, stabs and leads are fine. Neither the old and the new fuzz on
+the punk bass, nor the quietest and the oldest released voice, could be told apart: the new fuzz and the quietest stay. The acid
+line and the trance gate sound as the browser's, the acid line 3.6 dB quieter. The change to one core has no click. Still open:
+
+- The analogue output, with its noise. On this FM-1 what is equal on both sides is almost lost there, with two pairs of headphones
+  and a speaker, as when the ground contact is missing. Whether it is the socket, or something the firmware leaves out, is not known.
+- What the analogue output does in the one late block when the second core stops.
 - The first 40 seconds after play: up to 12 ms off in these recordings, more than the 6 ms of 2026-12-24.
 
 **Stage 3**

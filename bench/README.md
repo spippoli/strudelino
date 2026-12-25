@@ -54,8 +54,8 @@ The recordings of `delay` are of a room: they are not published.
 
 ## Stage 2: the whole Synth
 
-Issue [#80](https://github.com/spippoli/strudelino/issues/80). Run on 2026-12-25: the results are in the issue. What was
-judged by ear is to be heard again, with other headphones.
+Issue [#80](https://github.com/spippoli/strudelino/issues/80). Run on 2026-12-25: the results are in the issue. All but
+number 8, as the FM-1's socket seems to have no ground contact.
 Numbers 1 and 2 were run again with the costs measured then.
 
 One install does for all of it: `make -C firmware package-bench` builds `firmware/build/strudelino-bench.fwsc`, the same firmware with
@@ -76,6 +76,16 @@ In this order:
 | 7 | The notes on time under load | MASTER at a quarter or more, and then not moved: the notes are hardly heard, as they go on for half an hour. `node bench/strudel.ts clicks OUT --dense --secs 600`, again with `--heavy`, and again after `PY bench/tell.py set one_core 1`. Then `analyse.py clicks`, against the figures of stage 1. `set one_core 0` |
 | 8 | The analogue output, and its noise | Headphones or speakers on the FM-1: silence with MASTER at its top, then low, then `PY bench/phrases.py play sine garage_bass`, for hum, hiss, and whistles that change with the sound. First of all the checks by ear: a note with `pan(0)` must be heard on the left only. If it is on both sides, the plug has no ground contact, and what is equal on both sides is lost |
 | 9 | From two cores to one while playing | The change by itself: `node bench/strudel.ts gate OUT`, and `PY bench/tell.py set one_core 1`, then `0`, a few times. Then a real failure: `PY bench/load.py fail OUT`. No silence; is the change heard? |
+
+To hear the FM-1 without its socket, through the computer's headphones, about 0.2 s late:
+
+```sh
+arecord -q -D hw:CARD=FM1,DEV=0 -f S16_LE -r 44100 -c 2 -t raw --buffer-time=200000 |
+  pacat --playback --raw --rate=44100 --channels=2 --format=s16le --latency-msec=150
+```
+
+It takes the USB recording, so not together with `load.py full`, `clicks` or `levels`. With `acid` and `gate` that delay leaves a
+gap at each change, which is not the FM-1's.
 
 Number 9 is the last one, as after `load.py fail` the FM-1 stays on one core until it is switched off. `PY bench/tell.py show` tells
 how the switches are, and `set reset` puts them back.

@@ -1013,6 +1013,58 @@
       }
     },
     {
+      "name": "a distorted kick, a hat through the high-pass, a clap into the delay and the reverb",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 0B 01 00 0E 00 1F 20 20 00 00 00 00 26 02 00 27 20 00 01 00 0E 00 1F 20 22 00 00 00 00 12 69 29 28 20 00 01 00 1A 00 1F 20 24 00 00 00 00 2A 20 00 2B 10 00 2C 4C 35 2D 10 00 2E 67 5E 2F 00 01 44 F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 11,
+        "records": [
+          {
+            "record": "note",
+            "part": 0,
+            "time": 4000,
+            "sound": "bd",
+            "pitch": 0,
+            "duration": 0,
+            "controls": {
+              "distort": 2,
+              "distortvol": 0.5
+            }
+          },
+          {
+            "record": "note",
+            "part": 0,
+            "time": 4000,
+            "sound": "hh",
+            "pitch": 0,
+            "duration": 0,
+            "controls": {
+              "hpf": 6000,
+              "shape": 0.5
+            }
+          },
+          {
+            "record": "note",
+            "part": 0,
+            "time": 4000,
+            "sound": "cp",
+            "pitch": 0,
+            "duration": 0,
+            "controls": {
+              "delay": 0.5,
+              "room": 0.25,
+              "delaytime": 0.375,
+              "delayfeedback": 0.25,
+              "roomsize": 4,
+              "kit": 1
+            }
+          }
+        ]
+      }
+    },
+    {
       "name": "a kick ducks orbits 2 and 3",
       "direction": "to device",
       "bytes": "F0 7D 55 10 24 34 0A 01 00 08 00 0F 50 20 00 00 00 00 02 00 07 0F 50 02 45 14 3F 7F 02 00 07 0F 50 03 45 14 20 00 21 F7",

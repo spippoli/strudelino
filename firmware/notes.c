@@ -117,7 +117,7 @@ static struct effects_note effects_note(const struct controls *c)
  * nothing in a straight line; and it ends after `duration`, if there is one, or by itself. */
 static void drum_note(struct sound *s, const struct controls *c, uint8_t wave, float duration)
 {
-    const float send[SENDS] = {0};
+    const float send[SENDS] = {[S_DELAY] = c->delay, [S_ROOM] = c->room};
     const struct drum_sound *drum;
     float length;
     wave = drum_wave(wave, (uint32_t)c->kit);
@@ -125,11 +125,15 @@ static void drum_note(struct sound *s, const struct controls *c, uint8_t wave, f
     *s = (struct sound){.wave = wave, .step = 440.0f / AUDIO_RATE, .release = frames_of(0.01f)};
     s->hold = (uint32_t)((duration > 0.0f ? fm_minf(duration, length) : length) * AUDIO_RATE + 0.5f);
     s->decay = c->decay >= 0.0f ? frames_of(c->decay) : 0.0f;
-    s->level = c->gain * c->postgain * DRUM_UNIT;
+    s->highband.high = c->hpf > 0.0f;
+    if (s->highband.high)                /* (at its own rate, and without hpq) */
+        s->highband.high_at = two_poles(c->hpf, fm_db2lin(-1.0f), AUDIO_RATE * (float)drum_rate(drum));
+    drum_distort(&s->distort, c, drum);
+    s->level = (s->distort.on ? 1.0f : c->gain) * c->postgain * DRUM_UNIT;   /* (the distortion has applied the gain) */
     s->loud = 0.75f * c->gain * c->postgain * drum->level;   /* (about, beside a note of the Synth) */
     s->place = place_for(c->pan, 0, 0.0f, send);
     s->effects = effects_note(c);
-    s->cost[0] = s->cost[1] = (uint16_t)drum_cost(wave);
+    s->cost[0] = s->cost[1] = (uint16_t)drum_cost(wave, s->highband.high, s->distort.on);
 }
 
 static void slide_note(struct slide *s, const struct controls *c, uint8_t wave)
@@ -539,7 +543,6 @@ static float left_of(const struct voice *v)
 
 /* Is it released at frame `at`? Also one whose note ends about then, as the note before in a line does, but not one that has
  * hardly begun: the notes of a very short chord would take each other. And the tail of a drum, which nobody misses. */
-#define DRUM_TAIL 0.1f
 static int released_by(const struct voice *v, uint32_t at)
 {
     return left_of(v) < DRUM_TAIL || v->stage == V_RELEASE || (!v->ahead && v->held > FADE && seen.release[v - voices] <= at + FADE);
@@ -862,13 +865,14 @@ static int take_sides(struct sides_used *used, struct voice *v)
 {
     const struct sound *s = &v->sound;
     uint32_t n = has_sides(s->wave) ? 2u : 1u;   /* (one in mono can go to stereo at any time) */
-    if (!sides_take(used, &v->sides, s->lowpass.on ? n : 0u, s->distort.on ? n : 0u, is_drum(s->wave)))
+    int drum = is_drum(s->wave);          /* (its filters are in its hit) */
+    if (!sides_take(used, &v->sides, s->lowpass.on ? n : 0u, s->distort.on && !drum ? n : 0u, drum))
         return 0;
     if (s->lowpass.on)
         lowpass_start(&lowpasses[v->sides.lowpass[0]], &s->lowpass);
-    if (s->distort.on)
+    if (s->distort.on && !drum)
         distort_start(&distorts[v->sides.distort[0]]);
-    if (is_drum(s->wave))
+    if (drum)
         drum_start(&hits[v->sides.hit], s->wave, v->serial);
     return 1;
 }
@@ -1017,8 +1021,9 @@ static void drum_render(struct desk *d, struct voice *v, uint32_t i, uint32_t fr
     for (; i < frames && v->stage != V_FREE; i += n) {
         core2_step();
         n = frames - i < 2u * DRUM_FRAMES ? frames - i : 2u * DRUM_FRAMES;
-        drum_run(&hits[v->sides.hit], wave, n);
-        n = voice_fade(v, i, levels, 0, voice_levels(v, levels, n));
+        n = voice_levels(v, levels, n);
+        drum_run(&hits[v->sides.hit], &s->highband, &s->distort, wave, levels, n);
+        n = voice_fade(v, i, levels, 0, n);
         spend(d, i, n, s->cost[0]);
         work(d != desks, n, s->cost[0]);
         for (k = 0; k < n; k++)

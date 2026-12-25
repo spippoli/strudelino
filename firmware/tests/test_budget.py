@@ -23,6 +23,7 @@ COSTS = {name: int(cost) for name, cost in re.findall(r"^    X\((\w+), (\d+), ",
 ALWAYS = COSTS["FIXED"] + COSTS["KEYS"] + COSTS["LIMITER"]            # what the first core pays with nothing playing
 PLAIN = COSTS["VOICE"] + COSTS["TRIANGLE"]         # a triangle, without its way into the mix, which is
 MIX = COSTS["MIX"]
+WAY = MIX + COSTS["DUCK"]                          # and the budget plans it as if the orbit went down at any time
 LOW = COSTS["LOWPASS"] + COSTS["TWICE"] + 2 * COSTS["CLIP"]   # the default low-pass, whole
 START_MS = 500                                     # the notes' time 0
 STEADY = {"drift": 0, "attack": 0.001, "decay": 0.001, "sustain": 1, "release": 0.01}
@@ -172,7 +173,7 @@ class NeverPastTheCeiling(unittest.TestCase):
 
 # The ceiling at which so many triangles of one Part and place fit
 def room_for(voices, places=1):
-    return (f"ceiling {ALWAYS + PLAIN * voices + MIX * places}",)
+    return (f"ceiling {ALWAYS + PLAIN * voices + WAY * places}",)
 
 
 tri = functools.partial(note, sound="triangle")
@@ -200,7 +201,7 @@ class WhoGivesWay(unittest.TestCase):
         # two filtered supersaws cost more than four triangles
         notes = [*(tri(k, 50 + k, 1) for k in range(4)), *(note(10 + k, 40 + k, 1, part=2, sound="supersaw", lpf=900) for k in range(2)),
                  tri(200, 60, 0.3, part=3)]
-        taken = play("by_cost", notes, 600, (f"ceiling {ALWAYS + 4 * PLAIN + 2 * (COSTS["VOICE"] + 5 * COSTS["SAWTOOTH"] + LOW) + 2 * MIX}",))[2]
+        taken = play("by_cost", notes, 600, (f"ceiling {ALWAYS + 4 * PLAIN + 2 * (COSTS["VOICE"] + 5 * COSTS["SAWTOOTH"] + LOW) + 2 * WAY}",))[2]
         self.assertEqual([t[:2] for t in taken], [(2, 40)])
 
     def test_a_note_that_ends_as_the_new_one_starts_counts_as_released(self):
@@ -223,8 +224,8 @@ class WhoGivesWay(unittest.TestCase):
     def test_only_as_many_as_needed(self):
         notes = [*(tri(k, 50 + k, 1) for k in range(6)), note(200, 60, 0.3, part=2, sound="sawtooth", lpf=900)]
         # a filtered note and its way into the mix, for some of six triangles
-        needs = COSTS["VOICE"] + COSTS["SAWTOOTH"] + LOW + MIX
-        taken = play("needed", notes, 600, (f"ceiling {ALWAYS + 6 * PLAIN + MIX}",))[2]
+        needs = COSTS["VOICE"] + COSTS["SAWTOOTH"] + LOW + WAY
+        taken = play("needed", notes, 600, (f"ceiling {ALWAYS + 6 * PLAIN + WAY}",))[2]
         self.assertEqual([t[1] for t in taken], [50, 51, 52, 53, 54][:-(-needs // PLAIN)])
 
     def test_a_voice_already_silent_takes_no_room(self):

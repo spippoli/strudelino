@@ -63,7 +63,7 @@ class InTime(unittest.TestCase):
             with self.subTest(cores=cores):
                 _, out = record(f"late_stall_{cores}", notes, 2500, (*how, f"stall {stall}"), end=("work",))
                 longest, late, dropped = work(out)
-                self.assertGreater(longest, 7500, "the budget is full")
+                self.assertGreater(longest, 6900, "the budget is full")
                 self.assertLess(longest, IN_TIME)
                 self.assertEqual((late, dropped), (0, 0))
 

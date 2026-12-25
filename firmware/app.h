@@ -7,6 +7,7 @@
 #define APP_NAME "STRUDELINO"
 #define APP_BLOCK 256u                   /* frames per audio block: 5.8 ms */
 #define APP_CANVAS_PX (240u * 48u)       /* what is drawn before it goes to the screen: a strip of it, as 144 rows would take 67 KB */
+#define FM1B_UAC_DEEP 1                   /* the USB recording holds half a block more: a render can take most of its time */
 #ifdef PLAT_HOST
 #define AUDIO_RATE 44100.0f              /* the simulator renders its blocks at 44.1 kHz */
 #else

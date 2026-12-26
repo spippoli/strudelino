@@ -34,6 +34,7 @@ enum { S_DELAY, S_ROOM, SENDS };         /* what a note or a Part sends to: the 
 /* what the Part takes from its latest note, worked out by the main loop */
 struct fuzz_note {
     uint8_t on;
+    uint8_t turns;                       /* a knob can turn it on and off */
     float drive, left, right;            /* and the level on each side, the volume kept, postgain and pan in it */
     float send[SENDS];                   /* and for each effect, without the pan */
     uint8_t orbit;                       /* what turns the Part down (duck.c) */

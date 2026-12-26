@@ -17,7 +17,6 @@
 
 #define LOWPASS_FRAMES DRIFT_FRAMES      /* the coefficients move in straight lines this long: 0.7 ms */
 #define LOWPASS_TOP 14.287712f           /* octaves above 1 Hz: 20 kHz, Strudel's highest cutoff */
-#define LOWPASS_SMOOTH 0.135f            /* how much of the way to a knob's new value in one line: 5 ms, twice */
 #define LOWPASS_ROUND 0.473f             /* two poles at 9 kHz round the wave before the clip: it aliases less */
 #define LOWPASS_DRIVE 1.76f              /* what goes into the clip, at lpq(0), and its least, from lpq(17) up. It */
 #define LOWPASS_DRIVE_LEAST 0.1f         /* halves every 4 dB of lpq, or the clip would flatten the resonance too */
@@ -43,8 +42,7 @@
 struct lowpass_note {
     uint8_t on, ladder;
     uint8_t old;                         /* the default filter with its older clip: the note goes into a fuzz */
-    uint8_t binding;                     /* whose knob moves the cutoff: NO_BINDING for none */
-    uint32_t moves;                      /* knob_moves when the note came: it knows of those */
+    uint8_t env_on;                      /* it has an envelope. Also at 0, if a knob can turn it up */
     float cutoff;                        /* octaves above 1 Hz */
     float feedback, drive, level;
     float env;                           /* octaves, negative backwards, 0 none */
@@ -56,32 +54,10 @@ struct lowpass {
     float round[2], pole[4];
     float w, x, s, out_x, out_s;         /* the last sample at the loop's entry, and the two clips' */
     float G, k, D, dG, dk, dD;           /* the coefficients, and how they move in a sample */
-    float cutoff, nearly;                /* octaves, after both smoothings and after the first */
+    struct eased cutoff, env;            /* octaves: they go after the note's when a knob moves it */
     float octaves, left, at;             /* where the envelope is, where the release began, and frames in it */
     uint8_t released;
 };
-
-/* ------------------------------------------------------------------- knobs --- */
-/* A Binding's last knob record (protocol.md, section 7), from the main loop to the audio interrupt: the value first, then
- * its number, so a note never takes a new number with an old value. */
-static struct { volatile float cutoff; volatile uint32_t move; } knobs[NO_BINDING];
-static uint32_t knob_moves;
-
-static void lowpass_knob(uint32_t binding, float hz)
-{
-    if (binding >= NO_BINDING)
-        return;
-    knobs[binding].cutoff = fm_log2f(hz);
-    PUBLISH();
-    knobs[binding].move = ++knob_moves;
-}
-
-static float lowpass_wanted(const struct lowpass_note *s)   /* the cutoff, or its knob's if that moved since */
-{
-    if (s->binding < NO_BINDING && (int32_t)(knobs[s->binding].move - s->moves) > 0)
-        return knobs[s->binding].cutoff;
-    return s->cutoff;
-}
 
 /* --------------------------------------------------------------- main loop --- */
 /* level: the wave's own, which decides how hard it drives the clip */
@@ -103,16 +79,16 @@ static void ladder_note(struct lowpass_note *s, const struct controls *c, float 
     s->level = LADDER_LEVEL * level * fm_sqrtf(1.0f + through * through) / through;
 }
 
-static void lowpass_note(struct lowpass_note *s, const struct controls *c, float level, float hold)
+/* fuzzed: it had a fuzz when it came */
+static void lowpass_note(struct lowpass_note *s, const struct controls *c, float level, float hold, int fuzzed)
 {
-    s->on = c->lpf > 0.0f;
+    s->on = c->lpf > 0.0f || FOLLOWS(c, lpf);
     if (!s->on)
         return;
-    s->binding = c->lpf_binding;
-    s->moves = knob_moves;
-    s->cutoff = fm_log2f(c->lpf);
+    s->cutoff = fm_log2f(fm_maxf(c->lpf, 20.0f));
     s->ladder = c->ftype == 1.0f;
-    s->old = !s->ladder && c->fuzz > 0.0f;
+    s->old = !s->ladder && fuzzed;
+    s->env_on = c->lpenv != 0.0f || FOLLOWS(c, lpenv);
     if (s->ladder)
         ladder_note(s, c, level);
     else
@@ -138,20 +114,20 @@ static float between(float from, float to, float level)
  * straight in Hz would be. */
 static float lowpass_envelope(struct lowpass *f, const struct lowpass_note *s, int released)
 {
-    float top = fm_minf(f->cutoff + fm_fabsf(s->env), LOWPASS_TOP), from = fm_minf(f->cutoff, LOWPASS_TOP), to = top;
+    float top = fm_minf(f->cutoff.now + fm_fabsf(f->env.now), LOWPASS_TOP), from = fm_minf(f->cutoff.now, LOWPASS_TOP), to = top;
     float attack = fm_minf(s->attack, s->hold), decay = fm_minf(s->decay, s->hold - attack), end;
-    if (s->env == 0.0f)
+    if (!s->env_on)
         return from;
-    if (s->env < 0.0f)
+    if (f->env.now < 0.0f)
         to = from, from = top;
     if (released && !f->released) {
         f->released = 1;
-        f->left = f->octaves - f->cutoff;
+        f->left = f->octaves - f->cutoff.now;
         f->at = 0.0f;
     }
     f->at += (float)LOWPASS_FRAMES;
     if (released)
-        return f->at < s->release ? f->cutoff + f->left + (from - f->cutoff - f->left) * (f->at / s->release) : from;
+        return f->at < s->release ? f->cutoff.now + f->left + (from - f->cutoff.now - f->left) * (f->at / s->release) : from;
     if (attack < s->attack)
         end = between(from, to, attack / s->attack);
     else if (f->at < attack)
@@ -205,11 +181,20 @@ static void lowpass_tune(const struct lowpass_note *s, float octaves, float *G, 
         default_tune(s, turn, G, k, D);
 }
 
+/* The note between two sounds that a knob moves it from and to. The filter goes after the cutoff and the envelope by itself. */
+static struct lowpass_note lowpass_between(const struct lowpass_note *from, const struct lowpass_note *to, float way)
+{
+    struct lowpass_note s = *to;
+    s.feedback = blend(from->feedback, to->feedback, way);
+    return s;
+}
+
 static void lowpass_start(struct lowpass *f, const struct lowpass_note *s)
 {
     *f = (struct lowpass){.s = 1.0f, .out_s = 1.0f};
-    f->cutoff = f->nearly = lowpass_wanted(s);
-    f->octaves = fm_minf(s->env < 0.0f ? f->cutoff - s->env : f->cutoff, LOWPASS_TOP);
+    f->cutoff.now = f->cutoff.nearly = s->cutoff;
+    f->env.now = f->env.nearly = s->env;
+    f->octaves = fm_minf(s->env < 0.0f ? s->cutoff - s->env : s->cutoff, LOWPASS_TOP);
     lowpass_tune(s, f->octaves, &f->G, &f->k, &f->D);
 }
 
@@ -217,8 +202,8 @@ static void lowpass_start(struct lowpass *f, const struct lowpass_note *s)
 static void lowpass_aim(struct lowpass *f, const struct lowpass_note *s, int released)
 {
     float G, k, D;
-    f->nearly += (lowpass_wanted(s) - f->nearly) * LOWPASS_SMOOTH;
-    f->cutoff += (f->nearly - f->cutoff) * LOWPASS_SMOOTH;
+    ease(&f->cutoff, s->cutoff);
+    ease(&f->env, s->env);
     f->octaves = lowpass_envelope(f, s, released);
     lowpass_tune(s, f->octaves, &G, &k, &D);
     f->dG = (G - f->G) * (0.5f / (float)LOWPASS_FRAMES);

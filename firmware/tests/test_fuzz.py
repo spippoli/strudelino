@@ -354,7 +354,7 @@ class Examples(unittest.TestCase):
             mine = functools.partial(protocol.note, START, n["pitch"], n["duration"], sound=n["sound"], part=n["part"])
             with self.subTest(name):
                 got = play_stereo("example", [record], 500)
-                self.assertEqual(got, play_stereo("example_mine", [mine(**n["controls"])], 500))
+                self.assertEqual(got, play_stereo("example_mine", [mine(**n["controls"], follow=protocol.follows(n))], 500))
                 self.assertGreater(sound.peak(got[0]), 0.01)
                 bare = {k: v for k, v in n["controls"].items() if k != "fuzz"}
                 self.assertNotEqual(got, play_stereo("example_plain", [mine(**bare)], 500), "it has a fuzz")

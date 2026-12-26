@@ -49,7 +49,8 @@ clipping, or the slope of the spectrum of the noises, or, of the drum loops, the
 not the limit. One within the limits but unlike its render in `tests/approved/` fails too, and both WAVs are in
 `build/sim/changed/`, or in the CI run's `changed-sounds`. Once the maintainer has heard and approved the new one, `make
 approve-sounds` keeps it. Zipper noise is measured in
-`tests/test_lowpass.py`, on a cutoff that a knob moves every 10 ms.
+`tests/test_lowpass.py`, on a cutoff that a knob moves every 10 ms, and in `tests/test_knobs.py` on every other control that a knob moves
+while a note sounds.
 
 ## Licence
 

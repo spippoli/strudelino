@@ -17,7 +17,7 @@ import protocol
 import sound
 from protocol import answer
 from test_budget import ALWAYS, CEILING, COSTS, PLAIN, START_MS, WAY, loads, note, record, taken_in, tri
-from test_link import HELLO, SESSION, Device, of
+from test_link import HELLO, SESSION, Device, of, sysex
 from test_drums import hit
 from test_duck import duck
 from test_notes import FULL, LOWEST, RATE, steps
@@ -151,6 +151,25 @@ class Failure(unittest.TestCase):
                     self.assertTrue(all(p[:end] == q[:end] for p, q in zip(x, whole)), f"the block at {at} is not whole")
                     where.add(what)
         self.assertEqual(where, {"voices", "fuzzes", "last"})
+
+    def test_not_one_bit_of_the_block_changes_while_knobs_move_its_notes(self):
+        rich = {"lpf": 900, "hpf": 60, "bpf": 700, "distort": 0.5, "room": 0.2, "vib": 5}
+        ends = {"gain": (0.1, 0.3), "lpf": (900, 3000), "hpf": (60, 200), "pan": (0.2, 0.9), "distort": (0.5, 2), "room": (0.2, 0), "vib": (5, 1),
+                "spread": (0.8, 0.1), "fuzz": (0, 0.5)}
+        follow = {name: k for k, name in enumerate(ends)}
+        notes = [note(0, 40 + 5 * k, 0.7, 0.1, part=1 + k % 2, sound=("supersaw", "sawtooth", "pulse")[k % 3], **rich, pan=0.2, spread=0.8,
+                      fuzz=0, follow=follow) for k in range(6)]
+        turns = [(260 + 4 * k, sysex(protocol.bundle(SESSION, 90 + k, *(protocol.knob(binding, name, ends[name][k % 2 == 0]) for name, binding in follow.items()))))
+                 for k in range(30)]
+        whole, _ = record("turning", notes, 500, (FREE,), during=turns)
+        first = RATE * START_MS // 1000
+        for ms in (300, 303):
+            for n in range(1, 120, 2):
+                with self.subTest(ms=ms, step=n):
+                    x, out = record("turning_fails", notes, 500, (FREE,), during=[*turns, (ms, f"core2 fault {n}")], end=("core2_failed",))
+                    end = int(re.search(r"failed (\d+) ", out)[1]) + BLOCK - first
+                    self.assertGreater(end, RATE * ms // 1000)
+                    self.assertTrue(all(p[:end] == q[:end] for p, q in zip(x, whole)), "the block is not whole")
 
     def test_in_the_middle_of_the_fuzzes(self):
         # two Parts with a fuzz and one note each: the second core has one voice and one fuzz, and refuses the fuzz

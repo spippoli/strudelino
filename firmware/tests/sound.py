@@ -172,6 +172,12 @@ def zipper(moving, still, rate, limit):
     return high(moving)
 
 
+def above(recording, frequency, rate):
+    """The energy above a frequency of a recording, (left, right), of WINDOW samples, in dB."""
+    found = spectra(*recording)
+    return db(sum(sum(s[math.ceil(frequency * 2 * len(s) / rate):]) for s in found))
+
+
 def octaves(x, rate, lowest=300.0):
     """The level of each octave from `lowest` Hz up, in dB for each Hz, averaged over the whole windows in x."""
     windows = [x[i:i + WINDOW] for i in range(0, len(x) - WINDOW + 1, WINDOW)]

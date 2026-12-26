@@ -417,14 +417,15 @@ class Knob(unittest.TestCase):
         apart = lambda x, y: sound.difference((x, x), (y, y), RATE)
         self.assertLess(apart(self.held("moved", [(100, 1000)])[0], wanted), -60)
         self.assertEqual(self.held("another", [(100, 1000)], follow=1)[0], first)
-        self.assertEqual(self.held("unbound", [(100, 1000)], follow=None)[0], first)
+        # (the last bits apart: what goes into the filter is louder before it, or inside it)
+        self.assertLess(apart(self.held("unbound", [(100, 1000)], follow=None)[0], first), -110)
 
     def test_a_waiting_note_takes_the_new_value_and_a_later_note_keeps_its_own(self):
         early = [(-200, 1000)]                     # after the note's bundle, before its time
         still = self.held("at_1000_too", early, cutoff=1000, follow=1)   # (the same record, for another Binding)
         self.assertEqual(self.held("waiting", early)[0], still[0])
         x, _ = play(f"{self.name}_later", [knob(0, "lpf", 1000), note(33, 0.4, 1, lpf=400, follow={"lpf": 0}, **self.FILTER)], 500)
-        still, _ = play(f"{self.name}_later_still", [note(33, 0.4, 1, lpf=400, **self.FILTER)], 500)
+        still, _ = play(f"{self.name}_later_still", [note(33, 0.4, 1, lpf=400, follow={"lpf": 0}, **self.FILTER)], 500)
         self.assertEqual(x, still, "the knob had moved before the note was sent")
 
     def test_an_envelope_goes_on_from_the_new_cutoff(self):
@@ -464,7 +465,7 @@ class Examples(unittest.TestCase):
             with self.subTest(name):
                 got, _ = play("example", [record], 700)
                 mine = protocol.note(2000, first["pitch"], first["duration"], sound=first["sound"], part=first["part"],
-                                     **first["controls"])
+                                     follow=protocol.follows(first), **first["controls"])
                 self.assertEqual(got, play("example_mine", [mine], 700)[0])
                 self.assertGreater(sound.peak(got), 0.01)
                 bare = {k: v for k, v in first["controls"].items() if not k.startswith("lp") and k not in ("ftype", "drive")}
@@ -481,7 +482,8 @@ class Examples(unittest.TestCase):
         record = [*frame[7:11], *protocol.u14(2000), *frame[13:7 + length]]
         moved, _ = play("bass", [record], 300, [(NOTE_MS - 100, [list(turned[7:-2])])])
         value = knob_meaning["records"][0]["value"]
-        still, _ = play("bass_at", [protocol.note(2000, first["pitch"], first["duration"], **{**first["controls"], "lpf": value})], 300,
+        still, _ = play("bass_at", [protocol.note(2000, first["pitch"], first["duration"], **{**first["controls"], "lpf": value},
+                                                       follow={"lpf": 1})], 300,
                         [(NOTE_MS - 100, [list(turned[7:-2])])])
         self.assertEqual(moved, still)
 

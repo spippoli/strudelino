@@ -30,7 +30,7 @@ from pathlib import Path
 
 from device import COSTS, device
 import dense_songs
-from protocol import duck, note
+from protocol import duck, knob, note
 
 TABLE = {name: (int(cost), how) for name, cost, how in COSTS}
 
@@ -51,23 +51,26 @@ class Bench:
         d.wait(3.5 if "cr" in sounds else 1)   # (the last ones ring on)
         return r
 
-    def measure(self, notes, name="", secs=0.8, more=lambda at: []):
-        """The average load while these notes sound: a list of controls, one for each. more: other records, from when they start."""
+    def measure(self, notes, name="", secs=0.8, more=lambda at: [], turns=()):
+        """The average load while these notes sound: a list of controls, one for each. more: other records, from when they start.
+        turns: the two knob records that take turns meanwhile, 100 in a second."""
         d = self.d
         at = d.ticks(0.35)
         long = secs + 0.9
         return self.measured([note(at, c.get("pitch", 45 + k), long, c.get("gain", 0.03), c.get("part", 1), c.get("sound", "sawtooth"),
                      **{**SILENT, "attack": 0.01, "sustain": 1, "release": 0.01,
                         **{n: v for n, v in c.items() if n not in ("pitch", "gain", "part", "sound")}}) for k, c in enumerate(notes)] + more(at),
-                             at, name, secs, long)
+                             at, name, secs, long, turns)
 
-    def measured(self, notes, at, name, secs, long):
+    def measured(self, notes, at, name, secs, long, turns=()):
         d = self.d
         d.play(notes)
         while d.ticks(0) < at + 1200:    # (0.3 s after the first: the attack and what turns are over)
             d.wait(0.02)
         before = d.load()
-        d.wait(secs)
+        for k in range(round(100 * secs) if turns else 0):
+            d.play([turns[k % 2]])       # (it waits for 10 ms)
+        d.wait(0 if turns else secs)
         r = d.load()
         while d.ticks(0) < at + (long + 0.1) * 4000:
             d.wait(0.02)
@@ -139,6 +142,12 @@ def costs(b):
     row("hpf", b.each({"hpf": 300}) - saw, ("HIGHPASS", 1))
     row("bpf", b.each({"bpf": 900}) - saw, ("BANDPASS", 1))
     row("distort, all of it", b.each({"distort": 1}) - saw, ("DISTORT", 1), ("TWICE", 1), ("CLIP", 1))
+    gain = {"gain": 0.03, "follow": {"gain": 0}}
+    few, many = (b.measure([gain] * n, "a knob", turns=[knob(0, "gain", v) for v in (0.02, 0.03)])["avg"] for n in (2, 6))
+    row("a knob that turns gain, for each note", (many - few) / 4 - saw, ("FOLLOW", 1))
+    high = {"hpf": 300, "follow": {"hpf": 0}}
+    few, many = (b.measure([high] * n, "a knob", turns=[knob(0, "hpf", v) for v in (200, 300)])["avg"] for n in (2, 6))
+    row("a knob that turns hpf, for each note", (many - few) / 4 - saw, ("FOLLOW", 1), ("HIGHPASS", 1))
     together, apart = (b.measure([{"pan": k / 16 if own else 0.3} for k in range(16)], "mix")["avg"] for own in (0, 1))
     mix = (apart - together) / 15
     row("a way into the mix", mix, ("MIX", 1))

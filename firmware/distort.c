@@ -45,7 +45,7 @@ static float wave_loud(uint8_t wave, float width)
 static float distort_drive(const struct controls *c)
 {
     float shape = fm_minf(c->shape, 0.9999f), drive = 1.0f;
-    if (shape < 0.0f && c->distort < 0.0f)
+    if (shape < 0.0f && c->distort < 0.0f && !FOLLOWS(c, shape) && !FOLLOWS(c, distort))
         return 0.0f;
     if (shape >= 0.0f)
         drive = (1.0f + shape) / (1.0f - shape);

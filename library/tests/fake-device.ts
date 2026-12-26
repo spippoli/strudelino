@@ -43,6 +43,7 @@ export function readBundle(d: ArrayLike<number>) {
   let releases = 0;
   const knobs: { binding: number; control: string; value: number }[] = [];
   const notes: BundleNote[] = [];
+  let settings = 0;
   const ducks: { time: number; orbit: number; attack: number; depth: number }[] = [];
   for (let i = 7; i < d.length - 2;) {
     const length = (d[i + 1]! << 7) | d[i + 2]!;
@@ -54,11 +55,12 @@ export function readBundle(d: ArrayLike<number>) {
       });
     }
     if (d[i] === 0x02) ducks.push({ time: (p[0]! << 7) | p[1]!, orbit: p[2]!, attack: (p[3]! << 7) | p[4]!, depth: (p[5]! << 7) | p[6]! });
+    if (d[i] === 0x03) settings++;
     if (d[i] === 0x04) knobs.push({ binding: p[0]!, control: Object.keys(CONTROLS)[p[1]! - 1]!, value: (p[2]! << 7) | p[3]! });
     if (d[i] === 0x05) releases++;
     i += 3 + length;
   }
-  return { seq: d[6]!, size: d.length, notes, ducks, knobs, releases };
+  return { seq: d[6]!, size: d.length, notes, ducks, settings, knobs, releases };
 }
 
 export interface FakeOptions {

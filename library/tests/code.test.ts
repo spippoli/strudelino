@@ -56,6 +56,14 @@ x: note(slider(15) + 1).lpf(slider(slider(16)))`), [
   ]);
 });
 
+test('the first sound that a Block names is known, and without one it is the triangle', () => {
+  assert.deepEqual(read(`$: s("<[~ bd*4] sd>").s("hh")
+$: note("c3 e3").lpf(slider(500)).sound( 'sawtooth' )
+$: note("c3")
+$: note("c3").s(which).bank("x").s("sd")
+$: stack(s("- cp"), s("hh"))`).blocks.map(({ sound }) => sound), ['bd', 'sawtooth', 'triangle', 'sd', 'cp']);
+});
+
 test('sliders are counted on their line', () => {
   const code = 'a: x(slider(1)).y(slider(2))\nb: x(slider(3))';
   assert.deepEqual([...read(code).sliders.values()].map(({ line, nth }) => [line, nth]), [

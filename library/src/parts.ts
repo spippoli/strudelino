@@ -28,7 +28,7 @@ export function byHand(part: unknown): number | undefined {
  * The label of a Block, or undefined without one: `$:` Blocks are only numbered, and the numbers change on edit.
  * Strudel plays alone the Blocks whose name starts with S: `Sbass:` is still `bass:`.
  */
-function label(block: string | undefined) {
+export function label(block: string | undefined) {
   if (!block || block.includes('$')) return undefined;
   return block.length > 1 && block.startsWith('S') ? block.slice(1) : block;
 }

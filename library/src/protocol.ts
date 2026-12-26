@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The frames of protocol/protocol.md that the Library uses so far: hello, goodbye, answer and bundles of notes and
-// releases to the Device; welcome, question and status from it. The tests check them against protocol/examples.json.
+// releases and slider rows to the Device; welcome, question and status from it. The tests check them against protocol/examples.json.
 
 export const MAJOR = 0;
 export const MINOR = 1;
@@ -27,6 +27,7 @@ const HELLO = 0x01;
 const GOODBYE = 0x02;
 const ANSWER = 0x03;
 const BUNDLE = 0x10;
+const SLIDER_ROW = 0x20;
 const NOTE = 0x01;
 const DUCK = 0x02;
 const SETTINGS = 0x03;
@@ -184,6 +185,37 @@ export const hello = (session: number) => frame(HELLO, [MAJOR, MINOR, ...u14(ses
 export const goodbye = (session: number) => frame(GOODBYE, u14(session));
 export const answer = (session: number, question: number, held: number) =>
   frame(ANSWER, [...u14(session), question & 127, ...u14(Math.min(NONE, Math.max(0, Math.round(held))))]);
+
+/** One of the screen's four rows (section 7): the slider of a knob, as the code shows it. */
+export interface Row {
+  /** From 0, as its knob. */
+  row: number;
+  /** Its knob has no slider: the texts are empty, and the position is 0. */
+  empty: boolean;
+  /** The knob changes the sound, and leaves the code as it is. */
+  soundOnly: boolean;
+  /** The group of four that the knobs are on, from 0. */
+  group: number;
+  /** 0: the code has no slider. */
+  groups: number;
+  /** From 0, the slider's start, to 16383, its end. */
+  position: number;
+  name: string;
+  block: string;
+  value: string;
+}
+
+/** The most characters of a row's name and Block, and of its value. */
+export const ROW_TEXT = 12;
+export const ROW_VALUE = 8;
+
+const text = (s: string, most: number) => [...[...s].slice(0, most).map((c) => (/[ -~]/.test(c) ? c.charCodeAt(0) : 0x3f)), 0];
+
+export const row = (session: number, r: Row) =>
+  frame(SLIDER_ROW, [
+    ...u14(session), r.row, Number(r.empty) + 2 * Number(r.soundOnly), r.group, r.groups, ...u14(r.position),
+    ...text(r.name, ROW_TEXT), ...text(r.block, ROW_TEXT), ...text(r.value, ROW_VALUE),
+  ]);
 
 /** Whether a message is one of our frames: F0 7D 55 .. F7. */
 export const ours = (data: Uint8Array) =>

@@ -8,6 +8,8 @@ export interface Block {
   label: string;
   /** Where the label starts. */
   at: number;
+  /** The first sound that it names, `bd` in `$: s("bd*4")`. Without one, Strudel's own, a triangle. */
+  sound: string;
 }
 
 /** What is around a slider(). */
@@ -42,6 +44,7 @@ export function read(code: string): Code {
   /** the brackets open here, with the name before each: `lpf` in `lpf(`. `whole`: the slider that is all it has so far */
   const open: { call?: string; slider?: Around; whole?: Around }[] = [];
   let block: Block | undefined;
+  let named = false; // it has named its sound
   let word = ''; // the last word, while nothing has come after it
   let before = ''; // what came before that word: a mark, or the end of another word
   let last = ''; // the last mark or word
@@ -67,7 +70,8 @@ export function read(code: string): Code {
     if (w) {
       const next = i + w.length + match(i + w.length, QUIET).length;
       if (!open.length && !last && code[next] === ':') {
-        block = { label: w, at: i };
+        block = { label: w, at: i, sound: 'triangle' };
+        named = false;
         blocks.push(block);
         i = next + 1;
         last = ':';
@@ -79,7 +83,13 @@ export function read(code: string): Code {
       continue;
     }
     if (c in TEXT) {
-      i += match(i, TEXT[c as keyof typeof TEXT]).length;
+      const written = match(i, TEXT[c as keyof typeof TEXT]);
+      i += written.length;
+      const first = /[A-Za-z]\w*/.exec(written)?.[0];
+      if (block && !named && first && last === '(' && /^(?:s|sound)$/.test(open.at(-1)?.call ?? '')) {
+        block.sound = first;
+        named = true;
+      }
       last = c;
       word = '';
       const around = open.at(-1);

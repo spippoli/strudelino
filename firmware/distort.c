@@ -77,19 +77,14 @@ static void distort_start(struct distort_side *d) { *d = (struct distort_side){.
 
 static void distort_run(struct distort_side *d, const struct distort_note *s, float *wave, const float *envelope, uint32_t n)
 {
-    float p0 = d->round[0], p1 = d->round[1], round = s->round, level = 0.5f * s->level;
-    uint32_t i, j;
-    for (i = 0; i < n; i++) {
-        float two[2];
-        twice(d->up, s->drive * wave[i] * envelope[i], two);
-        for (j = 0; j < 2; j++) {
-            p0 += (two[j] - p0) * round;
-            p1 += (p0 - p1) * round;
-            two[j] = clip(p1, &d->x, &d->s);
-        }
-        wave[i] = level * once(d->down, two);
-    }
-    d->round[0] = p0, d->round[1] = p1;
+    float two[2u * DRIFT_FRAMES];
+    uint32_t i;
+    for (i = 0; i < n; i++)
+        wave[i] = s->drive * wave[i] * envelope[i];
+    twice_run(d->up, wave, two, n);
+    round_run(d->round, s->round, two, 2u * n);
+    clip_run(two, 1.0f, &d->x, &d->s, 2u * n);
+    once_run(d->down, two, 0.5f * s->level, wave, n);
 }
 
 /* n frames of a note, in place, y and right 0 in mono: its envelope goes into the clip, and what is left of it to apply after comes

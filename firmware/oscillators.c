@@ -84,7 +84,7 @@ static float triangle(float p, float step)
 }
 
 /* ------------------------------------------------------------------ chance --- */
-static float chance(uint32_t *state)     /* -1 to 1, all as likely */
+static inline float chance(uint32_t *state)     /* -1 to 1, all as likely */
 {
     *state = *state * 1664525u + 1013904223u;
     return (float)(int32_t)*state * (1.0f / 2147483648.0f);

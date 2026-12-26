@@ -796,7 +796,7 @@ Each of these cases was checked on an FM-1, except a sleeping computer: a frozen
 
 ### Knobs
 
-KNOB 1 to 4 turn the first four `slider()`s of the code, from top to bottom. `slider()` is Strudel's own: the pattern you
+KNOB 1 to 4 turn the `slider()`s of the code: the first four, from top to bottom, when you load it. `slider()` is Strudel's own: the pattern you
 share then holds the numbers you heard, and its sliders work for everyone with the mouse.
 
 ```js
@@ -812,6 +812,10 @@ bass: note("<a1 c2 g1 e2>*8").s("sawtooth").clip(.8)
   4 times further. When `step` is more than a click would go, each click is one step.
 - **Wide ranges go by ratios** when `min` is above 0 and `max` at least 10 times it, as in `slider(800, 100, 5000)`: an
   octave takes as many clicks everywhere. Ranges below 0, such as `slider(0, -12, 12)`, work.
+- **A knob keeps its slider** when you edit the code and evaluate, also if you move, cut and paste or mute its line. A new
+  slider takes the first free knob, so it can be on a knob before or after those around it.
+- **SELECT reaches the sliders beyond the fourth**, four at a time, and stops at the last. HOME goes back to the first four. An
+  evaluation keeps the four you are on.
 - **Ctrl+Z takes back a whole turn**, with the sound. Two knobs turned together go back together.
 - **A slider with a variable or an expression**, such as `slider(cut, 100, 5000)`, has no number to change: the knob moves the
   sound until you evaluate again.
@@ -820,7 +824,8 @@ A turn is heard from the next note on.
 
 ### Keys
 
-Each key of the FM-1 plays a plain sawtooth, one note at a time, with or without strudel.cc. The buttons do nothing yet.
+Each key of the FM-1 plays a plain sawtooth, one note at a time, with or without strudel.cc. The buttons other than HOME do nothing
+yet.
 
 ## 14. Messages in Strudel's log
 
@@ -887,8 +892,8 @@ If the check fails, nothing is said.
 - The basic synth sounds, supersaws, FM and drums only, with level, envelope, pan, the filters, distortion, fuzz, delay, reverb,
   [ducking](#ducking) and the controls of [sounds](#5-sounds).
 - From about 4 to 44 notes at once, by [what each one uses](#how-many-notes-at-once).
-- The FM-1's knobs reach the first four sliders only. Its buttons and screen do nothing yet, and its keys play only their
-  own sawtooth. Knobs were tried in the simulator only.
+- The FM-1's screen does not show the sliders yet, its buttons other than HOME do nothing, and its keys play only their own
+  sawtooth. Knobs were tried in the simulator only.
 - No release: the firmware is installed with the developers' tools, and the only published Library is a trial.
 
 What comes next, and in which order: the [spec of the first release](spec/first-release.md).

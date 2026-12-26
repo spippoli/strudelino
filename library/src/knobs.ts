@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The Device's knobs on the sliders of the code: how far a click goes, and what a turn leaves behind.
+import { type Bindings, KNOBS } from './bindings.ts';
 import type { Slider } from './sliders.ts';
 
-export const KNOBS = 4;
 /** Clicks, turned slowly, from one end of a slider to the other. */
 export const SWEEP = 256;
 /** Clicks a second of a slow, deliberate turn: faster than that, each click goes further, up to FASTEST times. */
@@ -51,39 +51,29 @@ export class Speed {
   }
 }
 
-/** The sliders that the knobs turn: sliders.ts, or a stand-in in the tests. */
-export interface Turned {
-  all(): Slider[];
+/** Moves sliders: sliders.ts, or a stand-in in the tests. */
+export interface Mover {
   set(slider: Slider, value: number): void;
   move(slider: Slider, value: number): void;
 }
 
-/** What a knob has done to its slider. */
-interface Turn {
-  /** Where the knob is, from 0 to 1, more finely than the value says. */
-  place: number;
-  value: number;
-  /** When it last moved, on the page's clock in ms. */
-  at: number;
-  /** Every number that the knob found or wrote: undo brings the value back to these only, not to one typed by hand. */
-  seen: Set<string>;
-}
-
 export class Knobs {
-  private readonly sliders: Turned;
+  private readonly sliders: Mover;
+  private readonly bindings: Bindings;
   private readonly speeds = Array.from({ length: KNOBS }, () => new Speed());
-  private readonly turns: (Turn | undefined)[] = [];
 
-  constructor(sliders: Turned) {
+  constructor(sliders: Mover, bindings: Bindings) {
     this.sliders = sliders;
+    this.bindings = bindings;
   }
 
   /** Knob `k`, from 0, has turned by `clicks`: its slider follows at once. */
   turned(k: number, clicks: number, at: number) {
     const further = this.speeds[k]!.of(clicks, at);
-    const slider = this.sliders.all()[k];
+    const binding = this.bindings.of(k);
+    const slider = binding?.slider;
     if (!slider || slider.min === slider.max) return;
-    const turn = (this.turns[k] ??= { place: 0, value: NaN, at, seen: new Set() });
+    const turn = (binding.turn ??= { place: 0, value: NaN, at, seen: new Set() });
     // Where the slider is: where the knob left it, unless the mouse or an evaluation has moved it since. While an
     // evaluation runs, the code is ahead of the value.
     const { text } = slider;
@@ -105,15 +95,13 @@ export class Knobs {
 
   /** An evaluation that began at `started` is on. What the knobs did meanwhile is in the code, and not yet in the sound. */
   evaluated(started: number) {
-    if (!this.turns.some((turn) => turn && turn.at >= started)) return;
-    for (const slider of this.sliders.all()) this.agree(slider);
+    const all = this.bindings.all();
+    if (all.some(({ turn }) => turn && turn.at >= started)) for (const { slider } of all) this.agree(slider!);
   }
 
   /** Undo or redo took back or repeated a turn: the values and the controls go along with the code. */
   undone() {
-    this.sliders.all().forEach((slider, k) => {
-      if (this.turns[k]?.seen.has(slider.text ?? '')) this.agree(slider);
-    });
+    for (const { slider, turn } of this.bindings.all()) if (turn?.seen.has(slider!.text ?? '')) this.agree(slider!);
   }
 
   private agree(slider: Slider) {

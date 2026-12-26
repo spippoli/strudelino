@@ -45,9 +45,9 @@ async function ready(device: Simulator, code: string) {
     ...s,
     device,
     /** turns a knob one click at a time, `every` ms apart, and waits until the page has them */
-    async turn(knob: 1 | 2 | 3 | 4, clicks: number, every = 0) {
+    async turn(knob: 1 | 2 | 3 | 4 | 'SELECT', clicks: number, every = 0) {
       for (let i = 0; i < Math.abs(clicks); i++) {
-        await device.turn(`KNOB ${knob}`, Math.sign(clicks));
+        await device.turn(knob === 'SELECT' ? knob : `KNOB ${knob}`, Math.sign(clicks));
         await wait(every);
       }
       await wait(150);
@@ -195,4 +195,50 @@ test('a slider that holds a variable moves the sound only, until the next evalua
     await s.evaluate(LOAD + code);
     assert.equal((await s.sliders())[0]!.value, 300);
   }));
+
+test('knobs keep their sliders when the code changes, and SELECT and HOME change the four', () => {
+  const line = (name: string, note: string) => `${name}: note("${note}*4").s("sawtooth").lpf(slider(500, 0, 1000)).lino()\n`;
+  return playing(line('a', 'a1') + line('b', 'b1') + line('c', 'c2'), async (s) => {
+    const cutoffs = async () => Object.fromEntries([...(await s.code()).matchAll(/^_?(\w+): .*?slider\((\d+)/gm)].map((m) => [m[1], Number(m[2])]));
+    /** types at the start of a line, or cuts the line, with the keyboard, and evaluates */
+    const at = (name: string) => s.page.evaluate((n) => {
+      const { editor, code } = (globalThis as any).strudelMirror;
+      editor.focus();
+      editor.dispatch({ selection: { anchor: code.search(new RegExp(`^_?${n}:`, 'm')) } });
+    }, name);
+    const evaluate = async () => {
+      await s.page.keyboard.press('Control+Enter');
+      await wait(700);
+    };
+    await at('a');
+    await s.page.keyboard.insertText(line('d', 'd2') + line('e', 'e2'));
+    await at('b');
+    await s.page.keyboard.type('_');
+    await evaluate();
+    await s.turn(2, 1, 260);
+    assert.deepEqual(await cutoffs(), { d: 500, e: 500, a: 500, b: 504, c: 500 }, 'knob 2 is on b, also muted and further down');
+    await s.turn(4, 2, 260);
+    await s.turn('SELECT', 1);
+    await s.turn(1, 3, 260);
+    assert.deepEqual(await cutoffs(), { d: 508, e: 512, a: 500, b: 504, c: 500 });
+    await s.device.hold('HOME');
+    await wait(50);
+    await s.device.hold();
+    await wait(100);
+    await s.turn(1, 4, 260);
+    assert.deepEqual(await cutoffs(), { d: 508, e: 512, a: 516, b: 504, c: 500 });
+
+    // cut b with the keyboard, paste it at the end
+    await at('b');
+    await s.page.keyboard.press('Shift+ArrowDown');
+    await s.page.keyboard.press('Control+x');
+    await s.turn(2, 5, 260);
+    assert.deepEqual(await cutoffs(), { d: 508, e: 512, a: 516, c: 500 }, 'a knob without a slider does nothing');
+    await s.page.keyboard.press('Control+End');
+    await s.page.keyboard.press('Control+v');
+    await evaluate();
+    await s.turn(2, -1, 260);
+    assert.deepEqual(await cutoffs(), { d: 508, e: 512, a: 516, c: 500, b: 500 });
+  });
+});
 });

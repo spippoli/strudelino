@@ -5,8 +5,10 @@
 // For each slider() that an evaluation finds, Strudel puts a widget in the editor and keeps its value in `sliderValues`,
 // under an id made from where the number was. The widgets follow the edits, the ids do not.
 
-/** A slider() of the code. The object lives until the next evaluation, or until its place in the code is deleted. */
+/** A slider() of the code, until its place is deleted or an evaluation makes it anew. `at` holds until the next change. */
 export interface Slider {
+  /** The same for the same slider(), for as long as it lives. */
+  readonly key: object;
   /** Where its first argument is in the code now. */
   readonly at: number;
   readonly min: number;
@@ -83,6 +85,8 @@ interface Update {
 }
 
 export interface Followed {
+  /** The code has changed. `ours`: only the numbers that `move` wrote. */
+  edited?(ours: boolean): void;
   /** An evaluation has put its sliders in the editor. `started`: when it began, on the page's clock in ms. */
   evaluated?(started: number): void;
   /** Undo or redo has changed the code. */
@@ -111,6 +115,9 @@ class OneSlider implements Slider {
   }
   private get args() {
     return this.sliders.args.get(this.id);
+  }
+  get key() {
+    return this.widget;
   }
   get id() {
     return idOf(this.widget);
@@ -181,6 +188,10 @@ export class Sliders {
   /** The sliders in the editor that patterns can read, in the order of the code. */
   all(): Slider[] {
     return this.widgets().map(({ widget, at }) => new OneSlider(this, widget, at)).filter((s) => Number.isFinite(s.value));
+  }
+
+  code() {
+    return this.view.state.doc.toString();
   }
 
   /** Whether Strudel gives the sliders ids that we can tell: if not, none can move. */
@@ -274,7 +285,10 @@ export class Sliders {
     if (this.placing) return;
     const found = transactions.flatMap((t) => t.effects).findLast((e) => e.is(this.page.setSliderWidgets))?.value as Found[] | undefined;
     if (found) this.found(found);
-    else if (docChanged) for (const { widget, at } of this.widgets()) widget.from = at; // (Strudel leaves it behind)
+    else if (docChanged) {
+      for (const { widget, at } of this.widgets()) widget.from = at; // (Strudel leaves it behind)
+      this.on.edited?.(this.writing);
+    }
     if (docChanged && transactions.some((t) => t.isUserEvent('undo') || t.isUserEvent('redo'))) this.on.undone?.();
   }
 

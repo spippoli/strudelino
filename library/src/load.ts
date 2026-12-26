@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { keepAwake } from './awake.ts';
+import { Bindings, KNOBS } from './bindings.ts';
 import { type Curve, controls, OURS } from './controls.ts';
 import { connect, type Device } from './device.ts';
 import { type Duck, ducks } from './ducks.ts';
 import { Effects, SYNC } from './effects.ts';
 import { ENCODERS, type Hands } from './front.ts';
-import { Knobs, KNOBS } from './knobs.ts';
+import { Knobs } from './knobs.ts';
 import { isDrum, sound } from './notes.ts';
 import { Output } from './output.ts';
 import { byHand, type Line, name, Parts, PARTS, type Place } from './parts.ts';
@@ -199,6 +200,10 @@ export function load(
     turned(encoder, clicks, at) {
       const k = ENCODERS.indexOf(encoder);
       if (k < KNOBS) knobs.turned(k, clicks, at);
+      else if (encoder === 'SELECT') knobs.select(clicks);
+    },
+    pressed(button, down) {
+      if (button === 'HOME' && down) knobs.select(-Infinity);
     },
   });
 
@@ -374,9 +379,10 @@ export function load(
  */
 function turnSliders(page: SliderPage, version: string, log: (message: string) => void) {
   let sliders: Sliders | undefined;
+  let bindings: Bindings | undefined;
   let knobs: Knobs | undefined;
   const off = (why: string) => {
-    sliders = knobs = undefined;
+    sliders = bindings = knobs = undefined;
     log(`Strudel has changed: the Device's knobs do not move sliders with Strudelino ${version}. ${why}. Look for a newer version of Strudelino.`);
   };
   const guarded = (what: () => void) => {
@@ -393,18 +399,23 @@ function turnSliders(page: SliderPage, version: string, log: (message: string) =
       const followed = new Sliders(page, {
         evaluated: (started) => guarded(() => {
           if (sliders?.known() === false) off('Their values have other names');
+          bindings?.evaluated();
           knobs?.evaluated(started);
         }),
+        edited: (ours) => guarded(() => bindings?.edited(ours)),
         undone: () => guarded(() => knobs?.undone()),
       }, () => performance.now());
       sliders = followed;
-      knobs = new Knobs(followed);
+      bindings = new Bindings(followed);
+      knobs = new Knobs(followed, bindings);
     } catch (e) {
       off(`Missing: ${(e as Error).message}`);
     }
   }
   return {
     turned: (k: number, clicks: number, at: number) => guarded(() => knobs?.turned(k, clicks, at)),
+    /** Goes to the group of four sliders that is so many further, or as far as there are. */
+    select: (by: number) => bindings?.select(by),
     evaluating: (code: string) => guarded(() => sliders?.evaluating(code)),
   };
 }

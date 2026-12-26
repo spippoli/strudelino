@@ -947,6 +947,33 @@ $: note("36 42 38 42").midichan(10).midi('Strudelino FM-1')
   releases everything.
 - It works next to `lino` as well. The notes of both share [what fits at once](#how-many-notes-at-once), up to 32 of these.
 
+A few controls can come along, as MIDI control changes. Strudel needs to know their numbers, so put this at the top of the code:
+
+```js
+midimaps({ lino: {
+  pan: 10, room: 91,
+  lpq: { ccn: 71, max: 50 },
+  release: { ccn: 72, max: 8, exp: 0.5 },
+  attack: { ccn: 73, max: 8, exp: 0.5 },
+  lpf: { ccn: 74, max: 20000, exp: 0.25 },
+  decay: { ccn: 75, max: 8, exp: 0.5 },
+} })
+```
+
+Then name the map in the pattern:
+
+```js
+$: note("a2*4").lpf(sine.range(300, 3000).slow(4)).lpq(8).midimap('lino').midi('Strudelino FM-1')
+```
+
+- **They change the last sound of the Part**, as a knob does [without Strudel](#without-strudel): it stays so for the notes that follow, also of other
+  patterns, until something changes it again. Take `lpf` out of the code, and the filter stays where it was.
+- `pan`, `room`, `lpq`, `lpf`, `attack`, `decay` and `release` are all there is, and CC 7 is the volume of the Part. The drums have `pan`, `room`, `decay` and the
+  volume, for all eleven at once.
+- MIDI has only 128 steps, so the values are rounded: up to 4 % for `lpf` near 1000. `release`, `attack` and `decay` go up to 8 s.
+- **A note that is held** follows `lpf`, `lpq`, `pan`, `room` and the volume. `lpf` and `room` only if it began with some: the first time, they are heard from the next note.
+- The next notes of a pattern that ends with `lino` bring their own values.
+
 ## 14. Messages in Strudel's log
 
 Each message appears once. The ones about notes, and about why the Device cannot play them, appear again at each

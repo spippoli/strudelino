@@ -8,6 +8,7 @@
     ... load.py full OUT                 dense songs on one core and on two, some with everything on, without the guard of late
                                          blocks and with it, while the screen draws, the USB audio is recorded and 100 frames a
                                          second arrive. Six minutes
+    ... load.py ceilings OUT             the hardest songs on two cores, with the budget at 75, 70 and 65 %. Two minutes
     ... load.py usb OUT                  is a frame of the USB recording ever lost? Dense songs again, on one core and on two, while
                                          the recording gets the number of each frame instead of the sound. Five minutes
     ... load.py fail OUT                 a dense song, recorded: after 8 s the second core stops in the middle of a voice. How long
@@ -231,6 +232,7 @@ def coming(lines, level):
         turns[k] += 1
 
 
+HARDEST = ("filtered saws", "dense everything", "dense punk", "dense trance")
 NOTHING = (float("inf"), None)             # no more records
 
 
@@ -305,14 +307,47 @@ def numbers(left, right):
 
 
 def breaks(path):
-    """Where a recording of numbered frames does not go on: (second, frames lost; below 0 they came twice). The first one is where the
-    recording began, if there was sound before the numbers."""
-    found, before = [], None
-    for k, n in enumerate(numbers(*frames(path))):
-        if before is not None and n != (before + 1) % (251 * 241):
-            lost = None if n is None else (n - before - 1 + 30000) % (251 * 241) - 30000
-            found.append((round(k / RATE, 2), lost))
-        before = n
+    """Where a recording of numbered frames does not go on: (second, frames lost; below 0 so many came twice). It is looked at from the
+    first 100 frames in a row that go on: before, while its USB audio starts, the FM-1 repeats a frame."""
+    all_of_them, n = 251 * 241, list(numbers(*frames(path)))
+    ahead = [None if p is None or q is None else (q - p - 1 + 30000) % all_of_them - 30000 for p, q in zip(n, n[1:])]
+    row = 0
+    for begin, lost in enumerate(ahead):
+        row = row + 1 if lost == 0 else 0
+        if row == 100:
+            break
+    else:
+        return [(0.0, None)]                 # no numbers at all
+    found, last = [], None
+    for k in range(begin, len(ahead)):
+        if ahead[k] == -1 and last == k - 1 and found[-1][1] is not None and found[-1][1] < 0:
+            found[-1] = (found[-1][0], found[-1][1] - 1)   # (the same frame once more)
+        elif ahead[k] != 0:
+            found.append((round((k + 1) / RATE, 2), ahead[k]))
+        last = k if ahead[k] != 0 else last
+    return found
+
+
+def ceilings(b, secs):
+    """The dense songs that are the hardest for two cores, with the budget at three ceilings."""
+    d, found = b.d, {}
+    stop = d.record("/dev/null")
+    d.switch("redraw", 1)
+    print("on two cores, with the guard: the average and the worst block, what comes before the voices at worst, late blocks, and voices "
+          "that notes took")
+    try:
+        for name in HARDEST:
+            text = f"  {name:18}"
+            for ceiling in (7500, 7000, 6500):
+                d.switch("ceiling", ceiling)
+                r = found[f"{name}, {ceiling}"] = song(b, SONGS[name], secs)
+                text += (f" | {ceiling // 100} %: {r['avg'] / 100:5.1f} {r['worst'] / 100:6.1f} {r['plan'][1] / 100:5.1f}  late {r['late']:<3}"
+                         f"taken {r['taken']:<4}")
+            print(text, flush=True)
+    finally:
+        wrong = stop()
+    if wrong:
+        print(f"the recording: {wrong}")
     return found
 
 
@@ -368,7 +403,7 @@ def fail(b, secs, out):
 
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("what", choices=["costs", "set", "unset", "full", "usb", "fail"])
+    a.add_argument("what", choices=["costs", "set", "unset", "full", "ceilings", "usb", "fail"])
     a.add_argument("out", type=Path)
     a.add_argument("--secs", type=float, help="how long each song is: 8 for full, before and after for fail; 20 for usb")
     a.add_argument("--sim", action="store_true", help="the simulator, to try this script")
@@ -389,6 +424,7 @@ def main():
     b = Bench(d)
     try:
         found = costs(b) if o.what == "costs" else full(b, o.secs or 8) if o.what == "full" else \
+            ceilings(b, o.secs or 10) if o.what == "ceilings" else \
             usb(b, o.secs or 20, o.out) if o.what == "usb" else fail(b, o.secs or 8, o.out)
     finally:
         d.switch(reset=True)

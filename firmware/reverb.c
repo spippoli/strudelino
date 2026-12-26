@@ -73,6 +73,49 @@ static void reverb_starts(struct reverb *r)
     r->lows = 0.0f, r->silent = 0, r->runs = 1;
 }
 
+/* What a line gives back is damped, and falls. at: its damping filter's. keeps, darks: how both change by a sample */
+INNER_LOOP void reverb_damp(float *restrict x, float *restrict at, float keep, float keeps, float dark, float darks)
+{
+    float damped = *at;
+    uint32_t i;
+    if (keep + keeps == keep && dark + darks == dark)   /* (they have arrived, nearly always) */
+        for (i = 0; i < LINE_SPAN; i += 4u)
+            FOUR(damped += (x[i + k] - damped) * dark; x[i + k] = damped * keep);
+    else
+        for (i = 0; i < LINE_SPAN; i++) {
+            damped += (x[i] - damped) * dark;
+            x[i] = damped * keep;
+            keep += keeps, dark += darks;
+        }
+    *at = damped;
+}
+
+/* The lines through the matrix, sums and differences three times, and the new sound into each: upside down into two of them. */
+INNER_LOOP void reverb_mix(float (*restrict x)[LINE_SPAN], const float *restrict in)
+{
+    uint32_t i;
+    for (i = 0; i < LINE_SPAN; i++) {
+        float a = x[0][i], b = x[1][i], c = x[2][i], d = x[3][i], e = x[4][i], f = x[5][i], g = x[6][i], h = x[7][i], t;
+#define BOTH(p, q) (t = p - q, p += q, q = t)
+        BOTH(a, b), BOTH(c, d), BOTH(e, f), BOTH(g, h);
+        BOTH(a, c), BOTH(b, d), BOTH(e, g), BOTH(f, h);
+        BOTH(a, e), BOTH(b, f), BOTH(c, g), BOTH(d, h);
+#undef BOTH
+        t = in[i] * REVERB_MATRIX;
+        x[0][i] = a - t, x[1][i] = b + t, x[2][i] = c + t, x[3][i] = d + t;
+        x[4][i] = e + t, x[5][i] = f + t, x[6][i] = g - t, x[7][i] = h + t;
+    }
+}
+
+INNER_LOOP void reverb_out(float (*restrict x)[LINE_SPAN], float *restrict left, float *restrict right)
+{
+    uint32_t i;
+    for (i = 0; i < LINE_SPAN; i++) {
+        left[i] += REVERB_OUT * (x[0][i] + x[2][i] + x[4][i] + x[6][i]);
+        right[i] += REVERB_OUT * (x[1][i] - x[3][i] + x[5][i] - x[7][i]);
+    }
+}
+
 /* LINE_SPAN frames: what the notes send, and the reverb into the mix. x: room to work. It writes one span of each ring, which it does
  * not need again until a block later. */
 static void reverb_run(struct reverb *r, const float *send, float *left, float *right, float x[REVERB_LINES][LINE_SPAN])
@@ -81,7 +124,7 @@ static void reverb_run(struct reverb *r, const float *send, float *left, float *
     int16_t *memory = reverb_memory;
     uint8_t *scales = reverb_scales;
     struct line ring[REVERB_RINGS];
-    uint32_t i, k, h, sounds = 0;
+    uint32_t i, k, sounds = 0;
     for (k = 0; k < REVERB_RINGS; k++) {
         ring[k] = (struct line){memory, scales, reverb_spans[k]};
         memory += reverb_spans[k] * LINE_SPAN, scales += reverb_spans[k];
@@ -104,32 +147,16 @@ static void reverb_run(struct reverb *r, const float *send, float *left, float *
         for (k = 0; k < REVERB_LINES; k++)
             for (i = 0; i < LINE_SPAN; i++)
                 x[k][i] *= ((float)r->wiping - (float)i * (1.0f / (float)LINE_SPAN)) * (1.0f / (float)REVERB_WIPE);
-    for (i = 0; i < LINE_SPAN; i++) {
-        left[i] += REVERB_OUT * (x[0][i] + x[2][i] + x[4][i] + x[6][i]);
-        right[i] += REVERB_OUT * (x[1][i] - x[3][i] + x[5][i] - x[7][i]);
-    }
+    reverb_out(x, left, right);
     for (k = 0; k < REVERB_LINES; k++) {
-        float damped = r->damped[k], keep = r->keep[k], dark = r->dark[k];
-        float keeps = (r->to_keep[k] - keep) * (1.0f / 8.0f / (float)LINE_SPAN), darks = (r->to_dark[k] - dark) * (1.0f / 8.0f / (float)LINE_SPAN);
-        for (i = 0; i < LINE_SPAN; i++) {
-            damped += (x[k][i] - damped) * dark;
-            x[k][i] = damped * keep;
-            keep += keeps, dark += darks;
-        }
-        r->damped[k] = damped, r->keep[k] = keep, r->dark[k] = dark;
+        float keeps = (r->to_keep[k] - r->keep[k]) * (1.0f / 8.0f / (float)LINE_SPAN);
+        float darks = (r->to_dark[k] - r->dark[k]) * (1.0f / 8.0f / (float)LINE_SPAN);
+        reverb_damp(x[k], &r->damped[k], r->keep[k], keeps, r->dark[k], darks);
+        r->keep[k] += keeps * (float)LINE_SPAN, r->dark[k] += darks * (float)LINE_SPAN;
     }
-    for (h = 1; h < REVERB_LINES; h *= 2u)
-        for (k = 0; k < REVERB_LINES; k++)
-            for (i = 0; !(k & h) && i < LINE_SPAN; i++) {
-                float a = x[k][i], b = x[k | h][i];
-                x[k][i] = a + b, x[k | h][i] = a - b;
-            }
-    for (k = 0; k < REVERB_LINES; k++) {
-        float level = k == 0u || k == 6u ? -REVERB_MATRIX : REVERB_MATRIX;
-        for (i = 0; i < LINE_SPAN; i++)
-            x[k][i] += in[i] * level;
+    reverb_mix(x, in);
+    for (k = 0; k < REVERB_LINES; k++)
         sounds |= (uint32_t)line_write(&ring[k], r->at[k], x[k]);
-    }
     for (k = 0; k < REVERB_RINGS; k++)
         r->at[k] = r->at[k] + 1u == reverb_spans[k] ? 0u : (uint8_t)(r->at[k] + 1u);
     r->silent = sounds ? 0u : r->silent + 1u;

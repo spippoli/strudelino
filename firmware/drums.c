@@ -186,7 +186,14 @@ static float drum_clip(float x)          /* x (27 + x*x) / (27 + 9 x*x), which r
     return x * (27.0f + y) / (27.0f + 9.0f * y);
 }
 
-static float drum_sine(uint32_t turn) { return fm_sin_turns((float)(int32_t)turn * (1.0f / 4294967296.0f)); }
+/* the sine of a turn that fills 32 bits, 7e-7 off at most: the turn wraps by itself, and only a quarter of it is worked out */
+static inline float drum_sine(uint32_t turn)
+{
+    int32_t side = (int32_t)(turn + 0x40000000u);
+    uint32_t up = side < 0 ? 0u - (uint32_t)side : (uint32_t)side;
+    float x = (float)(int32_t)(up - 0x40000000u) * 1.46291812e-9f, y = x * x;
+    return x * (0.999996616f + y * (-0.166648284f + y * (0.00830632511f + y * -0.000183636509f)));
+}
 
 static uint32_t drum_step(float hz, float rate) { return (uint32_t)(int32_t)(hz * (4294967296.0f / rate)); }
 
@@ -256,86 +263,144 @@ static void drum_start(struct drum *d, uint8_t wave, uint32_t number)
     }
 }
 
-/* The filter of the noise: two integrators. What is above its frequency comes back, and what is around it in *middle. */
-static inline float drum_filter(struct drum *d, float x, float *middle)
+/* The four models, n samples each, at a hit's own rate and within one line of its envelopes. What they change is in variables of
+ * their own until the end: the processor is slow to read and write them at every sample. */
+INNER_LOOP void drum_kick(struct drum *restrict d, float *restrict out, uint32_t n)
 {
-    float high = (x - (d->sound->damping + d->G) * d->middle - d->low) * d->D, by = high * d->G;
-    *middle = by + d->middle;
-    d->middle = *middle + by;
-    by = *middle * d->G;
-    d->low += 2.0f * by;
-    return high;
-}
-
-static inline float drum_kick(struct drum *d)
-{
-    float x = d->body_at * drum_sine(d->turn[0]);
-    d->low += (d->noise_at * chance(&d->dice) - d->low) * d->G;
-    return drum_clip(x + d->low);
-}
-
-static inline float drum_snare(struct drum *d)
-{
-    const struct drum_sound *s = d->sound;
-    float x = d->body_at * (drum_sine(d->turn[0]) + s->second_level * drum_sine(d->turn[1])), middle;
-    float high = drum_filter(d, chance(&d->dice), &middle);
-    return drum_clip(x + d->noise_at * (s->damping * middle + DRUM_BRIGHT * high));
-}
-
-static inline float drum_clap(struct drum *d)
-{
-    const struct drum_sound *s = d->sound;
-    float middle, high = drum_filter(d, chance(&d->dice), &middle);
-    return drum_clip(d->noise_at * (s->damping * middle + s->second_level * high));
-}
-
-static inline float drum_metal(struct drum *d)
-{
-    float middle;
-    uint32_t k, up = 0;
-    for (k = 0; k < 6u; k++)
-        up += d->turn[k] >> 31, d->turn[k] += d->step[k];
-    d->dull += ((float)(int32_t)up * (1.0f / 3.0f) - 1.0f + d->sound->second_level * chance(&d->dice) - d->dull) * d->dulls;
-    return d->noise_at * drum_filter(d, d->dull, &middle);
-}
-
-/* the note's high-pass and distortion on one sample. envelope: its note's, which goes into the clip */
-static inline float drum_filters(struct drum *d, float x, const struct highband_note *high, const struct distort_note *dirt, float envelope)
-{
-    if (high->high) {
-        float low, middle = two_poles_run(&high->high_at, d->high, x, &low);
-        x -= high->high_at.k * middle + low;
+    uint32_t turn = d->turn[0], step = d->step[0], dice = d->dice, i;
+    const uint32_t bend = (uint32_t)d->bend;
+    float body = d->body_at, noise = d->noise_at, low = d->low;
+    const float body_by = d->body_by, noise_by = d->noise_by, G = d->G, level = d->sound->level;
+    for (i = 0; i < n; i++) {
+        float x = body * drum_sine(turn);
+        low += (noise * chance(&dice) - low) * G;
+        out[i] = level * drum_clip(x + low);
+        turn += step, step += bend;
+        body += body_by, noise += noise_by;
     }
-    if (!dirt->on)
-        return x;
-    x *= dirt->drive * envelope;
-    return d->sound->model == D_METAL ? x / fm_sqrtf(1.0f + x * x) : clip(x, &d->x, &d->s);   /* (averaged at 1x, it would dull a hat) */
+    d->turn[0] = turn, d->step[0] = step, d->dice = dice;
+    d->body_at = body, d->noise_at = noise, d->low = low;
+}
+
+/* (the noise's filter is two integrators: what is above its frequency is `high`, and what is around it `middle`) */
+INNER_LOOP void drum_snare(struct drum *restrict d, float *restrict out, uint32_t n)
+{
+    const struct drum_sound *s = d->sound;
+    uint32_t turn = d->turn[0], second = d->turn[1], step = d->step[0], dice = d->dice, i;
+    const uint32_t bend = (uint32_t)d->bend, second_step = d->step[1];
+    float body = d->body_at, noise = d->noise_at, z0 = d->middle, z1 = d->low;
+    const float body_by = d->body_by, noise_by = d->noise_by, G = d->G, D = d->D, damping = s->damping, back = damping + G;
+    const float second_level = s->second_level, level = s->level;
+    for (i = 0; i < n; i++) {
+        float x = body * (drum_sine(turn) + second_level * drum_sine(second));
+        float high = (chance(&dice) - back * z0 - z1) * D, by = high * G, middle = by + z0;
+        z0 = middle + by;
+        z1 += 2.0f * (middle * G);
+        out[i] = level * drum_clip(x + noise * (damping * middle + DRUM_BRIGHT * high));
+        turn += step, second += second_step, step += bend;
+        body += body_by, noise += noise_by;
+    }
+    d->turn[0] = turn, d->turn[1] = second, d->step[0] = step, d->dice = dice;
+    d->body_at = body, d->noise_at = noise, d->middle = z0, d->low = z1;
+}
+
+INNER_LOOP void drum_clap(struct drum *restrict d, float *restrict out, uint32_t n)
+{
+    const struct drum_sound *s = d->sound;
+    uint32_t dice = d->dice, i;
+    float noise = d->noise_at, z0 = d->middle, z1 = d->low;
+    const float noise_by = d->noise_by, G = d->G, D = d->D, damping = s->damping, back = damping + G;
+    const float second_level = s->second_level, level = s->level;
+    for (i = 0; i < n; i++) {
+        float high = (chance(&dice) - back * z0 - z1) * D, by = high * G, middle = by + z0;
+        z0 = middle + by;
+        z1 += 2.0f * (middle * G);
+        out[i] = level * drum_clip(noise * (damping * middle + second_level * high));
+        noise += noise_by;
+    }
+    d->dice = dice;
+    d->noise_at = noise, d->middle = z0, d->low = z1;
+}
+
+INNER_LOOP void drum_metal(struct drum *restrict d, float *restrict out, uint32_t n)
+{
+    const struct drum_sound *s = d->sound;
+    uint32_t dice = d->dice, i, k;
+    float noise = d->noise_at, z0 = d->middle, z1 = d->low, dull = d->dull;
+    const float noise_by = d->noise_by, G = d->G, D = d->D, back = s->damping + G, dulls = d->dulls;
+    const float second_level = s->second_level, level = s->level;
+    uint32_t up[DRUM_FRAMES] = {0};      /* how many of the squares are up, two of them at a time */
+    for (k = 0; k < 6u; k += 2u) {
+        uint32_t a = d->turn[k], b = d->turn[k + 1u];
+        const uint32_t a_step = d->step[k], b_step = d->step[k + 1u];
+        for (i = 0; i < n; i++)
+            up[i] += (a >> 31) + (b >> 31), a += a_step, b += b_step;
+        d->turn[k] = a, d->turn[k + 1u] = b;
+    }
+    for (i = 0; i < n; i++) {
+        float high, by, middle;
+        dull += ((float)(int32_t)up[i] * (1.0f / 3.0f) - 1.0f + second_level * chance(&dice) - dull) * dulls;
+        high = (dull - back * z0 - z1) * D, by = high * G, middle = by + z0;
+        z0 = middle + by;
+        z1 += 2.0f * (middle * G);
+        out[i] = level * (noise * high);
+        noise += noise_by;
+    }
+    d->dice = dice;
+    d->noise_at = noise, d->middle = z0, d->low = z1, d->dull = dull;
+}
+
+/* the note's high-pass and distortion on n samples, `rate` for each frame. envelope: its note's, which goes into the clip */
+INNER_LOOP void drum_filters(struct drum *restrict d, const struct highband_note *high, const struct distort_note *dirt,
+                         const float *restrict envelope, float *restrict x, uint32_t n, uint32_t rate)
+{
+    uint32_t i;
+    if (high->high) {
+        const struct two_poles at = high->high_at;
+        float z[2] = {d->high[0], d->high[1]}, low;
+        for (i = 0; i < n; i++) {
+            float middle = two_poles_run(&at, z, x[i], &low);
+            x[i] -= at.k * middle + low;
+        }
+        d->high[0] = z[0], d->high[1] = z[1];
+    }
+    if (dirt->on && rate == 1u)          /* (averaged at 1x, it would dull a hat) */
+        for (i = 0; i < n; i++) {
+            float y = x[i] * (dirt->drive * envelope[i]);
+            x[i] = y / fm_sqrtf(1.0f + y * y);
+        }
+    else if (dirt->on) {
+        float last = d->x, s = d->s;
+        for (i = 0; i < n; i++)
+            x[i] = clip(x[i] * (dirt->drive * envelope[i / 2u]), &last, &s);
+        d->x = last, d->s = s;
+    }
 }
 
 /* The next n frames of a hit. envelope: what its note's makes of them, and here what is left of it to apply after a distortion */
 static void drum_run(struct drum *d, const struct highband_note *high, const struct distort_note *dirt, float *wave, float *envelope,
                      uint32_t n)
 {
-    const struct drum_sound *s = d->sound;
-    uint32_t i, j;
-    for (i = 0; i < n; i++) {
-        float two[2];
+    const uint32_t rate = drum_rate(d->sound);
+    float two[2u * DRUM_FRAMES];
+    uint32_t i, now;
+    for (; n; n -= now, wave += now, envelope += now) {
+        float *x = rate == 2u ? two : wave;
         if (!d->left)
             drum_line(d);
-        d->left--;
-        if (s->model == D_METAL) {
-            wave[i] = drum_filters(d, s->level * drum_metal(d), high, dirt, envelope[i]);
-            d->noise_at += d->noise_by;
-        } else {
-            for (j = 0; j < 2u; j++) {
-                two[j] = s->model == D_KICK ? drum_kick(d) : s->model == D_SNARE ? drum_snare(d) : drum_clap(d);
-                two[j] = drum_filters(d, s->level * two[j], high, dirt, envelope[i]);
-                d->turn[0] += d->step[0], d->turn[1] += d->step[1], d->step[0] += (uint32_t)d->bend;
-                d->body_at += d->body_by, d->noise_at += d->noise_by;
-            }
-            wave[i] = 0.5f * once(d->down, two);
+        now = n < d->left ? n : d->left;
+        d->left -= now;
+        switch (d->sound->model) {
+        case D_KICK: drum_kick(d, x, 2u * now); break;
+        case D_SNARE: drum_snare(d, x, 2u * now); break;
+        case D_CLAP: drum_clap(d, x, 2u * now); break;
+        default: drum_metal(d, x, now);
         }
-        if (dirt->on)
+        if (high->high || dirt->on)
+            drum_filters(d, high, dirt, envelope, x, rate * now, rate);
+        if (rate == 2u)
+            once_run(d->down, two, 0.5f, wave, now);
+        for (i = 0; dirt->on && i < now; i++)
             envelope[i] = dirt->level * d->quiet * fm_minf(DISTORT_QUIET * envelope[i], 1.0f), d->quiet += d->quiet_by;
     }
 }

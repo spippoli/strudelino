@@ -97,8 +97,7 @@ the issue, and the spec's "Not verified yet" list is updated.
 
 ## Stage 3: drums, FM and effects
 
-Issue [#122](https://github.com/spippoli/strudelino/issues/122), with the list of what waits for the user. Not run yet: every step has run in the
-simulator only.
+Issue [#122](https://github.com/spippoli/strudelino/issues/122), with the list of what waits for the user.
 
 `make -C firmware package-bench` first, from the last branch of the stack, then everything in [Before installing](#before-installing), and
 with the go-ahead `m-flasher firmware firmware/build/strudelino-bench.fwsc`. One install does for all of it: after the costs are measured, the
@@ -108,7 +107,7 @@ the same folder for every step, outside the repo.
 | | Acceptance criterion | How |
 |--:|---|---|
 | 1 | The new RAM layout starts, also after power-off | Switch the FM-1 off and on. The screen comes, a key plays, `PY bench/tell.py show` lists the switches and `PY bench/tell.py load` says `cores 2` |
-| 2 | Every estimated cost; worst and late blocks with everything on; the USB recording; the notes on time under load; the second core that fails | MASTER at zero, headphones off, Strudel closed, then nobody is needed for half an hour: `uv run --with mido --with python-rtmidi --with numpy --with scipy python bench/silent.py OUT`. What was found is in `OUT/summary.txt`. `late` and the breaks must be 0, and no click missing. If a block is late with the guard, the ceiling is settled with the user: `PY bench/tell.py set ceiling 7000`, and `load.py full` again |
+| 2 | Every estimated cost; worst and late blocks with everything on; the USB recording; the notes on time under load; the second core that fails | MASTER at zero, headphones off, Strudel closed, then nobody is needed for half an hour: `uv run --with mido --with python-rtmidi --with numpy --with scipy python bench/silent.py OUT`. What was found is in `OUT/summary.txt`. `late` and the breaks must be 0, and no click missing. If a block is late with the guard, the lines `ceiling` in the summary say whether a lower one helps: it is settled with the user |
 | 3 | Two cores again | Switch the FM-1 off and on: after the failure it stays on one |
 | 4 | By ear | `PY bench/listen.py list`, then `PY bench/listen.py play STEP OUT`, in their order. `level` comes first, with MASTER at zero: nothing after it is louder. Before each sound it says what comes and for how long, and at the end it asks. After the answer to an A or B, `PY bench/listen.py key STEP OUT`. If `sides` tells that the lead is bad, or there is none, add `--computer 0.2` and leave out `noise` |
 | 5 | The same from Strudel | `PY bench/load.py set OUT`, then `node bench/strudel.ts song OUT`: drums, FM, delay, reverb, fuzz and ducking from the live strudel.cc. It ends when its window is closed |
@@ -116,6 +115,10 @@ the same folder for every step, outside the repo.
 Then, without the FM-1: `OUT/table.json` goes into `firmware/costs.c`, its rows marked `MEASURED`, the simulator's tests run again, and the guide's table
 of how many notes play at once follows them (`test_dense.py` fails until it does). The FM-1 goes back to the backup, or to the package without
 switches: another write, with its own go-ahead. Results go in the issue, and the spec's "Not verified yet" list is updated.
+
+Run on 2026-12-26, without `dense`, `dense_one_core`, `noise` and `strudel.ts song`: drums and reverb cost two to three times their estimates,
+and blocks were late on two cores. The results are in the issue. The silent measures are to be run again after
+`perf/drums-reverb-two-cores`, then those steps.
 
 ## The first seconds after play
 

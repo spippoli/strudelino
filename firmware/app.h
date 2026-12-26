@@ -8,6 +8,12 @@
 #define APP_BLOCK 256u                   /* frames per audio block: 5.8 ms */
 #define APP_CANVAS_PX (240u * 48u)       /* what is drawn before it goes to the screen: a strip of it, as 144 rows would take 67 KB */
 #define FM1B_UAC_DEEP 1                   /* the USB recording holds half a block more: a render can take most of its time */
+/* A loop that runs for every sample is a function of its own, small enough for all that it changes to stay in the processor's
+ * registers. FOUR writes four turns of a short one in a row, as counting them is a third of its time: what it is given has `k`, 0 to 3. */
+#define INNER_LOOP static __attribute__((noinline))
+#define FOUR(turn) do { \
+        { enum { k = 0 }; turn; } { enum { k = 1 }; turn; } { enum { k = 2 }; turn; } { enum { k = 3 }; turn; } \
+    } while (0)
 #ifdef PLAT_HOST
 #define AUDIO_RATE 44100.0f              /* the simulator renders its blocks at 44.1 kHz */
 #else

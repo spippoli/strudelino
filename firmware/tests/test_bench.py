@@ -148,6 +148,12 @@ class Scripts(unittest.TestCase):
                     w.setparams((2, 2, 44100, 0, "NONE", ""))
                     w.writeframes(array.array("h", both[:2 * 30000] + both[2 * (30000 + gone):]).tobytes())
                 self.assertEqual(load.breaks(path), [(round(30000 / load.RATE, 2), gone)])
+            # what the FM-1 repeats while its USB audio starts does not count; what it repeats later does, once
+            again = 90 * both[2 * 300:2 * 301]
+            with wave.open(str(path), "wb") as w:
+                w.setparams((2, 2, 44100, 0, "NONE", ""))
+                w.writeframes(array.array("h", again + both[2 * 5000:2 * 30000] + 7 * both[2 * 29999:2 * 30000] + both[2 * 30000:]).tobytes())
+            self.assertEqual(load.breaks(path), [(round((90 + 25000) / load.RATE, 2), -7)])
 
     def test_every_step_of_the_listening_plays_and_the_first_is_the_loudest(self):
         def loudest(step):

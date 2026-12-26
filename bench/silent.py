@@ -6,6 +6,7 @@
 MASTER at zero, no headphones on, Strudel closed. The steps, in this order:
     costs    every row of the table of costs, on one core. From here on the budget counts with what was found
     full     dense songs with everything on: the worst blocks, on one core and on two, with the guard of late blocks and without
+    ceilings the hardest songs on two cores, with the budget at 75, 70 and 65 %
     usb      is a frame of the USB recording ever lost?
     clicks   the notes on time under a dense song: from the live strudel.cc, from a heavy page, and on one core
     fail     the second core stops in the middle of a song: how long is it silent? The last one, as the FM-1 stays on one core until
@@ -22,7 +23,7 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-STEPS = ["costs", "full", "usb", "clicks", "fail"]
+STEPS = ["costs", "full", "ceilings", "usb", "clicks", "fail"]
 
 
 def run(out, name, *command):
@@ -55,6 +56,12 @@ def summary(out, done):
                 worst = max(runs, key=lambda k: runs[k]["worst"])
                 yield (f"full     {guard} the guard: {sum(r['late'] for r in runs.values())} late blocks (0 is right), "
                        f"{sum(r['dropped'] for r in runs.values())} voices dropped, worst {runs[worst]['worst'] / 100:.1f} % ({worst})")
+        elif name == "ceilings":
+            f = found("ceilings")
+            for ceiling in (7500, 7000, 6500):
+                runs = [r for k, r in f.items() if k.endswith(f", {ceiling}")]
+                yield (f"ceiling  {ceiling / 100:.0f} %: {sum(r['late'] for r in runs)} late blocks, worst "
+                       f"{max(r['worst'] for r in runs) / 100:.1f} %, before the voices {max(r['plan'][1] for r in runs) / 100:.1f} %")
         elif name == "usb":
             u = found("usb")
             yield (f"usb      {sum(len(r['breaks']) for r in u.values())} breaks (0 is right) in {len(u)} recordings, "

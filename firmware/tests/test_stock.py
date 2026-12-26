@@ -177,6 +177,7 @@ class Together(unittest.TestCase):
 
     def test_dense_clock_and_ccs_hold_up_neither_notes_nor_blocks(self):
         path = BUILD / "sim" / "stock" / "flood.wav"
+        path.parent.mkdir(parents=True, exist_ok=True)
         device = Device("stock_flood")
         send = lambda *m: device.command(f"midi {m[0] >> 4 | m[0] << 8 | m[1] << 16 | m[2] << 24:08X}", lambda line: line == "ok")
         try:

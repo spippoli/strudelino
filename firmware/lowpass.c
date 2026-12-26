@@ -267,6 +267,24 @@ static inline float once(float down[4][2], const float two[2])         /* and ba
            all_pass(down[3], halfband[3], all_pass(down[1], halfband[1], two[0]));
 }
 
+/* The same for n samples at the audio rate, `level` times as loud. Each chain goes over all of them by itself, and what an all-pass
+ * gave last is what the next one was given last: so all that it needs stays in the processor's registers. */
+INNER_LOOP void once_run(float down[4][2], const float *restrict two, float level, float *restrict wave, uint32_t n)
+{
+    uint32_t chain, i;
+    for (chain = 0; chain < 2u; chain++) {
+        const float a = halfband[chain], b = halfband[chain + 2u];
+        float in = down[chain][0], between = down[chain][1], out = down[chain + 2u][1];
+        for (i = 0; i < n; i++) {
+            float x = two[2u * i + 1u - chain], y = in + a * (x - between);
+            out = between + b * (y - out);
+            in = x, between = y;
+            wave[i] = chain ? level * (wave[i] + out) : out;
+        }
+        down[chain][0] = in, down[chain][1] = between, down[chain + 2u][0] = between, down[chain + 2u][1] = out;
+    }
+}
+
 static void default_run(struct lowpass *f, const struct lowpass_note *s, float *wave, uint32_t n)
 {
     float p0 = f->round[0], p1 = f->round[1], z0 = f->pole[0], z1 = f->pole[1], z2 = f->pole[2];

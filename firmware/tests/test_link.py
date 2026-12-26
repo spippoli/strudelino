@@ -343,7 +343,7 @@ class Examples(unittest.TestCase):
                 self.assertEqual(read_plain(message), meaning)
 
     def test_frames_towards_the_device(self):
-        for name, frame, meaning in examples("to device", "hello", "goodbye", "answer", "slider"):
+        for name, frame, meaning in examples("to device", "hello", "goodbye", "answer", "slider", "page"):
             with self.subTest(name):
                 self.assertEqual(protocol.write(meaning), frame)
 

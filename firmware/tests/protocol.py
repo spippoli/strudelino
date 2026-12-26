@@ -13,8 +13,9 @@ EXAMPLES = json.loads(EXAMPLES_FILE.read_text())["examples"]
 ID = bytes([0xF0, 0x7D, 0x55])
 NONE = 16383
 COUNTERS = ["damaged", "lost", "late", "too late", "full", "refused", "skipped", "dropped voices", "late blocks", "queued"]
-HELLO, GOODBYE, ANSWER, BUNDLE, SLIDER, WELCOME, QUESTION, STATUS = 0x01, 0x02, 0x03, 0x10, 0x20, 0x41, 0x42, 0x43
+HELLO, GOODBYE, ANSWER, BUNDLE, SLIDER, PAGE, WELCOME, QUESTION, STATUS = 0x01, 0x02, 0x03, 0x10, 0x20, 0x21, 0x41, 0x42, 0x43
 NOTE, KNOB, RELEASE = 0x01, 0x04, 0x05
+BLOCKS = ["none", "sounds", "muted"]
 SOUNDS = {"sawtooth": 1, "supersaw": 2, "triangle": 3, "square": 4, "pulse": 5, "sine": 6, "white": 7, "pink": 8,
           "brown": 9, "fm": 16, "bd": 32, "sd": 33, "hh": 34, "oh": 35, "cp": 36, "rim": 37, "lt": 38, "mt": 39,
           "ht": 40, "cr": 41, "rd": 42}
@@ -142,6 +143,12 @@ def slider(session, row, name="", block="", value="", position=0, group=0, group
     return frame(SLIDER, *u14(session), row, empty + 2 * sound_only, group, groups, *u14(position), *texts)
 
 
+def page(session, playing, edited=False, mistake=False, blocks=()):
+    """A page state, section 7. blocks: "none", "sounds" or "muted" for each of the first Blocks."""
+    states = [BLOCKS.index(b) for b in blocks]
+    return frame(PAGE, *u14(session), int(playing), edited + 2 * mistake, *states, *[0] * (6 - len(states)))
+
+
 def note_read(line):
     """The meaning of a simulator's "note part time sound pitch duration id=value..." line, as examples.json gives it."""
     part, time, sound, pitch, duration, *controls = line.split()[1:]
@@ -164,6 +171,8 @@ def write(meaning):
     if kind == "slider":
         fields = {k: v for k, v in meaning.items() if k not in ("type", "session", "row", "soundOnly")}
         return slider(meaning["session"], meaning["row"], sound_only=meaning["soundOnly"], **fields)
+    if kind == "page":
+        return page(**{k: v for k, v in meaning.items() if k != "type"})
     raise ValueError(kind)
 
 

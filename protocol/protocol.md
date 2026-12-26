@@ -417,7 +417,8 @@ newest row of each and draws it when it can.
 - `flags`: bit 0, edits are not yet evaluated (SAVE is lit). Bit 1, the last evaluation had a mistake (PLAY is red).
 - `blocks`: Blocks 1 to 6 in the order of the code, `.keys()` Blocks left out: 0 none, 1 sounds, 2 muted.
 
-Sent after each change, and after each welcome.
+Sent after each change, and after each welcome. The Device lights its buttons from it, and turns them off when it has no page. More
+bytes than these are a newer Library's, and are left out.
 
 ### `22` Keys sound
 

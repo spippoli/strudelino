@@ -31,6 +31,7 @@ export interface Traffic {
   at: number;
 }
 
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const hex = (data: number[]) => data.map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
 
 export class Simulator {
@@ -38,6 +39,13 @@ export class Simulator {
   readonly traffic: Traffic[] = [];
   /** The simulator's time, in ms since it started. */
   time = 0;
+  /** How far it has ever been behind the wall's clock, in ms: on a computer that is too busy it plays later than the page thinks. */
+  behind = 0;
+  /** The most records and frames that ever waited on the Device at once, one more than there is room for if some were left out. */
+  async fullest() {
+    return (await this.queue(() => this.command('expect fullest', (line) => line === 'ok'))).join();
+  }
+
   /** When the last recording started, on the simulator's time. */
   recordedFrom = 0;
   /** Pages whose messages no longer reach the Device, as if the cable were pulled on their side. */
@@ -47,8 +55,8 @@ export class Simulator {
   /** What the Device sends the pages does not arrive: it is lost, or waits (`held`) until the silence ends. */
   private silence?: 'lost' | 'held';
   private readonly held: number[][] = [];
-  private readonly process: ChildProcessWithoutNullStreams;
-  private readonly lines: string[] = [];
+  private process: ChildProcessWithoutNullStreams;
+  private lines: string[] = [];
   private waiting?: () => void;
   private chain = Promise.resolve();
   private readonly pages: Page[] = [];
@@ -58,15 +66,32 @@ export class Simulator {
 
   constructor() {
     if (!existsSync(SIMULATOR)) throw new Error(`No simulator at ${SIMULATOR}: run make setup and make simulator in firmware/`);
-    this.process = spawn(SIMULATOR, ['--serve', mkdtempSync(join(tmpdir(), 'strudelino-'))]);
+    this.process = this.start();
+    this.pumped = this.pump();
+  }
+
+  private start() {
+    const process = spawn(SIMULATOR, ['--serve', mkdtempSync(join(tmpdir(), 'strudelino-'))]);
+    const lines: string[] = (this.lines = []);
     let rest = '';
-    this.process.stdout.setEncoding('utf8').on('data', (chunk: string) => {
-      const lines = (rest + chunk).split('\n');
-      rest = lines.pop()!;
-      this.lines.push(...lines);
+    process.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+      const all = (rest + chunk).split('\n');
+      rest = all.pop()!;
+      lines.push(...all);
       this.waiting?.();
     });
-    this.pumped = this.pump();
+    return process;
+  }
+
+  /** Switched off and on: the pages see their ports go and come back, and the firmware starts again, its clock too. */
+  async restart() {
+    await this.unplug();
+    await this.queue(async () => {
+      this.process.stdin.end('quit\n');
+      this.process = this.start();
+    });
+    await wait(300);
+    await this.plug(true);
   }
 
   /** Gives a page a Web MIDI with the Device on it, and returns its index. Call before the page loads. */
@@ -185,7 +210,9 @@ export class Simulator {
     let simulated = 0;
     while (this.running) {
       const started = Date.now();
-      const step = Math.max(1, Math.min(MOST_MS, Math.round(performance.now() - start - simulated)));
+      const due = performance.now() - start - simulated;
+      this.behind = Math.max(this.behind, due);
+      const step = Math.max(1, Math.min(MOST_MS, Math.round(due)));
       simulated += step;
       await this.queue(async () => {
         this.time = simulated;

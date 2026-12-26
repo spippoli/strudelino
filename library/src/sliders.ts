@@ -28,6 +28,7 @@ export interface Slider {
 export const SLIDER_NEEDS = [
   'sliderPlugin', 'sliderValues', 'sliderWithID', 'setSliderWidgets.of', 'strudelMirror.editor.plugin',
   'strudelMirror.editor.dispatch', 'strudelMirror.editor.state.update', 'strudelMirror.editor.state.sliceDoc',
+  'strudelMirror.editor.state.doc', 'strudelMirror.editor.state.selection.main', 'strudelMirror.repl.state.activeCode',
 ];
 
 export interface SliderPage {

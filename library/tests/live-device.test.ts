@@ -512,8 +512,8 @@ test("the guide's examples of the delay reach the Device with it", async () => {
     // a new tempo reaches the delay, whose time comes from it, also when no note uses it any more
     await s.evaluate(`${LOAD}setcps(1)\n${A2}.lino()`);
     await wait(1000);
-    const settings = device.traffic.filter((t) => t.from === s.index && t.data[3] === 0x10 && t.data[7] === 0x03);
-    assert.ok(settings.length >= 1, 'a settings record');
+    const settings = device.traffic.filter((t) => t.from === s.index && t.data[3] === 0x10 && readBundle(t.data).settings > 0);
+    assert.ok(settings.length >= 1, 'a settings record'); // (alone, or after a note in the same bundle)
     assert.deepEqual(await s.problems(), []);
     assert.deepEqual(s.errors, []);
   } finally {

@@ -46,8 +46,9 @@ interface Page {
 interface Repl {
   /** Each Ctrl+Enter. Evaluations share Strudel's list of Blocks: two at once both get every Block of both. */
   evaluate(code: string, autostart?: boolean): Promise<unknown>;
-  /** `activeCode`: the code of the last evaluation that worked. */
-  state: { activeCode?: string };
+  /** `activeCode`: the code of the last evaluation that worked. `evalError`: why the last one did not. Not in NEEDS, as it is not there
+   * before a mistake: without it a mistake passes for none. */
+  state: { activeCode?: string; evalError?: unknown };
   scheduler: Scheduler;
 }
 
@@ -105,7 +106,7 @@ const LOOK_EVERY = 50; // ms
 /** How long before its time a change without a note is sent, in ms. */
 const SETTINGS_AHEAD = 50;
 
-const NEEDS = [
+export const NEEDS = [
   'Pattern.prototype.onSchedule', 'Pattern.prototype.withHap', 'Pattern.prototype.withState', 'Pattern.prototype.queryArc',
   'Hap.prototype.setContext', 'registerControl', 'logger', 'getClockBridge', 'strudelMirror.repl.evaluate', 'strudelMirror.repl.state',
   'strudelMirror.repl.scheduler', 'strudelMirror.repl.scheduler.setPattern', 'strudelMirror.repl.scheduler.setStarted',

@@ -5,9 +5,12 @@ import { test } from 'node:test';
 import { isolateHistory } from '@codemirror/commands';
 import type { Device, State, Timed } from '../src/device.ts';
 import type { Duck } from '../src/ducks.ts';
+import { MUTE_NEEDS } from '../src/mutes.ts';
+import { PLAYER_NEEDS } from '../src/player.ts';
+import { SLIDER_NEEDS } from '../src/sliders.ts';
 import type { KeysSound, Knob, PageState } from '../src/protocol.ts';
 import type { Button, Hands } from '../src/front.ts';
-import { load as loadOn } from '../src/load.ts';
+import { load as loadOn, NEEDS } from '../src/load.ts';
 import { editorPage } from './editor.ts';
 
 /** A Device in a fixed state, with the notice that state has. `played` keeps the notes it gets, and 'release' on stop. */
@@ -232,6 +235,30 @@ for (const [gone, named, remove] of [
     note(line(Pattern));
     assert.equal(played.length, 1);
     assert.equal(log.length, said);
+  });
+}
+
+/** Every internal of the page that a list names, gone one at a time, so that no list can grow without its message. */
+for (const [who, needs, what] of [
+  ['the Library', NEEDS, /cannot run/], ['the knobs', SLIDER_NEEDS, /knobs do not move sliders/],
+  ['PLAY', PLAYER_NEEDS.play.needs, /PLAY, SAVE and the mute buttons do nothing/], ['ALGORITHM', PLAYER_NEEDS.undo.needs, /ALGORITHM does not undo/],
+  ['the mutes', MUTE_NEEDS, /the mute buttons do nothing/],
+] as [string, string[], RegExp][]) {
+  test(`what is missing on the page is named: all that is needed by ${who}`, () => {
+    for (const path of needs) {
+      const { page, log } = fakePage();
+      Object.defineProperty(page.strudelMirror, 'code', { value: '', configurable: true }); // (else it needs the editor's text)
+      const names = path.split('.');
+      const holder = names.slice(0, -1).reduce((at: any, name) => at[name], page);
+      Object.defineProperty(holder, names.at(-1)!, { value: undefined });
+      try {
+        load(page, '1.0.0');
+      } catch (e) {
+        log.push((e as Error).message);
+      }
+      assert.ok(log.some((line) => what.test(line) && line.includes(path)), `${path}: ${log.join(' / ')}`);
+      if (who !== 'the Library') assert.equal(typeof page.Pattern.prototype.lino, 'function', `${path}: the notes play`);
+    }
   });
 }
 

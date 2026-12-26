@@ -47,6 +47,9 @@ where the budget plans it (`voice_cost()`, and `load_at()` in `notes.c`) and, in
 - `npm run test:device`: the built file in Chrome, on a stand-in for Strudel's page, talking to the firmware in the simulator. Needs a build first, and `make setup simulator` in `firmware/`.
   It also runs `stops.test.ts`: many stops on one simulated clock, without a browser. `STOPS=600 SEED=1` for more.
 - `npm run test:live-device`: the built file on the live strudel.cc, playing a pattern on the firmware in the simulator, which records it. Needs the network, a build and the simulator.
+- `npm run test:everything`: the built file on the live strudel.cc with the firmware in the simulator: a minute of knobs, buttons, keys and typing at
+  random over a dense song, then a pulled cable, a restarted Device, a second tab and a slow page. `MINUTES=5 SEED=1` for more. Needs what
+  `test:live-device` needs. `tests/hands.ts` has what the tests with hands on the Device share.
 - `npm run guide-sounds`: after a change to a sound in section 17 of `docs/usage.md`, or to how the Library sends notes: writes
   `firmware/tests/whole.json`, what the live strudel.cc and the built Library make of those lines. The firmware's tests play
   and measure it, and `test:live-device` fails if it is old. Needs the network and a build first.
@@ -108,7 +111,7 @@ The first release is settled in `docs/spec/first-release.md` and `docs/adr/`. If
 - JieLi AC791N/WL82, `pi32v2` CPU, about 464 KB of usable RAM, 1 MB flash, 240×240 LCD, 27 keys. Audio runs at about 44.1 kHz.
 - Seven relative, detented encoders (KNOB 1–4, SELECT, ALGORITHM, PRESETS) and one absolute pot (MASTER).
 - Two flash chips exist: JEDEC `0x856014` and `0xB36014`. Support both. The user's unit has `0xB36014`.
-- All of the RAM is one budget (`ram_layout = "packed"`), and `make package` says what is free: about 37 KB with the delay's and
+- All of the RAM is one budget (`ram_layout = "packed"`), and `make package` says what is free: about 34 KB with the delay's and
   the reverb's memory reserved (`space.c`). 8 KB must stay.
 - The canvas has 48 rows, to save RAM (`APP_CANVAS_PX`): draw taller things in strips. The simulator's `canvas` command
   fails if a drawing did not fit.

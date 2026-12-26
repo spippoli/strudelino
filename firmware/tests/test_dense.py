@@ -2,6 +2,7 @@
 """Everything on at once (dense_songs.py): drums, FM, both effects, a fuzz on every Part and ducking, on two cores and on one. The
 budget holds, no block is late, only voices give way, and a second core that fails leaves no hole. The simulator counts by costs.c:
 it says nothing about the FM-1's processor."""
+import random
 import re
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -9,9 +10,10 @@ from concurrent.futures import ThreadPoolExecutor
 import protocol
 import sound
 from dense_songs import seconds, SONGS
-from test_budget import CEILING, loads, note, record, START_MS, taken_in
+from test_budget import ALWAYS, CEILING, COSTS, loads, note, record, START_MS, taken_in
 from test_cores import apart, LSB
 from test_late import work
+from test_link import SESSION, sysex
 
 RATE, BLOCK = 44100, 256
 # Notes cut while held, in % of all, at most: what the guide and the issues tell. A better budget lowers them
@@ -19,7 +21,7 @@ LOST = {("techno", 2): 21, ("trance", 2): 23, ("garage", 2): 32, ("punk", 2): 28
         ("techno", 1): 40, ("trance", 1): 44, ("garage", 1): 53, ("punk", 1): 60, ("everything", 1): 75}
 
 
-def records(name):
+def records(name, turned=False):
     for at, *n in SONGS[name]:
         when = round(4 * (START_MS + 1000 * at))
         if n[0] == "duck":
@@ -27,12 +29,17 @@ def records(name):
         else:
             part, wave, pitch, duration, controls = n
             others = {k: v for k, v in controls.items() if k != "gain"}
-            yield 1000 * at, protocol.note(when, pitch, duration, controls.get("gain"), part=part, sound=wave, **others)
+            follow = {c: TURNED[c][0] for c in controls if turned and part and c in TURNED}
+            yield 1000 * at, protocol.note(when, pitch, duration, controls.get("gain"), part=part, sound=wave, follow=follow, **others)
 
 
-def play(name, cores=2, tag="", ms=None, before=(), end=("work",), **more):
+# What the hands do in Hands: a knob for each of these controls, on every synth note that has it, between two values
+TURNED = {"lpf": (0, 150, 8000), "gain": (1, 0.1, 0.7), "room": (2, 0, 0.6), "distort": (3, 0, 2), "fuzz": (4, 0, 1), "fm": (5, 0, 5), "hpf": (6, 20, 900)}
+
+
+def play(name, cores=2, tag="", ms=None, before=(), end=("work",), turned=False, **more):
     ms = ms or round(1000 * seconds(name)) + 300
-    notes = [n for n in records(name) if n[0] < ms]
+    notes = [n for n in records(name, turned) if n[0] < ms]
     return record(f"dense_{name}_{cores}{tag}", notes, ms, (f"cores {cores}", *before), end=end, **more)
 
 
@@ -79,6 +86,47 @@ class DenseSongs(unittest.TestCase):
                     self.assertGreater(quiet, 0.1 * sound.rms(whole[0][end:end + RATE // 2]))
             self.assertIn("voices", where)
             self.assertIn("last", where)
+
+
+class Hands(unittest.TestCase):
+    """The same songs with hands on the Device: knobs that turn fast, on notes that sound, up to 27 keys, and another sound for them."""
+
+    @staticmethod
+    def hands(name, ms, seed=1):
+        """Script lines at their time, none after `ms`: a knob every 10 ms, a key every 60 on average, PRESETS now and then."""
+        pick = random.Random(f"{name} {seed}")
+        lines, down, seq = [], {}, 0
+        for at in range(0, ms, 10):
+            control, (binding, low, high) = pick.choice(list(TURNED.items()))
+            lines.append((at, sysex(protocol.bundle(SESSION, 64 + seq % 64, protocol.knob(binding, control, pick.uniform(low, high))))))
+            seq += 1
+            for key in [k for k, until in down.items() if until <= at]:
+                lines.append((at + 3, f"key {key} up"))
+                del down[key]
+            key = pick.randrange(27)
+            if pick.random() < 1 / 6 and key not in down and at < ms - 700:
+                lines.append((at + 5, f"key {key} down"))
+                down[key] = at + pick.choice((30, 100, 300, 600))
+            if pick.random() < 1 / 100:
+                lines.append((at + 7, f"turn PRESET {pick.choice((-1, 1))} 1"))
+        return lines
+
+    def test_nothing_costs_more_than_planned_and_none_hangs(self):
+        def one(key):
+            (name, cores), seed = key
+            ms = round(1000 * seconds(name))
+            # (the reverb may go on for as long as it lasts: the voices must have gone, the tail of a cymbal too)
+            (left, right), out = play(name, cores, f"_hands_{seed}", ms + 3100, turned=True, during=[*self.hands(name, ms, seed), (ms + 3000, "load")])
+            return key, max(map(abs, left + right)), loads(out), work(out)
+        with ThreadPoolExecutor(4) as pool:
+            for (song, seed), peak, (most, rest), (longest, late, dropped) in pool.map(one, [(k, seed) for k in LOST for seed in (1, 15, 20)]):
+                with self.subTest(song, seed=seed):
+                    self.assertLessEqual(max(most), CEILING)
+                    self.assertGreater(most[0], 0.9 * CEILING, "and it is dense")
+                    self.assertLessEqual(longest, CEILING + 700)
+                    self.assertEqual((late, dropped), (0, 0))
+                    self.assertLess(peak, 1)
+                    self.assertLessEqual(max(rest), ALWAYS + sum(COSTS[c] for c in ("DELAY", "DELAY_MOVE", "REVERB")), "every voice has ended")
 
 
 FILTERED = {"lpf": 1200, "lpenv": 1}

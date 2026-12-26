@@ -237,6 +237,21 @@ class Session(unittest.TestCase):
         counts = [m["count"] for m in self.device.plain()]
         self.assertGreaterEqual(sum((b - a) % 128 == 1 for a, b in zip(counts, counts[1:])), 0.95 * 199)
 
+    def test_no_frame_is_left_out_while_the_screen_is_drawn(self):
+        """100 frames a second, the most that a page sends, in pairs, with a main loop that comes round every 87 ms."""
+        self.connect()
+        self.device.command("expect pass_every 87", lambda line: line == "ok")
+        heard = []
+        for k in range(100):
+            for i in range(2):
+                self.device.send(protocol.bundle(SESSION, (2 * k + i) % 128))
+            heard += self.device.run(20)
+        heard += self.device.run(2500)
+        # (a status comes only when a count has changed)
+        self.assertEqual([(s["counters"]["full"], s["counters"]["lost"]) for s in of(heard, "status")], [])
+        lines, _ = self.device.command("expect fullest", lambda line: line == "ok")
+        self.assertGreater(int(lines[0].split()[6]), 8)
+
     def test_every_button_sends_its_press_and_its_release(self):
         self.device.plain()
         for button in BUTTONS:

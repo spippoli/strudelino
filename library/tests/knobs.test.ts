@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Transaction } from '@codemirror/state';
 import { Bindings } from '../src/bindings.ts';
-import { Knobs, place, SWEEP, valueAt } from '../src/knobs.ts';
+import { FEEL, Knobs, place, valueAt } from '../src/knobs.ts';
 import { Sliders } from '../src/sliders.ts';
 import { editorPage } from './editor.ts';
 
@@ -39,16 +39,16 @@ test('256 slow clicks go from one end of a slider to the other, and no click is 
   for (const [min, max] of [[0, 1], [0, 2], [-100, 100], [0, 5000], [1, 5], [10, 0], [100, 8000], [20, 20000], [0, 0.01]] as const) {
     const p = playing(`x.lpf(slider(${min}, ${min}, ${max}))`);
     const seen = new Set([min as number]);
-    for (let i = 0; i < SWEEP; i++) {
+    for (let i = 0; i < FEEL.sweep; i++) {
       p.turn(0, 1);
       seen.add(p.values()[0] as number);
       assert.equal(p.code(), `x.lpf(slider(${p.values()[0]}, ${min}, ${max}))`);
     }
     assert.equal(p.values()[0], max, `${min} to ${max}`);
-    assert.equal(seen.size, SWEEP + 1, `${min} to ${max}: every click changes the number`);
+    assert.equal(seen.size, FEEL.sweep + 1, `${min} to ${max}: every click changes the number`);
     p.turn(0, 1);
     assert.equal(p.values()[0], max, 'and it stops there');
-    p.turn(0, -SWEEP);
+    p.turn(0, -FEEL.sweep);
     assert.equal(p.values()[0], min);
   }
 });
@@ -56,17 +56,17 @@ test('256 slow clicks go from one end of a slider to the other, and no click is 
 test('turned fast, a knob goes up to 4 times further', () => {
   const p = playing('x.gain(slider(0))');
   p.turn(0, 10, 200);
-  assert.equal(p.values()[0], Number((10 / SWEEP).toFixed(3)), '5 clicks a second: no faster');
+  assert.equal(p.values()[0], Number((10 / FEEL.sweep).toFixed(3)), '5 clicks a second: no faster');
   p.turn(0, -10);
   p.turn(0, 60, 1000 / 140);
   const fast = p.values()[0] as number;
-  assert.ok(fast > (3.7 * 60) / SWEEP && fast <= (4 * 60) / SWEEP, `60 clicks at 140 a second: ${fast}`);
+  assert.ok(fast > (3.7 * 60) / FEEL.sweep && fast <= (4 * 60) / FEEL.sweep, `60 clicks at 140 a second: ${fast}`);
 });
 
 test('a range above 0 whose end is at least 10 times its start is turned by ratios', () => {
   const p = playing('x.lpf(slider(100, 100, 6400)).hpf(slider(100, 100, 900))');
-  p.turn(0, SWEEP / 2);
-  p.turn(1, SWEEP / 2);
+  p.turn(0, FEEL.sweep / 2);
+  p.turn(1, FEEL.sweep / 2);
   assert.deepEqual(p.values(), [800, 500]);
   for (const range of [{ min: 100, max: 6400 }, { min: -5, max: 5 }, { min: 3, max: 1 }]) {
     for (const x of [0, 0.25, 1]) assert.ok(Math.abs(place(range, valueAt(range, x)) - x) < 0.01);

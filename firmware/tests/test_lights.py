@@ -32,8 +32,17 @@ class Lights(unittest.TestCase):
             with self.subTest(playing=playing, edited=edited, mistake=mistake):
                 self.assertEqual(self.lit(page(SESSION, playing, edited, mistake)), lit)
 
+    def test_each_top_button_shows_its_block(self):
+        names = ["FX", "SEL", "ENV", "LFO", "EDIT", "GLO"]
+        self.lit(HELLO)
+        for k, name in enumerate(names):
+            for state, lit in (("sounds", [name]), ("muted", [f"{name}-dim"]), ("none", [])):
+                with self.subTest(name, state=state):
+                    self.assertEqual(self.lit(page(SESSION, False, blocks=["none"] * k + [state])), lit)
+
     def test_the_shared_examples(self):
-        for name, lit in (("playing, with edits not yet evaluated, Block 2 muted", ["PLAY-green", "SAVE"]), ("stopped after a mistake in the code", ["PLAY-red"])):
+        for name, lit in (("playing, with edits not yet evaluated, Block 2 muted", ["PLAY-green", "FX", "SEL-dim", "ENV", "SAVE"]),
+                          ("stopped after a mistake in the code", ["FX", "SEL", "ENV", "LFO", "EDIT", "GLO-dim", "PLAY-red"])):
             frame, meaning = example(name)
             self.assertEqual(self.lit(hello(0, 1, meaning["session"]), frame), lit)
 

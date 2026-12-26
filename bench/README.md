@@ -188,7 +188,7 @@ In the song of step 5, which has the drums, `bass`, `chords` and `bells` on the 
   plays as the code says, and the numbers in the code have not changed.
 - Load the page again with F5, turn some knobs, then Ctrl+Enter: the same.
 - Close the bar with its `×`, with the cable out: it stays away until there is another reason.
-- A second tab: `node bench/strudel.ts play OUT --tabs 2`. After 15 seconds the first says that another page has the Device.
+- A second tab, with MASTER low, as this line is louder: `node bench/strudel.ts play OUT --tabs 2`. After 15 seconds the first says that another page has the Device.
 - The MIDI permission: `node bench/strudel.ts play OUT --ask`, and say no when Chrome asks. The bar says what to do.
 
 In the song of step 6, without the Library:

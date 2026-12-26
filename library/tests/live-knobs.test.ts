@@ -206,55 +206,57 @@ test('a note that is held moves with the sliders that are all its controls get, 
 
 test('PLAY plays and stops, SAVE evaluates, ALGORITHM undoes typing, and the lights show how the page is', () => playing(
   'bass: note("a1*4").s("sawtooth").lino()\nlead: note("a3*2").s("square")', async (s) => {
-    assert.deepEqual([await s.started(), await s.device.lights(), await s.haps()], [true, ['PLAY-green'], 6]);
+    const lights = async () => (await s.device.lights()).filter((name) => /PLAY|SAVE/.test(name)); // (the Blocks' are in the next test)
+    assert.deepEqual([await s.started(), await lights(), await s.haps()], [true, ['PLAY-green'], 6]);
     const releases = s.releases();
     await s.press(['PLAY']);
-    assert.deepEqual([await s.started(), await s.device.lights(), s.releases()], [false, [], releases + 1]);
+    assert.deepEqual([await s.started(), await lights(), s.releases()], [false, [], releases + 1]);
     await s.press(['PLAY']);
-    assert.deepEqual([await s.started(), await s.device.lights()], [true, ['PLAY-green']]);
+    assert.deepEqual([await s.started(), await lights()], [true, ['PLAY-green']]);
 
     // the user stops and plays in the page
     await s.page.keyboard.press('Control+.');
     await wait(250);
-    assert.deepEqual(await s.device.lights(), []);
+    assert.deepEqual(await lights(), []);
     await s.page.keyboard.press('Control+Enter');
     await wait(400);
-    assert.deepEqual(await s.device.lights(), ['PLAY-green']);
+    assert.deepEqual(await lights(), ['PLAY-green']);
 
     // an edit, a mistake, and back
     const code = await s.code();
     await s.page.keyboard.press('Control+End');
     await wait(600);
-    await s.page.keyboard.type('.x(');
+    await s.page.keyboard.type('.nothing(');
     await wait(250);
-    assert.deepEqual(await s.device.lights(), ['PLAY-green', 'SAVE']);
+    assert.deepEqual(await lights(), ['PLAY-green', 'SAVE']);
     const before = await s.evaluations();
     await s.press(['SAVE']);
-    assert.deepEqual([await s.device.lights(), await s.started()], [['SAVE', 'PLAY-red'], true]);
+    assert.deepEqual([await lights(), await s.started()], [['SAVE', 'PLAY-red'], true]);
     assert.equal(await s.evaluations(), before + 1);
-    for (let i = 0; i < 5 && (await s.code()) !== code; i++) {
+    let steps = 0;
+    for (; steps < 9 && (await s.code()) !== code; steps++) {
       await s.device.turn('ALGORITHM', -1);
       await wait(150);
     }
     assert.equal(await s.code(), code);
     assert.equal(await s.evaluations(), before + 1, 'undo does not evaluate');
-    await s.device.turn('ALGORITHM', 3);
+    await s.device.turn('ALGORITHM', steps);
     await wait(150);
     assert.notEqual(await s.code(), code, 'and redo');
-    await s.device.turn('ALGORITHM', -5);
+    await s.device.turn('ALGORITHM', -steps);
     await wait(150);
+    assert.equal(await s.code(), code);
     await s.press(['SAVE']);
-    assert.deepEqual([await s.device.lights(), await s.haps()], [['PLAY-green'], 6]);
+    assert.deepEqual([await lights(), await s.haps()], [['PLAY-green'], 6]);
 
     // faster than evaluations
-    await s.press(['SAVE', 'SAVE', 'SAVE', 'SAVE', 'PLAY', 'PLAY', 'SAVE', 'SAVE'], 6);
+    await s.press(['SAVE', 'SAVE', 'SAVE', 'SAVE', 'PLAY', 'PLAY', 'SAVE', 'SAVE'], 15); // (a press shorter than the Device's audio block may not be seen)
     assert.deepEqual([await s.started(), await s.haps()], [true, 6], 'no Block is there twice');
 
-    await s.page.goto('about:blank');
-    await wait(300);
-    assert.deepEqual(await s.device.lights(), [], 'the page has gone');
     await s.page.goto('https://strudel.cc/');
     await s.page.waitForFunction(() => (globalThis as any).strudelMirror);
+    await wait(300); // (what the page said as it went is here only now: simulator.ts)
+    assert.deepEqual(await lights(), [], 'the page has gone');
   },
 ));
 

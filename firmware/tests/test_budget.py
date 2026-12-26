@@ -51,6 +51,12 @@ def taken_in(out):
     return [(int(p), round(float(n)), float(v), how) for p, n, v, how in found]
 
 
+def takes(line):
+    """The ms that a script's line takes by itself."""
+    what, *more = line.split()
+    return {"master": 40, "key": 2, "turn": int(more[2]) if what == "turn" else 0}.get(what, 0)
+
+
 def record(name, notes, ms, before=(), lead=150, during=(), end=()):
     """What play does, on both cores unless `before` says otherwise: returns the recording and what the script printed, with a
     "load" and a "taken" at its end, then the lines of `end`."""
@@ -64,13 +70,13 @@ def record(name, notes, ms, before=(), lead=150, during=(), end=()):
             fours.append((at, []))
         fours[-1][1].append(line)
     events += [(START_MS + max(-300, at - lead), sysex(bundle(SESSION, seq % 128, *four))) for seq, (at, four) in enumerate(fours)]
-    began = 40 * sum(line.startswith("master") for line in before)   # (each takes 40 ms)
+    began = sum(map(takes, before))
     lines, now = [*before, "record24 play.wav"], began
     for at, line in sorted(events, key=lambda e: e[0]):
         lines += [f"wait {round(at - now)}"] if at > now else []
         now = max(now, at)
         lines.append(line)
-        now += 40 if line.startswith("master") else 0
+        now += takes(line)
     lines += [f"wait {START_MS + ms - now}", "record stop", "load", "taken", *end]
     (out / "play.txt").write_text("\n".join(lines) + "\n")
     r = subprocess.run([SIMULATOR, "play.txt", "."], cwd=out, capture_output=True, text=True, timeout=120)

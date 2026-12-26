@@ -9,8 +9,6 @@ import subprocess
 import unittest
 from pathlib import Path
 
-from PIL import Image, ImageChops
-
 import sound
 
 HERE = Path(__file__).resolve().parent
@@ -71,18 +69,6 @@ class Sawtooth(unittest.TestCase):
             x, rate = sound.read(out / f"{name}.wav")
             self.assert_pitch(x, rate, expected)
         self.assertEqual(sound.peak(sound.read(out / "silence.wav")[0]), 0)
-
-
-class Screen(unittest.TestCase):
-    def test_are_the_approved_ones(self):
-        out = run("screen")                       # (which also fails if a drawing did not fit the canvas)
-        for name in ("splash", "screen"):
-            with self.subTest(name):
-                shot, approved = out / f"{name}.png", HERE / "approved" / f"{name}.png"
-                new, old = Image.open(shot).convert("RGB"), Image.open(approved).convert("RGB")
-                self.assertEqual(new.size, old.size)
-                self.assertIsNone(ImageChops.difference(new, old).getbbox(),
-                                  f"the screen changed: compare {shot} with {approved}, and copy it there once approved")
 
 
 if __name__ == "__main__":

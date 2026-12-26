@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Strudelino. For now the keys play a plain sawtooth, one note at a time, the screen shows the name and version, the
- * Device says hello to the Library (link.c) and plays its timed notes, in stereo (notes.c, oscillators.c, lowpass.c,
+/* Strudelino. For now the keys play a plain sawtooth, one note at a time, the screen shows the sliders under the knobs
+ * (screen.c), the Device says hello to the Library (link.c) and plays its timed notes, in stereo (notes.c, oscillators.c, lowpass.c,
  * highband.c, distort.c, drums.c, fuzz.c, mix.c), as many as the budget lets sound (costs.c), on both cores (cores.c), and in time (late.c).
  * The limiter is the last stage (limiter.c); MASTER comes after it, and after the USB recording.
  * Compiled after fm1-base in the same unit (device/unity.c, host/plat_host.c): its drawing (gfx.c), screen reader
@@ -10,6 +10,7 @@
 #include "oscillators.c"
 #include "link.c"
 #include "front.c"
+#include "screen.c"
 #include "lowpass.c"
 #include "bench.c"
 #include "highband.c"
@@ -126,16 +127,7 @@ void app_splash(void)                    /* as fm1-base's own, whose canvas has 
     cv_blit(0, 92);
 }
 
-void app_ui_init(void)
-{
-    lcd_fill(0, 0, 240, 240, C_BLACK);
-    cv_begin(240, 44, C_BLACK);
-    cv_text((240 - text_w(&FONT_L, APP_NAME)) / 2, 0, &FONT_L, APP_NAME, C_HI);
-    cv_blit(0, 88);
-    cv_begin(240, 20, C_BLACK);
-    cv_text((240 - text_w(&FONT_B, APP_VERSION)) / 2, 0, &FONT_B, APP_VERSION, C_GRAY);
-    cv_blit(0, 132);
-}
+void app_ui_init(void) { screen_all(); }
 
 #ifdef PLAT_HOST
 static int screen_keeps(void)            /* the simulator's main loop is as slow as "pass_every" says (link.c) */
@@ -155,9 +147,12 @@ void app_frame(void)
     if (screen_keeps())
         return;
     link_poll();
+    screen_update();
     ann_tick(plat_ms());
     if (redraw)                          /* (bench.c) */
-        app_ui_init();
+        screen_all();
+    else
+        draw_one();
 }
 
 void app_input_only(void)

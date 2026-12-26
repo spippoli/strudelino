@@ -1,7 +1,8 @@
 # Strudelino firmware
 
 An app on [fm1-base](https://github.com/charlesvestal/fm1-base). For now each key plays a plain sawtooth, one note at a
-time, and the screen shows the name and version. It answers the Library's hello, asks its question every second, and
+time, and the screen shows the name and version, or the sliders under the four knobs as the Library sends them, one
+changed area at each pass of the main loop (`screen.c`). It answers the Library's hello, asks its question every second, and
 sends encoders, buttons and keys to the page as plain MIDI on channel 16 ([protocol](../protocol/protocol.md)), read in the audio
 interrupt so that the screen never holds them up (`front.c`). It plays the timed notes
 that the Library sends, each from the sample of its time stamp, with their own sound, envelope, level and pan. The sounds are sawtooth, supersaw, triangle, square, pulse, sine, white, pink and brown noise, and FM of two sines (`oscillators.c`).

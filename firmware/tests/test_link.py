@@ -43,6 +43,8 @@ class Device:
                 raise AssertionError(f"the simulator ended after: {line}")
             if done(reply.strip()):
                 return lines, reply.strip()
+            if reply.lower().startswith("fail"):
+                raise AssertionError(f"{line}: {reply}")
             lines.append(reply.strip())
 
     def send(self, frame):
@@ -294,8 +296,6 @@ class FramesInTheInterrupt(unittest.TestCase):
 
     def test_damaged_frames_are_dropped_and_counted(self):
         for name, frame, meaning in examples("to device", "damaged"):
-            if meaning["damaged"] == "text":
-                continue                               # the texts of slider rows: a later stage
             with self.subTest(name):
                 if frame[-1] != 0xF7:
                     frame += bytes([0xF7])             # (cut by a note on: a script's frame still ends with F7)
@@ -343,7 +343,7 @@ class Examples(unittest.TestCase):
                 self.assertEqual(read_plain(message), meaning)
 
     def test_frames_towards_the_device(self):
-        for name, frame, meaning in examples("to device", "hello", "goodbye", "answer"):
+        for name, frame, meaning in examples("to device", "hello", "goodbye", "answer", "slider"):
             with self.subTest(name):
                 self.assertEqual(protocol.write(meaning), frame)
 

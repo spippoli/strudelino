@@ -11,7 +11,8 @@ import { Knobs } from './knobs.ts';
 import { isDrum, levels, sound } from './notes.ts';
 import { Output } from './output.ts';
 import { byHand, type Line, name, Parts, PARTS, type Place } from './parts.ts';
-import type { Knob, Row } from './protocol.ts';
+import { LOOK_EVERY as LOOK_AT_PAGE_EVERY, Player, PLAYER_NEEDS, type PlayerPage, undo } from './player.ts';
+import type { Knob, PageState, Row } from './protocol.ts';
 import { Rows } from './rows.ts';
 import { SLIDER_NEEDS, type SliderPage, Sliders } from './sliders.ts';
 
@@ -208,12 +209,21 @@ export function load(
       const k = ENCODERS.indexOf(encoder);
       if (k < KNOBS) knobs.turned(k, clicks, at);
       else if (encoder === 'SELECT') knobs.select(clicks);
+      else if (encoder === 'ALGORITHM') buttons.undo(clicks);
     },
     pressed(button, down) {
-      if (button === 'HOME' && down) knobs.select(-Infinity);
+      if (!down) return;
+      if (button === 'HOME') knobs.select(-Infinity);
+      else if (button === 'PLAY') buttons.play();
+      else if (button === 'SAVE') buttons.save();
     },
-    connected: () => knobs.connected(),
+    connected() {
+      knobs.connected();
+      buttons.connected();
+    },
   });
+
+  const buttons = pressButtons(global as PlayerPage, version, (message) => page.logger(`[lino] ${message}`), (state) => found.page(state));
 
   // The Part of each line. Every note carries what is needed to choose it: the name of its Block, which Strudel tells
   // only to the pattern inside all(), and the Part chosen by hand.
@@ -296,7 +306,10 @@ export function load(
     evaluating: (code) => {
       asked = 0;
       knobs.evaluating(code);
+      buttons.evaluating();
     },
+    ended: () => buttons.ended(),
+    mayStart: () => buttons.mayStart(),
     playing: (pattern) => {
       stayAwake();
       latency = asked;
@@ -306,6 +319,7 @@ export function load(
       return onSchedule ? onSchedule.call(pattern as Pattern, listen, false) : pattern;
     },
     stopped: () => found.release(),
+    toggled: () => buttons.look(),
   });
 
   // A note reaches each `.lino()` around it in turn, with the same hap and time: all(lino) wraps Blocks that may
@@ -479,16 +493,62 @@ function turnSliders(
 }
 
 /**
+ * What PLAY, SAVE and ALGORITHM do, and the lights. As for the knobs, what Strudel no longer has is said once, and the rest works.
+ */
+function pressButtons(page: PlayerPage, version: string, log: (message: string) => void, send: (state: PageState) => boolean) {
+  let player: Player | undefined;
+  let undoes = true;
+  let looking: ReturnType<typeof setInterval> | undefined;
+  const off = (which: keyof typeof PLAYER_NEEDS, why: string) => {
+    if (which === 'play') {
+      clearInterval(looking);
+      player = undefined;
+    } else undoes = false;
+    log(`Strudel has changed: with Strudelino ${version}, ${PLAYER_NEEDS[which].what}. ${why}. Look for a newer version of Strudelino.`);
+  };
+  const guarded = (which: keyof typeof PLAYER_NEEDS, what: () => void) => {
+    try {
+      what();
+    } catch (e) {
+      off(which, (e as Error).message);
+    }
+  };
+  for (const which of ['play', 'undo'] as const) {
+    const missing = PLAYER_NEEDS[which].needs.filter((path) => find(page, path) == null);
+    if (missing.length) off(which, `Missing: ${missing.join(', ')}`);
+    else if (which === 'play') {
+      const made = (player = new Player(page, send, log));
+      looking = setInterval(() => guarded('play', () => made.look()), LOOK_AT_PAGE_EVERY);
+      (looking as { unref?(): void }).unref?.(); // (in Node, for the tests)
+    }
+  }
+  return {
+    play: () => guarded('play', () => player?.play()),
+    save: () => guarded('play', () => player?.save()),
+    undo: (clicks: number) => guarded('undo', () => undoes && undo(page, clicks)),
+    connected: () => guarded('play', () => player?.connected()),
+    look: () => guarded('play', () => player?.look()),
+    evaluating: () => player?.evaluating(),
+    ended: () => guarded('play', () => player?.ended()),
+    mayStart: () => player?.mayStart ?? true,
+  };
+}
+
+/**
  * Follows Strudel's evaluations and its play and stop, which have no hooks of their own:
  * - `evaluating`: an evaluation starts. `playing`: one worked, and its `pattern` takes over now, before its first note. What
  *   it returns plays in its place.
- * - `stopped`: stop or pause.
+ * - `ended`: an evaluation that `evaluating` told of has ended, also with a mistake.
+ * - `mayStart`: false: what an evaluation sets is not to start playing if nothing plays.
+ * - `stopped`: stop or pause. `toggled`: stop, pause or play.
  *
  * Evaluations that run at once share Strudel's list of Blocks, so that each gets the Blocks of all: this happens when
  * Ctrl+Enter is pressed again while the Library downloads. Those evaluations started before the Library was there.
  * If more than one of them works, none of their patterns plays: the code of the last is evaluated again, alone.
  */
-function follow(repl: Repl, on: { evaluating(code: string): void; playing(pattern: unknown): unknown; stopped(): void }) {
+function follow(repl: Repl, on: {
+  evaluating(code: string): void; ended(): void; playing(pattern: unknown): unknown; mayStart(): boolean; stopped(): void; toggled(): void;
+}) {
   const { scheduler } = repl;
   const evaluate = repl.evaluate;
   const setPattern = scheduler.setPattern;
@@ -503,11 +563,13 @@ function follow(repl: Repl, on: { evaluating(code: string): void; playing(patter
     startedBefore = false;
     clearTimeout(reevaluation);
     on.evaluating(args[0]);
-    return evaluate.apply(this, args);
+    const evaluation = evaluate.apply(this, args);
+    void Promise.resolve(evaluation).then(on.ended, on.ended);
+    return evaluation;
   };
   scheduler.setPattern = function (this: Scheduler, pattern, autostart) {
     const set = () => {
-      return setPattern.call(this, on.playing(pattern), autostart);
+      return setPattern.call(this, on.playing(pattern), autostart && on.mayStart());
     };
     if (!startedBefore) return set();
     if (++endedBefore === 1) {
@@ -528,6 +590,7 @@ function follow(repl: Repl, on: { evaluating(code: string): void; playing(patter
   scheduler.setStarted = function (this: Scheduler, started) {
     setStarted.call(this, started);
     if (!started) on.stopped();
+    on.toggled();
   };
 }
 

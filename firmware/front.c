@@ -29,6 +29,8 @@ static void front_begins(void)           /* audio interrupt, at the start of eac
     for (k = 0; keys != keys_down && k < NKEYS; k++)
         if ((keys ^ keys_down) >> k & 1u)
             plain_out(keys >> k & 1u ? 0x9Fu : 0x8Fu, LOWEST_KEY + k, keys >> k & 1u ? 0x64u : 0u);
+    if (buttons & ~buttons_down & 1u << B_PLAY)
+        plays_pressed++;
     buttons_down = buttons;
     keys_down = keys;
 }

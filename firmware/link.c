@@ -34,6 +34,7 @@ static int settings_wait(uint32_t clock, int at_once, const struct controls *c);
 static int duck_wait(uint32_t clock, int at_once, uint32_t orbit, float attack, float depth);
 static void notes_release(void);
 static int row_read(const uint8_t *p, const uint8_t *end);   /* screen.c's */
+static int page_read(const uint8_t *p, const uint8_t *end);  /* lights.c's */
 static void knob_moves(uint32_t binding, uint32_t control, uint32_t value), knobs_update(void);   /* knobs.c's */
 static uint32_t cores_working(void);     /* cores.c's */
 static uint32_t voices_dropped(void), late_blocks(void);   /* late.c's */
@@ -262,6 +263,8 @@ static uint8_t answered, welcome_waits;  /* the last question has its answer; it
 static uint32_t roundtrip = NONE;        /* of the last question, for the next */
 static uint32_t counters[COUNTERS], damaged_seen, full_seen, status_sent[COUNTERS], cores_sent, status_ms;
 static uint8_t mismatch;                 /* the last hello's protocol: which side to update (screen.c) */
+static volatile uint8_t plays_pressed;   /* counts the presses of PLAY: the audio interrupt's (front.c) */
+static uint8_t plays_seen;
 static uint32_t seq_next;                /* the seq the next bundle should have; NONE: the first after a welcome */
 
 static void firmware_version(void)
@@ -542,7 +545,9 @@ static void act(const struct frame *f)
             bundle(p, n);
         else if (type == T_SLIDER_ROW)
             counters[C_DAMAGED] += (uint32_t)!row_read(p + 3, p + n);
-        break;                           /* (page state, keys sounds: later stages) */
+        else if (type == T_PAGE_STATE)
+            counters[C_DAMAGED] += (uint32_t)!page_read(p + 3, p + n);
+        break;                           /* (keys sounds: later) */
     }
 }
 
@@ -577,6 +582,11 @@ static void link_poll(void)
         frames_out++;
     }
     knobs_update();
+    if (plays_seen != plays_pressed) {
+        plays_seen = plays_pressed;
+        if (!session)
+            notes_release();             /* (with a page, it stops there, and the page sends the release) */
+    }
     now = link_ms();                     /* (after the frames: a time set by one is never later than now) */
     if (session && now - answered_ms >= GONE_MS)
         session_end();
@@ -595,7 +605,7 @@ static char notes_kept[64][512];
 static uint32_t notes_n;
 static int record_start(const char *path, int bytes, int usb);
 static void record_stop(void);
-static int screen_host_cmd(const char *what);
+static int screen_host_cmd(const char *what), lights_host_cmd(const char *what);
 
 static void note_read(uint32_t part, uint32_t time, uint32_t sound, uint32_t pitch, uint32_t duration,
                       const uint8_t *controls, uint32_t n)
@@ -653,6 +663,7 @@ static void note_read(uint32_t part, uint32_t time, uint32_t sound, uint32_t pit
  *                      KIND "slider", "sound" for SOUND ONLY or "empty", with " lit" while its knob turns, then "ok"
  *   drawn              "drawn AREAS PIXELS": what was sent to the screen since the last time, then "ok"
  *   canvas             fails if a drawing since the start was taller than the canvas, else "ok"
+ *   lights             "lights" and those that are lit: PLAY-green, PLAY-red, SAVE; then "ok"
  *   panic              app_panic, as before an update writes the flash, then "ok"
  *   queue HEX          a frame, F0 to F7 in hex without spaces, as the platform's own SysEx queue would hand it to the
  *                      app on the FM-1 (from_queue), then "ok" */
@@ -706,7 +717,7 @@ int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, c
             printf("FAIL record: cannot write %s\n", value);
             return 1;
         }
-    } else if (!screen_host_cmd(what) && !notes_host_cmd(what, value, more))
+    } else if (!screen_host_cmd(what) && !lights_host_cmd(what) && !notes_host_cmd(what, value, more))
         return 0;
     printf("ok\n");
     return 1;

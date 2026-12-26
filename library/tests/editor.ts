@@ -19,6 +19,11 @@ class View {
   static updateListener = EditorView.updateListener;
   state: EditorState;
   placed: { widget: any; from: number }[] = [];
+  /** the browser's Undo and Redo, as CodeMirror's history takes them */
+  contentDOM = { dispatchEvent: ({ type, inputType }: InputEvent) => {
+    if (type === 'beforeinput') (({ historyUndo: undo, historyRedo: redo }) as Record<string, typeof undo>)[inputType]?.(this as never);
+    return true;
+  } };
   private readonly effect;
 
   constructor(effect: ReturnType<typeof StateEffect.define<Found[]>>) {
@@ -82,6 +87,15 @@ export class Slid {
   hap = () => this.change(hap(this.value(), { locations: [] }));
 }
 
+class InputEvent {
+  readonly type: string;
+  declare inputType: string;
+  constructor(type: string, init: object) {
+    this.type = type;
+    Object.assign(this, init);
+  }
+}
+
 /** What of the page the sliders need, and what the user does there. */
 export function editorPage() {
   const setSliderWidgets = StateEffect.define<Found[]>();
@@ -89,7 +103,7 @@ export function editorPage() {
   const view = new View(setSliderWidgets);
   const state = { activeCode: undefined as string | undefined };
   const page = {
-    sliderPlugin: {}, sliderValues, setSliderWidgets,
+    sliderPlugin: {}, sliderValues, setSliderWidgets, InputEvent,
     sliderWithID: (id: string, value: unknown) => {
       sliderValues[id] = value;
       return new Slid(() => sliderValues[id]);

@@ -156,6 +156,12 @@ export class Simulator {
     return [screen!.split(' ').at(-1)!, ...rows.map((row) => row.replace(/^row \d /, ''))];
   }
 
+  /** The lights that are on, in the simulator's order: PLAY-green, PLAY-red, SAVE. */
+  async lights() {
+    const [lights] = await this.queue(() => this.command('expect lights', (line) => line === 'ok'));
+    return lights!.split(' ').slice(1);
+  }
+
   /** Holds these buttons, and lets go of the others. */
   hold(...buttons: Button[]) {
     return this.queue(() => this.command(`buttons ${buttons.reduce((mask, b) => mask | (1 << PRESSED.indexOf(b)), 0)}`, (line) => line === 'ok'));

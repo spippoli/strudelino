@@ -67,6 +67,13 @@ for (const e of of('to device', 'slider')) {
   });
 }
 
+for (const e of of('to device', 'page')) {
+  test(`the Library writes: ${e.name}`, () => {
+    const { type, session, ...state } = e.meaning;
+    assert.deepEqual(protocol.pageState(session, state as protocol.PageState), bytes(e.bytes));
+  });
+}
+
 test("a row's texts are cut to their places, and odd characters become ?", () => {
   const row = { row: 0, empty: false, soundOnly: false, group: 0, groups: 1, position: 16383, name: 'è\u{1F941}delayfeedback', block: '', value: '123456789' };
   const text = String.fromCharCode(...protocol.row(1, row).slice(12, -2));

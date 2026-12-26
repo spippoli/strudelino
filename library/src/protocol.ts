@@ -28,6 +28,7 @@ const GOODBYE = 0x02;
 const ANSWER = 0x03;
 const BUNDLE = 0x10;
 const SLIDER_ROW = 0x20;
+const PAGE_STATE = 0x21;
 const NOTE = 0x01;
 const DUCK = 0x02;
 const SETTINGS = 0x03;
@@ -233,6 +234,27 @@ export const row = (session: number, r: Row) =>
   frame(SLIDER_ROW, [
     ...u14(session), r.row, Number(r.empty) + 2 * Number(r.soundOnly), r.group, r.groups, ...u14(r.position),
     ...text(r.name, ROW_TEXT), ...text(r.block, ROW_TEXT), ...text(r.value, ROW_VALUE),
+  ]);
+
+/** How the page is (section 7), for the Device's lights. */
+export interface PageState {
+  playing: boolean;
+  /** There are edits that do not play. */
+  edited: boolean;
+  /** The last evaluation had a mistake. */
+  mistake: boolean;
+  /** The first six Blocks, in the order of the code: those that are not there are 'none'. */
+  blocks: BlockState[];
+}
+const BLOCK_STATES = ['none', 'sounds', 'muted'] as const;
+export type BlockState = (typeof BLOCK_STATES)[number];
+/** How many Blocks have a button. */
+export const BLOCKS = 6;
+
+export const pageState = (session: number, { playing, edited, mistake, blocks }: PageState) =>
+  frame(PAGE_STATE, [
+    ...u14(session), Number(playing), Number(edited) + 2 * Number(mistake),
+    ...Array.from({ length: BLOCKS }, (_, k) => BLOCK_STATES.indexOf(blocks[k] ?? 'none')),
   ]);
 
 /** Whether a message is one of our frames: F0 7D 55 .. F7. */

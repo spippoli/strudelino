@@ -108,6 +108,8 @@ export interface Device {
   knob(knobs: protocol.Knob[]): boolean;
   /** One of the screen's rows. false: too many frames went in the last second, and it is to be tried again. */
   row(row: protocol.Row): boolean;
+  /** How the page is, for the lights. false: as for a row. */
+  page(how: protocol.PageState): boolean;
   /** On stop: the Device forgets its waiting notes and releases the others, at once. Notes not yet sent are dropped. */
   release(): void;
 }
@@ -401,6 +403,12 @@ export function connect(options: Options): Device {
       if (rowsAt.length >= ROWS_A_SECOND || !room()) return false;
       rowsAt.push(t);
       send(protocol.row(session, row));
+      return true;
+    },
+    page(how) {
+      if (state !== 'connected') return true; // (as for a row)
+      if (!room()) return false;
+      send(protocol.pageState(session, how));
       return true;
     },
     release() {

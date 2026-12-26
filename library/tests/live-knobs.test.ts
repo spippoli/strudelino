@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The knobs of the simulated Device on the sliders of the live https://strudel.cc. Needs what live-device.test.ts needs.
+// The knobs and buttons of the simulated Device on the sliders and the code of the live https://strudel.cc. Needs what live-device.test.ts needs.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { mkdtempSync } from 'node:fs';
@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type Browser, chromium } from 'playwright-core';
+import type { Button } from '../src/front.ts';
 import { KINDS } from '../src/protocol.ts';
 import { readBundle } from './fake-device.ts';
 import * as recording from './recording.ts';
@@ -57,6 +58,21 @@ async function ready(device: Simulator, code: string) {
       }
       await wait(150);
     },
+    /** presses buttons one after the other, `every` ms apart, and waits until the page has them */
+    async press(buttons: Button[], every = 30) {
+      for (const button of buttons) {
+        await device.hold(button);
+        await wait(every);
+        await device.hold();
+        await wait(every);
+      }
+      await wait(300);
+    },
+    started: () => s.page.evaluate(() => (globalThis as any).strudelMirror.repl.scheduler.started as boolean),
+    evaluations: async () => (await s.log()).filter((message) => message.startsWith('[eval]')).length,
+    /** how many notes the pattern that is set has in its first cycle */
+    haps: () => s.page.evaluate(() => (globalThis as any).strudelMirror.repl.scheduler.pattern.queryArc(0, 1).length as number),
+    releases: () => device.traffic.filter((t) => t.from === index && t.data[0] === 0xf0 && t.data[3] === 0x10 && t.data[7] === 0x05).length,
     /** the code after the line that loads the Library */
     code: async () => (await s.page.evaluate(() => (globalThis as any).strudelMirror.code as string)).slice(LOAD.length),
     /** each slider's number in the code, its value and what its control shows. undefined: out of view */
@@ -185,6 +201,60 @@ test('a note that is held moves with the sliders that are all its controls get, 
     const { x, rate } = recording.read(file);
     const high = (from: number) => recording.tone(x.subarray(from, from + rate / 2), rate, 110 * 9);
     assert.ok(high(x.length - rate / 2) > 5 * high(began), 'and it is brighter');
+  },
+));
+
+test('PLAY plays and stops, SAVE evaluates, ALGORITHM undoes typing, and the lights show how the page is', () => playing(
+  'bass: note("a1*4").s("sawtooth").lino()\nlead: note("a3*2").s("square")', async (s) => {
+    assert.deepEqual([await s.started(), await s.device.lights(), await s.haps()], [true, ['PLAY-green'], 6]);
+    const releases = s.releases();
+    await s.press(['PLAY']);
+    assert.deepEqual([await s.started(), await s.device.lights(), s.releases()], [false, [], releases + 1]);
+    await s.press(['PLAY']);
+    assert.deepEqual([await s.started(), await s.device.lights()], [true, ['PLAY-green']]);
+
+    // the user stops and plays in the page
+    await s.page.keyboard.press('Control+.');
+    await wait(250);
+    assert.deepEqual(await s.device.lights(), []);
+    await s.page.keyboard.press('Control+Enter');
+    await wait(400);
+    assert.deepEqual(await s.device.lights(), ['PLAY-green']);
+
+    // an edit, a mistake, and back
+    const code = await s.code();
+    await s.page.keyboard.press('Control+End');
+    await wait(600);
+    await s.page.keyboard.type('.x(');
+    await wait(250);
+    assert.deepEqual(await s.device.lights(), ['PLAY-green', 'SAVE']);
+    const before = await s.evaluations();
+    await s.press(['SAVE']);
+    assert.deepEqual([await s.device.lights(), await s.started()], [['SAVE', 'PLAY-red'], true]);
+    assert.equal(await s.evaluations(), before + 1);
+    for (let i = 0; i < 5 && (await s.code()) !== code; i++) {
+      await s.device.turn('ALGORITHM', -1);
+      await wait(150);
+    }
+    assert.equal(await s.code(), code);
+    assert.equal(await s.evaluations(), before + 1, 'undo does not evaluate');
+    await s.device.turn('ALGORITHM', 3);
+    await wait(150);
+    assert.notEqual(await s.code(), code, 'and redo');
+    await s.device.turn('ALGORITHM', -5);
+    await wait(150);
+    await s.press(['SAVE']);
+    assert.deepEqual([await s.device.lights(), await s.haps()], [['PLAY-green'], 6]);
+
+    // faster than evaluations
+    await s.press(['SAVE', 'SAVE', 'SAVE', 'SAVE', 'PLAY', 'PLAY', 'SAVE', 'SAVE'], 6);
+    assert.deepEqual([await s.started(), await s.haps()], [true, 6], 'no Block is there twice');
+
+    await s.page.goto('about:blank');
+    await wait(300);
+    assert.deepEqual(await s.device.lights(), [], 'the page has gone');
+    await s.page.goto('https://strudel.cc/');
+    await s.page.waitForFunction(() => (globalThis as any).strudelMirror);
   },
 ));
 

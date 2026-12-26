@@ -2,17 +2,18 @@
 // The Library on a small stand-in for strudel.cc. What the real page does is checked by live.test.ts.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { isolateHistory } from '@codemirror/commands';
 import type { Device, State, Timed } from '../src/device.ts';
 import type { Duck } from '../src/ducks.ts';
-import type { Knob } from '../src/protocol.ts';
-import type { Hands } from '../src/front.ts';
+import type { Knob, PageState } from '../src/protocol.ts';
+import type { Button, Hands } from '../src/front.ts';
 import { load as loadOn } from '../src/load.ts';
 import { editorPage } from './editor.ts';
 
 /** A Device in a fixed state, with the notice that state has. `played` keeps the notes it gets, and 'release' on stop. */
 const device = (state: State, notice?: string, played: (Timed | 'release')[] = [], set: [number, Record<string, number>][] = [], down: [number, Duck][] = [], turns: Knob[][] = []): Device => ({
   state, notice: () => notice, goodbye() {}, play: (note) => played.push(note), release: () => played.push('release'),
-  settings: (at, controls) => set.push([at, controls]), duck: (at, duck) => down.push([at, duck]), row: () => true, knob: (all) => (turns.push(all), true),
+  settings: (at, controls) => set.push([at, controls]), duck: (at, duck) => down.push([at, duck]), row: () => true, page: () => true, knob: (all) => (turns.push(all), true),
 });
 const absent = device('absent', 'No Device is connected: lines with .lino() are silent.');
 const load = (page: object, version: string) => loadOn(page, version, () => absent);
@@ -90,28 +91,35 @@ function fakePage() {
   const registered: string[] = [];
   const repl = {
     scheduler,
-    state: { activeCode: undefined as string | undefined },
+    state: { activeCode: '// LOADING', pending: false, evalError: undefined as Error | undefined },
     /** the code of every evaluation, in order */
     evaluated: [] as string[],
     async evaluate(code: string, autostart = true) {
       const evaluation = repl.evaluated.push(code);
       let played: unknown;
+      Object.assign(repl.state, { pending: true });
       try {
         played = await programs[code]?.();
       } catch (e) {
         log.push(`[eval] error: ${(e as Error).message}`);
+        Object.assign(repl.state, { pending: false, evalError: e });
         return undefined;
       }
       const pattern = played instanceof Pattern ? played : { code, evaluation };
       await scheduler.setPattern(pattern, autostart);
-      repl.state.activeCode = code;
+      Object.assign(repl.state, { activeCode: code, pending: false, evalError: undefined });
       return pattern;
     },
   };
   const editor = editorPage();
   const page = Object.assign(editor.page, { // (the editor's own, whose slider() the Library wraps)
     Pattern, Hap: { prototype: { setContext() {} } }, logger: (message: string) => log.push(message),
-    strudelMirror: { repl, editor: editor.view as unknown },
+    strudelMirror: {
+      repl, editor: editor.view as unknown,
+      get code() { return editor.code(); },
+      evaluate: async () => void (await repl.evaluate(editor.code())),
+      stop: async () => scheduler.stop(),
+    },
     getClockBridge: () => ({ getPerformanceTime: (seconds: number) => seconds * 1000 + 7 }),
     applyGainCurve: (level: number): unknown => level,
     registerControl: (name: string) => {
@@ -215,14 +223,181 @@ for (const [gone, named, remove] of [
     const played: (Timed | 'release')[] = [];
     let hands: Hands = {};
     loadOn(page, '1.0.0', (_page, _warn, h) => ((hands = h), device('connected', undefined, played)));
-    assert.equal(log.length, 1);
+    const said = log.length;
+    assert.equal(said, page.strudelMirror.editor?.contentDOM ? 1 : 2, 'and ALGORITHM, without the editor that it works in');
     assert.match(log[0]!, /^\[lino\] Strudel has changed: the Device's knobs do not move sliders/);
     assert.ok(log[0]!.includes(named), log[0]);
     hands.turned!('KNOB 1', 1, 0);
     evaluate();
     note(line(Pattern));
     assert.equal(played.length, 1);
+    assert.equal(log.length, said);
+  });
+}
+
+/** A page with a connected Device, and what its lights are told. */
+function withButtons(change: (page: Record<string, any>) => void = () => {}) {
+  const fake = fakePage();
+  change(fake.page);
+  const played: (Timed | 'release')[] = [], states: PageState[] = [];
+  let hands: Hands = {}, room = true;
+  loadOn(fake.page, '1.0.0', (_page, _warn, h) => ((hands = h), { ...device('connected', undefined, played), page: (how) => (room && states.push(how), room) }));
+  const settle = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
+  return {
+    ...fake, played, states, settle, hands,
+    full: (is: boolean) => (room = !is),
+    async press(...buttons: Button[]) {
+      for (const button of buttons) hands.pressed!(button, true), hands.pressed!(button, false);
+      await settle();
+    },
+    /** the code in the editor becomes `code` */
+    write: (code: string) => fake.editor.type(0, fake.editor.code().length, code),
+  };
+}
+
+test('PLAY plays the code in the editor and stops it, and every stop releases all notes', async () => {
+  const { write, press, repl, scheduler, played } = withButtons();
+  write('a');
+  await press('PLAY');
+  assert.deepEqual([repl.evaluated, scheduler.started, played], [['a'], true, []]);
+  await press('PLAY');
+  assert.deepEqual([repl.evaluated, scheduler.started, played], [['a'], false, ['release']]);
+  write('b');
+  await press('PLAY');
+  assert.deepEqual([repl.evaluated, scheduler.started], [['a', 'b'], true]);
+  await press('SAVE');
+  assert.deepEqual([repl.evaluated, scheduler.started], [['a', 'b', 'b'], true]);
+});
+
+/** Counts the evaluations that run at once, each `ms` long. */
+function slow({ programs, write }: Pick<ReturnType<typeof withButtons>, 'programs' | 'write'>, ms: number) {
+  const now = { running: 0, most: 0 };
+  programs.slow = async () => {
+    now.most = Math.max(now.most, ++now.running);
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    now.running--;
+  };
+  write('slow');
+  return now;
+}
+
+test('presses faster than evaluations never run two at once, and the last wish holds', async () => {
+  const s = withButtons();
+  const now = slow(s, 20);
+  await s.press('SAVE', 'SAVE', 'SAVE', 'SAVE');
+  await s.settle(60);
+  assert.deepEqual([s.repl.evaluated.length, now.most, s.scheduler.started], [2, 1, true], 'the first, and one for all that waited');
+  await s.press('SAVE', 'PLAY', 'PLAY', 'PLAY');
+  assert.equal(s.scheduler.started, false, 'a stop does not wait');
+  await s.settle(60);
+  assert.deepEqual([now.most, s.scheduler.started], [1, false]);
+  await s.press('PLAY');
+  await s.press('PLAY', 'PLAY');
+  await s.settle(80);
+  assert.deepEqual([now.most, s.scheduler.started], [1, true]);
+  // the user evaluates in the page
+  const evaluation = s.repl.evaluate('slow');
+  await s.press('SAVE');
+  await evaluation;
+  await s.settle(40);
+  assert.equal(now.most, 1);
+});
+
+test('PLAY while the code is evaluated for the first time: it does not start', async () => {
+  const s = withButtons();
+  slow(s, 20);
+  await s.press('PLAY');
+  await s.press('PLAY');
+  await s.settle(40);
+  assert.deepEqual([s.repl.evaluated.length, s.scheduler.set.length, s.scheduler.started], [1, 1, false]);
+  await s.press('PLAY');
+  await s.press('PLAY');
+  void s.repl.evaluate('slow'); // (Ctrl+Enter, after it)
+  await s.settle(50);
+  assert.equal(s.scheduler.started, true, 'the user wants it to play');
+});
+
+test('the buttons wait for the evaluation that loads the Library too', async () => {
+  const s = withButtons((page) => (page.strudelMirror.repl.state.pending = true));
+  s.write('a');
+  await s.press('SAVE');
+  assert.deepEqual(s.repl.evaluated, []);
+  s.repl.state.pending = false;
+  await s.settle(150);
+  assert.deepEqual(s.repl.evaluated, ['a']);
+});
+
+test('before the browser lets the page sound, PLAY and SAVE say so and leave nothing waiting', async () => {
+  const context = { state: 'suspended' };
+  const s = withButtons((page) => (page.getAudioContext = () => context));
+  s.write('a');
+  await s.press('PLAY', 'SAVE');
+  assert.equal(s.log.filter((line) => /click on the page/.test(line)).length, 2);
+  context.state = 'running';
+  await s.settle(150);
+  assert.deepEqual(s.repl.evaluated, []);
+  await s.press('PLAY');
+  assert.deepEqual(s.repl.evaluated, ['a']);
+});
+
+test('ALGORITHM undoes and redoes typing, one step a click, and evaluates nothing', async () => {
+  const { editor, hands, repl } = withButtons();
+  // (steps of their own, as typing is after a pause)
+  const type = (insert: string) => editor.view.dispatch({ changes: { from: 0, to: editor.code().length, insert }, annotations: isolateHistory.of('full') });
+  ['a', 'b', 'c'].forEach(type);
+  const steps = [editor.code()];
+  const click = (n: number) => (hands.turned!('ALGORITHM', n, 0), steps.push(editor.code()));
+  [-1, -1, 1, -2, -9, 9].forEach(click);
+  assert.deepEqual(steps, ['c', 'b', 'a', 'b', '', '', 'c']);
+  assert.deepEqual(repl.evaluated, []);
+});
+
+test("the Device's lights are told how the page is, at once or within a quarter of a second", async () => {
+  const s = withButtons();
+  const { states, settle, write, press } = s;
+  const last = () => { const { playing, edited, mistake } = states.at(-1)!; return [playing && 'playing', edited && 'edited', mistake && 'mistake'].filter(Boolean).join(); };
+  s.programs.bad = () => { throw new Error('no'); };
+  write('a');
+  await settle(200);
+  assert.equal(last(), 'edited');
+  await press('PLAY');
+  assert.equal(last(), 'playing');
+  write('bad');
+  await settle(200);
+  assert.equal(last(), 'playing,edited');
+  await press('SAVE');
+  assert.equal(last(), 'playing,edited,mistake');
+  write('b');
+  await press('SAVE');
+  assert.equal(last(), 'playing');
+  s.scheduler.stop(); // (in the page)
+  assert.equal(last(), '');
+  const before = states.length;
+  await settle(200);
+  assert.equal(states.length, before, 'nothing again and again');
+  s.hands.connected!();
+  assert.equal(states.length, before + 1, 'a Device that is new gets it');
+  s.full(true);
+  s.scheduler.setStarted(true);
+  s.full(false);
+  await settle(200);
+  assert.equal(last(), 'playing', 'it goes when there is room');
+});
+
+for (const [gone, message, remove] of [
+  ['the evaluation', /PLAY and SAVE do nothing, and their lights stay off\. Missing: strudelMirror\.evaluate\./, (page) => delete page.strudelMirror.evaluate],
+  ['the undo', /ALGORITHM does not undo\. Missing: InputEvent\./, (page) => delete page.InputEvent],
+] as [string, RegExp, (page: Record<string, any>) => void][]) {
+  test(`without ${gone} the log says which buttons do nothing, and the rest works`, async () => {
+    const { log, press, hands, write, editor, repl, states } = withButtons(remove);
     assert.equal(log.length, 1);
+    assert.match(log[0]!, message);
+    write('a');
+    await press('PLAY', 'SAVE');
+    hands.turned!('ALGORITHM', -1, 0);
+    assert.equal(log.length, 1);
+    if (gone === 'the undo') assert.deepEqual([repl.evaluated.length > 0, editor.code()], [true, 'a']);
+    else assert.deepEqual([repl.evaluated, states, editor.code()], [[], [], '']);
   });
 }
 
@@ -471,7 +646,7 @@ test('a connected Device leaves the log alone', () => {
 test('the notice follows the Device: nothing while the Library looks, then why the lines are silent', () => {
   const { page, Pattern, log, evaluate, note } = fakePage();
   let now = device('looking');
-  loadOn(page, '1.0.0', () => ({ get state() { return now.state; }, notice: () => now.notice(), goodbye() {}, play() {}, settings() {}, duck() {}, row: () => true, knob: () => true, release() {} }));
+  loadOn(page, '1.0.0', () => ({ get state() { return now.state; }, notice: () => now.notice(), goodbye() {}, play() {}, settings() {}, duck() {}, row: () => true, page: () => true, knob: () => true, release() {} }));
   const lino = line(Pattern);
   evaluate();
   note(lino);
@@ -489,7 +664,7 @@ test('a Device that goes is told once, also when the Blocks play on, and again i
   let warn!: (key: string, message: string) => void;
   loadOn(page, '1.0.0', (_page, w) => {
     warn = w;
-    return { get state() { return now.state; }, notice: () => now.notice(), goodbye() {}, play() {}, settings() {}, duck() {}, row: () => true, knob: () => true, release() {} };
+    return { get state() { return now.state; }, notice: () => now.notice(), goodbye() {}, play() {}, settings() {}, duck() {}, row: () => true, page: () => true, knob: () => true, release() {} };
   });
   const lino = line(Pattern);
   evaluate();

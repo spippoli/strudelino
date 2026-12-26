@@ -9,7 +9,8 @@
 #define LINK_MINOR 1u
 #define FRAME_MAX 240u                   /* F0 .. F7 */
 #define FRAME_EDGES 5u                   /* F0 7D 55 before the type, check F7 after the fields */
-#define FRAMES_WAITING 8u                /* read in the interrupt, not yet acted on: the main loop takes them each pass */
+#define FRAMES_WAITING 16u               /* read in the interrupt, not yet acted on: the main loop takes them each pass. A pass that
+                                          * draws takes up to 87 ms, in which a page sends 9, and some of them together */
 #define QUESTION_MS 1000u
 #define GONE_MS 5000u                    /* a session without any answer for this long has ended */
 #define STATUS_MS 500u                   /* at most two a second */
@@ -102,6 +103,9 @@ struct frame {
 static struct frame waiting[FRAMES_WAITING];
 static volatile uint32_t frames_in, frames_out;   /* counted by the interrupt, by the main loop */
 static volatile uint32_t rx_damaged, rx_full;     /* the interrupt's counts, which the main loop adds to the others */
+#ifdef PLAT_HOST
+static uint32_t frames_most;             /* the most that waited at once, for `expect fullest` */
+#endif
 static uint32_t queued;                  /* frames of ours that reached the platform's queue (from_queue) */
 static uint8_t rx[FRAME_MAX];
 static uint32_t rx_n;
@@ -162,6 +166,10 @@ void app_sysex_byte(uint8_t b)
         rx_damaged++;
         return;
     }
+#ifdef PLAT_HOST
+    if (frames_in - frames_out + 1u > frames_most)
+        frames_most = frames_in - frames_out + 1u;
+#endif
     if (frames_in - frames_out >= FRAMES_WAITING) {
         rx_full++;
         return;
@@ -658,6 +666,8 @@ static void note_read(uint32_t part, uint32_t time, uint32_t sound, uint32_t pit
  *   guard 0            no voice is dropped to be in time from now on, then "ok". 1: again, as at the start
  *   work               "work WORST LATE DROPPED": the longest block since the last time, in hundredths of a percent of its time,
  *                      and the late blocks and dropped voices since the start, then "ok"
+ *   fullest            "fullest room N of 64 frames N of 16": the most timed records, and frames, that ever waited at once, one more
+ *                      than there is room for if some were left out, then "ok"
  *   starts             "starts N": the most notes that came in in one block, since the last time, then "ok"
  *   pace               "pace FIRST SECOND": how slow each core thinks it is, 1 as costs.c says, then "ok"
  *   load_log           app_log's lines, as the FM-1 sends them, then "ok"

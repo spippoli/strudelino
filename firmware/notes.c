@@ -193,11 +193,22 @@ static void fm_note(struct fm_note *n, const struct controls *c, uint32_t hold)
     n->hold = fm_maxf((float)hold, 1.0f);
 }
 
+#ifdef PLAT_HOST
+static uint32_t room_most;               /* the most places that were ever taken at once, for `expect fullest` */
+#endif
+
 /* A place in the waiting room for a timed record, or 0 when it is full, and the record is dropped. */
 static struct waiting *wait_place(uint32_t clock, int at_once)
 {
     static uint32_t number;
     uint32_t k;
+#ifdef PLAT_HOST
+    uint32_t taken = 1;                  /* (with this one: past WAITING_ROOM, it did not fit) */
+    for (k = 0; k < WAITING_ROOM; k++)
+        taken += room[k].full != 0;
+    if (taken > room_most)
+        room_most = taken;
+#endif
     for (k = 0; k < WAITING_ROOM && room[k].full; k++)
         ;
     if (k == WAITING_ROOM)
@@ -2116,6 +2127,8 @@ static int notes_host_cmd(const char *what, const char *value, const char *more)
         stall = (uint32_t)strtoul(value, 0, 10);
     } else if (!strcmp(what, "guard")) {
         guarded = *value != '0';
+    } else if (!strcmp(what, "fullest")) {
+        printf("fullest room %u of %u frames %u of %u\n", room_most, WAITING_ROOM, frames_most, FRAMES_WAITING);
     } else if (!strcmp(what, "starts")) {
         printf("starts %u\n", (unsigned)starts_most);
         starts_most = 0;

@@ -111,7 +111,7 @@ The first release is settled in `docs/spec/first-release.md` and `docs/adr/`. If
 - JieLi AC791N/WL82, `pi32v2` CPU, about 464 KB of usable RAM, 1 MB flash, 240×240 LCD, 27 keys. Audio runs at about 44.1 kHz.
 - Seven relative, detented encoders (KNOB 1–4, SELECT, ALGORITHM, PRESETS) and one absolute pot (MASTER).
 - Two flash chips exist: JEDEC `0x856014` and `0xB36014`. Support both. The user's unit has `0xB36014`.
-- All of the RAM is one budget (`ram_layout = "packed"`), and `make package` says what is free: about 37 KB with the delay's and
+- All of the RAM is one budget (`ram_layout = "packed"`), and `make package` says what is free: about 34 KB with the delay's and
   the reverb's memory reserved (`space.c`). 8 KB must stay.
 - The canvas has 48 rows, to save RAM (`APP_CANVAS_PX`): draw taller things in strips. The simulator's `canvas` command
   fails if a drawing did not fit.

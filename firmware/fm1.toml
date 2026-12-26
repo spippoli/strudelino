@@ -8,6 +8,7 @@ link = false                   # Ableton Link would make the whole firmware GPL-
 headphones = true              # is something in the jack? If not, the speaker gets both sides (speaker.c)
 cpu2 = true                    # the second core renders half of the voices (cores.c),
 cpu2_fallback = true           # and if it fails, the FM-1 goes on with one until power-off (docs/adr/0002)
+ram_layout = "packed"           # one budget of all the RAM: the delay and the reverb do not fit in a part of it (space.c)
 vendored = ["fm1-base/"]       # the submodule sits in the app's folder: the build's register check is for our files
 
 # firmware.json, for firmware hubs

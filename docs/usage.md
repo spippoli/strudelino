@@ -950,7 +950,7 @@ evaluation, while a Block with `.lino()` plays.
 | `Strudel has changed: the Device's knobs do not move sliders ...` | strudel.cc changed what the knobs need. Notes still play. | Look for a newer version of Strudelino. |
 | `Strudel has changed: with Strudelino X, PLAY, SAVE and the mute buttons do nothing ...` / `... ALGORITHM does not undo ...` / `... the mute buttons do nothing ...` | strudel.cc changed what those buttons need. The rest works. | Look for a newer version of Strudelino. |
 | `The browser lets Strudel play only after a click on the page ...` | PLAY or SAVE was pressed before the browser lets the page sound. | Click once on the page, then press again. |
-| `Strudelino X cannot start: something else on this page already uses the name lino` / `... the name drift` / `... the name fuzz` | Your code, or another library, defines `lino`, `drift` or `fuzz`. | Rename it, and reload the page. |
+| `Strudelino X cannot start: something else on this page already uses the name lino` / `... the name .keys()` / `... the name drift` / `... the name fuzz` | Your code, or another library, defines `lino`, `keys`, `drift` or `fuzz`. | Rename it, and reload the page. |
 
 ## 15. New versions
 

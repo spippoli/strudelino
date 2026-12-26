@@ -76,6 +76,7 @@ npm run build       # builds dist/strudelino.min.js, and fails if it contains or
 npm run test:live   # the built file on the live strudel.cc, in a muted Chrome of its own
 npm run test:device # the built file in Chrome, talking to the firmware in the simulator (make setup simulator in ../firmware)
 npm run test:live-device # the built file on the live strudel.cc, playing on the firmware in the simulator: play, stop, evaluating again, all(lino), latency, reload
+npm run test:everything  # the same, with knobs, buttons, keys and typing at random over a dense song, and interruptions
 npm run test:published   # after a publication: the live strudel.cc loads this version from jsDelivr and unpkg, identical to the build
 ```
 

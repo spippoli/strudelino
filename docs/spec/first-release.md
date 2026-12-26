@@ -126,7 +126,8 @@ Details: [ADR 0003](../adr/0003-patterns-reach-the-device-through-an-output.md),
 - `.lino()` sends a pattern to the Device, and `all(lino)` a whole song. `.lino(1)` to `.lino(4)` choose a synth Part.
 - Otherwise the Library chooses the Part, from the label or else from the sound. Synth lines beyond the fourth share a
   Part, with a message.
-- `.keys()` makes a line a sound for the Device's keys only.
+- `.keys()` makes a line a sound for the Device's keys only: up to four of them, on the Parts that the patterns leave free. A new one is
+  chosen by itself. The screen names it, by its label or else by its sound.
 - `lino.latencyMs(30)` plays the Device's pattern notes later, or earlier with a negative number, from -100 to 1000. A fixed
   correction of 3 to 4 ms is built in ([delay measurements](https://github.com/spippoli/strudelino/issues/34)).
 - Knobs move the standard `slider()` through a Binding. Steps, acceleration, curve and undo are in the
@@ -182,6 +183,7 @@ Details: [ADR 0006](../adr/0006-buttons-act-on-the-code-keys-play-the-device.md)
 | MASTER | output volume | the same |
 | ARP, SEQ, REC | - | - |
 
+- Until PRESETS is turned, the keys play the first Part in use.
 - Keys sound at once, at a fixed level ([key velocity](https://github.com/spippoli/strudelino/issues/24)). No pattern
   receives them.
 - The screen shows four fixed rows with name, Block and value. Sound and controls never wait for it.

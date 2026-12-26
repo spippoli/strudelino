@@ -47,6 +47,9 @@ where the budget plans it (`voice_cost()`, and `load_at()` in `notes.c`) and, in
 - `npm run test:device`: the built file in Chrome, on a stand-in for Strudel's page, talking to the firmware in the simulator. Needs a build first, and `make setup simulator` in `firmware/`.
   It also runs `stops.test.ts`: many stops on one simulated clock, without a browser. `STOPS=600 SEED=1` for more.
 - `npm run test:live-device`: the built file on the live strudel.cc, playing a pattern on the firmware in the simulator, which records it. Needs the network, a build and the simulator.
+- `npm run test:everything`: the built file on the live strudel.cc with the firmware in the simulator: a minute of knobs, buttons, keys and typing at
+  random over a dense song, then a pulled cable, a restarted Device, a second tab and a slow page. `MINUTES=5 SEED=1` for more. Needs what
+  `test:live-device` needs. `tests/hands.ts` has what the tests with hands on the Device share.
 - `npm run guide-sounds`: after a change to a sound in section 17 of `docs/usage.md`, or to how the Library sends notes: writes
   `firmware/tests/whole.json`, what the live strudel.cc and the built Library make of those lines. The firmware's tests play
   and measure it, and `test:live-device` fails if it is old. Needs the network and a build first.

@@ -28,6 +28,14 @@ _Avoid_: Bank, preset
 The link between a knob on the Device and a slider in the Strudel code. It follows the slider when the code changes.
 _Avoid_: Mapping, assignment
 
+**Group**:
+Four Bindings, in the order of the code: those that the four knobs have at once. SELECT goes from one to the next.
+_Avoid_: Bank, page
+
+**Keys sound**:
+A sound that a Block with `.keys()` gives to the Device's keys, and that no pattern plays. The keys can also play a Part's last sound.
+_Avoid_: Preset, patch
+
 **Block**:
 One labelled pattern in the Strudel code, such as `bass:` or `$:`. It may play on the Device or in the browser.
 _Avoid_: Line, track, Part

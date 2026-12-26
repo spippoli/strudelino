@@ -161,7 +161,7 @@ static void own_row(uint32_t k, struct row *r)
 {
     const struct own_control *o = own_control(k);
     float value = own_value(o);
-    *r = (struct row){0};
+    *r = (struct row){.flags = 0};
     add(r->name, sizeof r->name, o->name);
     keys_who(r->block, sizeof r->block);
     if (o->none && own_raw(o) == NO_VALUE)

@@ -988,7 +988,7 @@ static void obey_releases(void)          /* the release record and the panic */
         generation_seen = g;
         for (k = 0; k < VOICES; k++) {
             if (voices[k].sound.key)
-                continue;                /* (under a finger, or released already) */
+                continue;                /* (under a finger or of a MIDI note, which stock.c releases, or released already) */
             if (voices[k].ahead)
                 voices[k].stage = V_FREE;   /* a waiting note still */
             release_voice(&voices[k]);
@@ -1015,7 +1015,7 @@ static void obey_keys(void)
         if (!key || v->stage == V_FREE || v->stage == V_RELEASE)
             continue;
         frames = key_state[key - 1u].press == v->sound.key >> 8 ? key_state[key - 1u].frames : 0u;   /* (0: it is down again already) */
-        if (!frames || !(keys_down >> (key - 1u) & 1u))
+        if (!frames || !key_is_down(key - 1u))
             v->sound.hold = frames > v->held ? frames : v->held + 1u;
     }
 }

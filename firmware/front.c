@@ -16,8 +16,12 @@ static const uint8_t button_order[NB] = {B_PLAY, B_SAVE, B_HOME, B_FX, B_SEL, B_
                                          B_OCTDN, B_OCTUP, B_ARP, B_SEQ, B_REC};
 static uint32_t keys_down, buttons_down; /* the audio interrupt's: what is held in this block */
 
-/* a key: its last press, by number, the MIDI note that it began, and how long it has been down, or was */
-static struct key { uint8_t press, note; uint32_t frames; } key_state[NKEYS];
+/* a key: its last press, by number, the MIDI note that it began, and how long it has been down, or was. After them, as if they were keys too,
+ * the notes that come by MIDI (stock.c). */
+#define STOCK_NOTES 32u
+static struct key { uint8_t press, note; uint32_t frames; } key_state[NKEYS + STOCK_NOTES];
+static uint32_t stock_down;              /* which of those are held: the audio interrupt's */
+static int key_is_down(uint32_t k) { return (k < NKEYS ? keys_down >> k : stock_down >> (k - NKEYS)) & 1u; }
 static volatile int8_t octave;           /* written here, read by the main loop too */
 static volatile uint8_t keys_on_drums;   /* the main loop's: they do not move by octaves */
 

@@ -71,15 +71,22 @@ static void keys_follow(uint32_t binding, uint32_t control, uint32_t value)
             drums_said[k].value[control] = (uint16_t)value;
 }
 
+/* Something is about to play that Part: from now on it is one of those that have been used, with the sound that it had. */
+static void keys_use(uint32_t part)
+{
+    if (parts_said[part].wave)
+        return;
+    (void)controls_read(&parts_said[part].controls, 0, 0);
+    parts_said[part].wave = part ? W_SAWTOOTH : W_BD;
+}
+
 /* A knob without Strudel has changed this sound (alone.c). */
 static void keys_say(uint32_t choice, uint32_t control, uint32_t value)
 {
     struct said *s = said_by(choice);
     uint32_t k;
-    if (!s->wave) {                      /* nothing said: what the keys play then is one from now on */
-        (void)controls_read(&s->controls, 0, 0);
-        s->wave = choice ? W_SAWTOOTH : W_BD;
-    }
+    if (choice < PARTS)
+        keys_use(choice);
     s->controls.value[control] = (uint16_t)value;
     for (k = 0; !choice && k < DRUMS; k++) {   /* all the drums, also those that nobody has struck */
         if (!(drums_known >> k & 1u))
@@ -214,6 +221,20 @@ static int keys_read(const uint8_t *p, const uint8_t *end)
 
 static void own_follow(struct carried *r);   /* alone.c's */
 
+/* The controls of a note with one of these sounds. drum: which, if it is one. */
+static void sound_said(struct carried *r, uint32_t choice, uint32_t drum)
+{
+    const struct said *s = said_by(choice);
+    if (!s->wave || (!choice && !(drums_known >> drum & 1u)))
+        (void)controls_read(r, 0, 0);    /* nothing said */
+    else if (choice)
+        *r = s->controls;                /* (a slot's are for all its drums) */
+    else
+        *r = drums_said[drum];
+    if (!choice && s->wave)
+        r->value[CTL_kit] = s->controls.value[CTL_kit];
+}
+
 /* A key's note into the waiting room. 0: that is full. */
 static int key_note(uint32_t k, uint32_t press, uint32_t pitch)
 {
@@ -221,11 +242,8 @@ static int key_note(uint32_t k, uint32_t press, uint32_t pitch)
     const struct said *s = said_by(choice);
     struct carried r;
     uint32_t d;
-    if (s->wave && choice)
-        r = s->controls;
-    else
-        (void)controls_read(&r, 0, 0);   /* nothing said */
     if (part) {
+        sound_said(&r, choice, 0);
         own_follow(&r);
         return notes_wait(clock24(), 1, part, s->wave ? s->wave : W_SAWTOOTH, (float)pitch, KEY_HOLD, &r, k + 1u + (press << 8));
     }
@@ -233,9 +251,7 @@ static int key_note(uint32_t k, uint32_t press, uint32_t pitch)
         ;
     if (d == DRUMS)
         return 1;
-    if (!choice && (drums_known >> d & 1u))
-        r = drums_said[d];               /* (a slot's controls are for them all) */
-    r.value[CTL_kit] = s->controls.value[CTL_kit];
+    sound_said(&r, choice, d);
     return notes_wait(clock24(), 1, 0, (uint8_t)(W_BD + d), 60.0f, 0.0f, &r, 0);   /* (a hit plays to its end) */
 }
 

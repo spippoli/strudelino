@@ -53,8 +53,8 @@ struct desk {
 #ifdef PLAT_HOST
     uint32_t spent[APP_BLOCK];           /* what each frame of its share really cost by costs.c, counted where the sound is */
     uint8_t spent_once[APP_BLOCK];       /* made and not where the budget plans it. What is shared counted here: SHARED_* */
-    uint8_t fuzzes[APP_BLOCK];           /* how many it ran for the effects, */
-    uint8_t dry[APP_BLOCK];              /* and how many at the end, */
+    uint8_t fuzzes[APP_BLOCK];           /* how many it ran that send to an effect, */
+    uint8_t dry[APP_BLOCK];              /* and how many that do not, */
     uint16_t last[LASTS][APP_BLOCK];     /* with what else is shared out then */
     uint32_t later[2];                   /* over the block: what came after the voices, which the other core waits for */
 #endif
@@ -80,9 +80,10 @@ static void spend_once(struct desk *d, uint32_t at, uint32_t n, uint8_t what, ui
 }
 
 enum { LATER_FUZZES, LATER_LAST };
-static void spend_fuzz(struct desk *d, uint32_t at, int last, uint32_t rest)   /* rest: its sends and its duck */
+/* rest: its sends and its duck. last: it is among the last things of this block */
+static void spend_fuzz(struct desk *d, uint32_t at, int dry, int last, uint32_t rest)
 {
-    ++*(last ? &d->dry[at] : &d->fuzzes[at]);
+    ++*(dry ? &d->dry[at] : &d->fuzzes[at]);
     if (!last)
         d->spent[at] += rest, d->later[LATER_FUZZES] += rest;
     else
@@ -105,7 +106,7 @@ static void spend_again(struct desk *d, uint8_t what)   /* the next to share it 
 #else
 #define spend(d, at, n, cost) ((void)0)
 #define spend_once(d, at, n, what, cost) ((void)0)
-#define spend_fuzz(d, at, last, rest) ((void)0)
+#define spend_fuzz(d, at, dry, last, rest) ((void)0)
 #define spend_last(d, what, at, n, cost) ((void)0)
 #define spend_again(d, what) ((void)0)
 #endif

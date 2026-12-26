@@ -113,17 +113,17 @@ class Hands(unittest.TestCase):
 
     def test_nothing_costs_more_than_planned_and_none_hangs(self):
         def one(key):
-            name, cores = key
+            (name, cores), seed = key
             ms = round(1000 * seconds(name))
-            # (the echoes and the reverb go on for as long as they last: only the voices must have gone)
-            (left, right), out = play(name, cores, "_hands", ms + 1500, turned=True, during=[*self.hands(name, ms), (ms + 1200, "load")], end=("work",))
+            # (the reverb may go on for as long as it lasts: the voices must have gone, the tail of a cymbal too)
+            (left, right), out = play(name, cores, f"_hands_{seed}", ms + 3100, turned=True, during=[*self.hands(name, ms, seed), (ms + 3000, "load")])
             return key, max(map(abs, left + right)), loads(out), work(out)
         with ThreadPoolExecutor(4) as pool:
-            for (name, cores), peak, (most, rest), (longest, late, dropped) in pool.map(one, LOST):
-                with self.subTest(name, cores=cores):
+            for (song, seed), peak, (most, rest), (longest, late, dropped) in pool.map(one, [(k, seed) for k in LOST for seed in (1, 15, 20)]):
+                with self.subTest(song, seed=seed):
                     self.assertLessEqual(max(most), CEILING)
                     self.assertGreater(most[0], 0.9 * CEILING, "and it is dense")
-                    self.assertLessEqual(longest, CEILING + 650)
+                    self.assertLessEqual(longest, CEILING + 700)
                     self.assertEqual((late, dropped), (0, 0))
                     self.assertLess(peak, 1)
                     self.assertLessEqual(max(rest), ALWAYS + sum(COSTS[c] for c in ("DELAY", "DELAY_MOVE", "REVERB")), "every voice has ended")

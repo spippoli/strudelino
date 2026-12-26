@@ -1742,7 +1742,7 @@ static void render_fuzz(uint32_t core, uint32_t p)
     rest = sends_cost(fuzz_sends(&fuzzes[p])) + (ducked ? COST_DUCK : 0u);
     for (i = 0; i < block.frames; i++)
         if (fuzz_works(p, i))
-            spend_fuzz(d, i, block.fuzz_last[p], rest);
+            spend_fuzz(d, i, !fuzz_sends(&fuzzes[p]), block.fuzz_last[p], rest);
     work(core, block.frames, COST_WHOLE_FUZZ + rest);
     fuzz_run(&fuzzes[p], a, b, d->left, d->right, d->sends, ducked ? d->duck : 0, &d->room.fuzz, block.frames);
     s->cost += (float)(COST_WHOLE_FUZZ + rest);
@@ -1925,11 +1925,14 @@ static void spend_block(uint32_t frames)
 {
     uint32_t i, c, e, whole, voices_took[CORES] = {0}, fuzzes_took[CORES] = {0}, last_took[CORES];
     for (i = 0; i < frames; i++) {
-        uint32_t fuzzed = desks[0].fuzzes[i] + desks[1].fuzzes[i], dry = desks[0].dry[i] + desks[1].dry[i], last[LASTS], after;
+        uint32_t fuzzed = desks[0].fuzzes[i] + desks[1].fuzzes[i], dry = desks[0].dry[i] + desks[1].dry[i], last[LASTS], after, before;
         for (e = 0; e < LASTS; e++)
             last[e] = desks[0].last[e][i] + desks[1].last[e][i];
-        after = cores == 2u ? (fuzzed + 1u) / 2u * COST_WHOLE_FUZZ + last_cost(dry, COST_WHOLE_FUZZ, last[LAST_DRUMS], last)
-                            : fuzzed * COST_WHOLE_FUZZ + last[S_DELAY] + last[S_ROOM] + last[LAST_DRUMS];
+        /* (as if this frame's fuzzes were all that the block has, as the budget counts them. In a block in which another begins
+         * they can be shared out in another way: the whole block, below, is as it was) */
+        before = dry_before(fuzzed, dry, last[S_DELAY] + last[S_ROOM], last[LAST_DRUMS] != 0u);
+        after = cores == 2u ? (fuzzed + before + 1u) / 2u * COST_WHOLE_FUZZ + last_cost(dry - before, COST_WHOLE_FUZZ, last[LAST_DRUMS], last)
+                            : (fuzzed + dry) * COST_WHOLE_FUZZ + last[S_DELAY] + last[S_ROOM] + last[LAST_DRUMS];
         for (c = 0; c < CORES; c++) {
             uint32_t all = desks[c].spent[i] + (c ? 0u : COST_ALWAYS) + (cores == 2u ? COST_SECOND : 0u);
             voices_took[c] += all, fuzzes_took[c] += desks[c].fuzzes[i] * COST_WHOLE_FUZZ;

@@ -820,7 +820,18 @@ bass: note("<a1 c2 g1 e2>*8").s("sawtooth").clip(.8)
 - **A slider with a variable or an expression**, such as `slider(cut, 100, 5000)`, has no number to change: the knob moves the
   sound until you evaluate again.
 
-A turn is heard from the next note on.
+**Notes that already sound move with the knob** when the slider is all that the control gets, as in `.lpf(slider(800))`: a long
+chord opens under your hand. With anything around the slider, as in `.lpf(slider(800).mul(2))`, `.lpf("<200 800>".add(slider(0)))` or a
+slider in a variable, the turn is heard from the next note on.
+
+- **These move**: `gain` `velocity` `postgain` `pan`, `lpf` `lpq` `lpenv` `drive` `hpf` `hpq` `bpf` `bpq`, `penv` `vib` `vibmod` `detune` `spread` `pw`
+  `drift` `fm` `fmh`, `distort` `distortvol` `shape` `shapevol` `fuzz`, `delay` `delaytime` `delayfeedback` `room` `roomsize`.
+- **The rest waits for the next note**: the times and sustain levels of every envelope, `ftype`, `unison`, `orbit`, the sound and the
+  pitch. So does a drum that has been struck: it plays to its end as it was.
+- **A slider at 0 counts as turned on.** With `.fuzz(slider(0))`, `.room(slider(0))` or `.vib(slider(0, 0, 8))` the note
+  [costs](#how-many-notes-at-once) as much as with the effect, so that turning it up takes no notes away.
+- **`fm` up from 0** moves a held `sine`. Another sound changes to fm at its next note, since fm on the Device is made of sines.
+- The mouse on a slider, undo and an evaluation with a new number move the held notes too.
 
 ### The screen
 

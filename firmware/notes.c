@@ -19,21 +19,26 @@
 #define SNAP_CLOCK (20u * 1000u * PLAT_TICKS_PER_US)   /* a block this far from where it was expected: start again */
 #define LOCKING_BLOCKS 64u               /* the first blocks follow clock24 fast, the rest slowly: an even timeline */
 
-/* what a voice needs of its note, worked out by the main loop */
 /* what a note, or a settings record, wants of the effects of the whole Device */
 struct effects_note {
     struct delay_note delay;
     float roomsize;                      /* below 0 for that as it is */
+    uint8_t size_binding;                /* as those of the delay */
 };
 
+#define NO_NOTE 0xFFu
+#define NO_MOVE 0xFFu
+
+/* what a voice needs of its note, worked out by the main loop */
 struct sound {
     uint8_t part, wave;
+    uint8_t from;                        /* what it was made from, for when a knob moves it (knobs.c), or NO_NOTE */
+    uint8_t alone;                       /* a knob can move its place: it never shares its way into the mix */
+    uint8_t wide;                        /* in stereo by itself, or a knob can make it so */
+    uint8_t saws;                        /* a supersaw's */
     float step;                          /* phase a frame (pitch) */
-    float width, drift;                  /* a pulse's width, as a part of its cycle; cents */
-    float pw;                            /* the pulse's control, for a note that slides */
-    struct slide slide;                  /* its pitch envelope and vibrato */
-    float detune, spread;                /* a supersaw's: semitones; 0..1 */
-    uint8_t saws;                        /* and how many it has */
+    float width;                         /* a pulse's, as a part of its cycle */
+    struct osc_note osc;
     float level;                         /* the wave's, gain and postgain */
     struct place place;
     float loud;                          /* about how loud it is at its full envelope (rms) */
@@ -42,7 +47,6 @@ struct sound {
     float attack, decay, release;        /* frames */
     float sustain;                       /* level, 0..1 */
     uint32_t hold;                       /* frames from the start to the release */
-    struct fm_note fm;
     struct lowpass_note lowpass;
     struct highband_note highband;
     struct distort_note distort;
@@ -75,6 +79,7 @@ struct voice {
     uint8_t ahead;                       /* it starts in a later block, or in this one, not yet begun */
     uint8_t cutting;                     /* from frame `cut` of this block on, `fade` goes to 0 and the voice ends */
     uint8_t core;                        /* which one renders it, 0 or 1 */
+    uint8_t moving;                      /* in this block a knob moves it from the sound in this one of `moves` to its own, or NO_MOVE */
     uint8_t together;                    /* the same number: the same Part and place, mixed as one */
     uint32_t delay;                      /* frames before it starts, from this block's first */
     uint32_t soonest;                    /* and the least that the timeline can make of them: what it takes fades until then */
@@ -92,6 +97,12 @@ struct voice {
     struct sound sound;                  /* last: rendering changes only what is before it (keep_voice) */
 };
 PLAT_POOL static struct voice voices[VOICES];   /* the audio interrupt's own, as everything below */
+
+/* What a knob has made of a note, from the main loop to the audio interrupt (knobs.c), which then keeps here what the voice was, for as
+ * long as the block that takes it from there. */
+enum { M_FREE, M_READY, M_MOVING };
+#define MOVES 16u                        /* notes that a knob can move in one block: more take the next ones */
+PLAT_POOL static struct moved { volatile uint8_t state; struct sound sound; } moves[MOVES];
 static uint32_t serial;
 static uint8_t generation_seen, panics_seen;
 static uint32_t block_clock;             /* clock24 at the start of this block, as the timeline has it */
@@ -102,7 +113,7 @@ static uint32_t blocks_locked;           /* 0: no timeline yet */
 static float frames_of(float seconds) { return fm_maxf(seconds, SHORTEST) * AUDIO_RATE; }
 
 /* A sound that is in stereo by itself. One without spread has equal sides: it is computed once, and costs half. */
-static int goes_wide(const struct sound *s) { return has_sides(s->wave) && s->spread > 0.0f; }
+static int goes_wide(const struct sound *s) { return s->wide; }
 
 /* The note into its Part's fuzz, at `level`; pan and postgain then belong to the Part, after the fuzz. The fuzz is mono: a
  * stereo sound goes in as loud as it is in mono. */
@@ -111,14 +122,22 @@ static void place_in_part(struct sound *s, const struct controls *c, float level
     float left, right, both = c->postgain * NOTE_LEVEL;
     pan_mono(c->pan, &left, &right);
     fuzz_note(&s->fuzz, c->fuzz, left * both, right * both, both, send);
+    s->fuzz.turns = FOLLOWS(c, fuzz);
     s->into = level * FUZZ_IN;
-    s->into_wide = goes_wide(s) ? s->into * both_sides(s->spread) : 0.0f;
+    s->into_wide = goes_wide(s) ? s->into * both_sides(s->osc.spread) : 0.0f;
 }
 
 static struct effects_note effects_note(const struct controls *c)
 {
-    struct effects_note n = {delay_note(c->delaytime, c->delayfeedback), c->roomsize};
+    struct effects_note n = {delay_note(c->delaytime, c->delayfeedback), c->roomsize, NO_BINDING};
+    n.delay.time_binding = c->binding[CTL_delaytime], n.delay.feedback_binding = c->binding[CTL_delayfeedback];
+    n.size_binding = c->binding[CTL_roomsize];
     return n;
+}
+
+static uint32_t may_send(const struct controls *c)   /* a mask */
+{
+    return (FOLLOWS(c, delay) ? 1u << S_DELAY : 0u) | (FOLLOWS(c, room) ? 1u << S_ROOM : 0u);
 }
 
 #define DECAY 0.05f                      /* s: a note's of the Synth, when it does not say it. A drum's is then the whole hit */
@@ -135,13 +154,13 @@ static void drum_note(struct sound *s, const struct controls *c, uint8_t wave, f
     *s = (struct sound){.wave = wave, .step = 440.0f / AUDIO_RATE, .release = frames_of(0.01f)};
     s->hold = (uint32_t)((duration > 0.0f ? fm_minf(duration, length) : length) * AUDIO_RATE + 0.5f);
     s->decay = c->decay >= 0.0f ? frames_of(c->decay) : 0.0f;
-    s->highband.high = c->hpf > 0.0f;
+    s->highband.high = c->hpf > 0.0f || FOLLOWS(c, hpf);
     if (s->highband.high)                /* (at its own rate, and without hpq) */
-        s->highband.high_at = two_poles(c->hpf, fm_db2lin(-1.0f), AUDIO_RATE * (float)drum_rate(drum));
+        s->highband.high_at = two_poles(fm_maxf(c->hpf, 20.0f), fm_db2lin(-1.0f), AUDIO_RATE * (float)drum_rate(drum));
     drum_distort(&s->distort, c, drum);
     s->level = (s->distort.on ? 1.0f : c->gain) * c->postgain * DRUM_UNIT;   /* (the distortion has applied the gain) */
     s->loud = 0.75f * c->gain * c->postgain * drum->level;   /* (about, beside a note of the Synth) */
-    s->place = place_for(c->pan, 0, 0.0f, send, c->orbit);
+    s->place = place_for(c->pan, 0, 0.0f, send, c->orbit, may_send(c));
     s->effects = effects_note(c);
     s->cost[0] = s->cost[1] = (uint16_t)drum_cost(wave, s->highband.high, s->distort.on);
     s->way[0] = s->way[1] = (uint16_t)way_cost(&s->place, 0, 1);
@@ -154,7 +173,10 @@ static void slide_note(struct slide *s, const struct controls *c, uint8_t wave)
     s->decay = c->pdecay > 0.0f ? frames_of(c->pdecay) : 0.0f;
     s->vib = c->vib / AUDIO_RATE;
     s->depth = c->vib > 0.0f ? c->vibmod : 0.0f;
-    s->on = has_pitch(wave) && (s->env != 0.0f || s->depth > 0.0f);
+    s->env_on = s->env != 0.0f || FOLLOWS(c, penv);
+    s->vib_on = s->depth > 0.0f || FOLLOWS(c, vib) || (c->vib > 0.0f && FOLLOWS(c, vibmod));
+    /* (the width of a pulse that a knob moves changes as that of one that slides) */
+    s->on = has_pitch(wave) && (s->env_on || s->vib_on || (wave == W_PULSE && FOLLOWS(c, pw)));
 }
 
 static void fm_note(struct fm_note *n, const struct controls *c, uint32_t hold)
@@ -212,57 +234,80 @@ static int duck_wait(uint32_t clock, int at_once, uint32_t orbit, float attack, 
     return 1;
 }
 
-/* A note into the waiting room. 0: the room is full. */
-static int notes_wait(uint32_t clock, int at_once, uint32_t part, uint8_t wave, float pitch, float duration,
-                      const struct controls *c)
+/* What the voices need of a note. The same again when a knob moves one of its controls (knobs.c), so that it goes where the next note
+ * begins: only what the knob moves then differs, and never what it costs. fuzzed: it had a fuzz when it came. */
+static void make_sound(struct sound *s, uint32_t part, uint8_t wave, float pitch, float duration, const struct controls *said, int fuzzed)
 {
-    struct waiting *w = wait_place(clock, at_once);
-    struct sound *s;
+    struct controls own_controls = *said;
+    const struct controls *c = &own_controls;
     const float send[SENDS] = {[S_DELAY] = c->delay, [S_ROOM] = c->room};
     float level = wave_level[wave], own = 1.0f, in;
     uint32_t k;
-    if (!w)
-        return 0;
-    s = &w->sound;
+    own_controls.gain *= c->velocity;
     if (is_drum(wave)) {
         drum_note(s, c, wave, duration);
-        PUBLISH();
-        w->full = 1;
-        return 1;
+        s->alone = may_send(c) || FOLLOWS(c, pan);
+        return;
     }
-    s->part = (uint8_t)part;
-    s->wave = wave;
-    s->drift = c->drift;
+    *s = (struct sound){.part = (uint8_t)part, .wave = wave};
+    s->osc.drift = c->drift;
     s->step = 440.0f * fm_exp2f((pitch - 69.0f) / 12.0f) / AUDIO_RATE;
     s->width = 0.5f;                     /* a square's */
-    s->pw = c->pw;
-    slide_note(&s->slide, c, wave);
+    s->osc.pw = c->pw;
+    slide_note(&s->osc.slide, c, wave);
     if (wave == W_PULSE)                 /* (one that slides works out its own level as it goes) */
-        s->width = pulse_width(c->pw, s->step, s->slide.on ? &own : &level);
+        s->width = pulse_width(c->pw, s->step, s->osc.slide.on ? &own : &level);
     s->saws = (uint8_t)fm_clampf(c->unison, 1.0f, (float)SAWS);
-    s->detune = c->detune;
-    s->spread = s->saws > 1u ? fm_minf(c->spread, 1.0f) : 0.0f;
+    s->osc.detune = c->detune;
+    s->osc.spread = s->saws > 1u ? fm_minf(c->spread, 1.0f) : 0.0f;
+    s->wide = has_sides(wave) && s->saws > 1u && (s->osc.spread > 0.0f || FOLLOWS(c, spread));
+    s->alone = may_send(c) || FOLLOWS(c, pan) || (s->wide && FOLLOWS(c, spread));
     s->hold = (uint32_t)(duration * AUDIO_RATE + 0.5f);
     if (wave == W_FM)
-        fm_note(&s->fm, c, s->hold);
+        fm_note(&s->osc.fm, c, s->hold);
     s->attack = frames_of(c->attack);
     s->decay = frames_of(c->decay >= 0.0f ? c->decay : DECAY);
     s->sustain = fm_minf(c->sustain, 1.0f);
     s->release = frames_of(c->release);
-    lowpass_note(&s->lowpass, c, level, (float)s->hold);
+    lowpass_note(&s->lowpass, c, level, (float)s->hold, fuzzed);
     highband_note(&s->highband, c);
     in = s->lowpass.on ? 1.0f : level;   /* (the filter has the wave's level already) */
     distort_note(&s->distort, c, wave, s->width, level * own, in);
     s->loud = level * own * wave_loud(wave, s->width) * c->gain * c->postgain;
     in = s->distort.on ? 1.0f : in * c->gain;   /* (the distortion has applied the wave's level and the gain) */
     s->level = in * c->postgain * NOTE_LEVEL;
-    s->place = place_for(c->pan, goes_wide(s), s->spread, send, c->orbit);
+    s->place = place_for(c->pan, goes_wide(s), s->osc.spread, send, c->orbit, may_send(c));
     s->effects = effects_note(c);
     place_in_part(s, c, in, send);
     s->fuzz.orbit = s->place.orbit;
     for (k = 0; k < 2u; k++)
-        s->cost[k] = (uint16_t)voice_cost(wave, s->saws, &s->slide, &s->lowpass, &s->highband, &s->distort, k && goes_wide(s)),
+        s->cost[k] = (uint16_t)voice_cost(wave, s->saws, &s->osc.slide, &s->lowpass, &s->highband, &s->distort, k && goes_wide(s)),
         s->way[k] = (uint16_t)way_cost(&s->place, (int)k, 1);
+}
+
+static uint8_t note_keep(uint32_t part, uint8_t wave, float pitch, float duration, const struct carried *r, int fuzzed);   /* knobs.c's, */
+static void knobs_take(void), knobs_moved(void);           /* as these */
+
+/* What it was made from is kept, if a knob can move it: it costs more. */
+static void follow_knobs(struct sound *s, uint8_t from)
+{
+    s->from = from;
+    if (from == NO_NOTE || is_drum(s->wave))   /* (a hit that sounds does not move) */
+        return;
+    s->osc.follows = 1;
+    s->cost[0] = (uint16_t)(s->cost[0] + COST_FOLLOW), s->cost[1] = (uint16_t)(s->cost[1] + COST_FOLLOW);
+}
+
+/* A note into the waiting room. 0: the room is full. */
+static int notes_wait(uint32_t clock, int at_once, uint32_t part, uint8_t wave, float pitch, float duration, const struct carried *r)
+{
+    struct waiting *w = wait_place(clock, at_once);
+    struct controls c;
+    if (!w)
+        return 0;
+    controls_of(&c, r);
+    make_sound(&w->sound, part, wave, pitch, duration, &c, c.fuzz > 0.0f);
+    follow_knobs(&w->sound, note_keep(part, wave, pitch, duration, r, c.fuzz > 0.0f));
     PUBLISH();
     w->full = 1;
     return 1;
@@ -441,13 +486,13 @@ static uint32_t silent_in(const struct voice *v)
  * and again only for a voice that starts or is cut. Few bytes each, one after the other: with the voices themselves, which are large,
  * twelve notes struck together took a fifth of a block, for which the second core waits. */
 enum { SEEN_THERE = 1, SEEN_AHEAD = 2, SEEN_SIDES = 8, SEEN_FUZZ = 16, SEEN_MONO = 32, SEEN_WIDE = 64, SEEN_DRUM = 128,
-       SEEN_TAIL = 256 };
+       SEEN_TAIL = 256, SEEN_TURNS = 512 };
 struct seen_voice {
     uint32_t silent, release, delay;     /* its silent_in() and release_in(), and when it begins */
     uint16_t cost[2], way[2];            /* as its sound's */
     uint8_t part, core, together, sends;
     uint16_t is;                         /* there: not free. mono, wide: all the way there. tail: what is
-                                          * left of a drum, which nobody misses */
+                                          * left of a drum, which nobody misses. turns: a knob can give its Part a fuzz, or take it */
     float level;                         /* about how loud it is now */
 };
 static struct {
@@ -483,7 +528,7 @@ static void see_voice(const struct voice *v)
         o->cost[k] = s->cost[k], o->way[k] = s->way[k];
     o->part = s->part, o->core = v->core, o->together = v->together, o->sends = s->place.sends;
     o->is = (uint16_t)(SEEN_THERE | (left < DRUM_TAIL ? SEEN_TAIL : 0u) | (v->ahead ? SEEN_AHEAD : 0u) |
-                      (goes_wide(s) ? SEEN_SIDES : 0u) | (s->fuzz.on ? SEEN_FUZZ : 0u) | (is_drum(s->wave) ? SEEN_DRUM : 0u) |
+                      (goes_wide(s) ? SEEN_SIDES : 0u) | (s->fuzz.on ? SEEN_FUZZ : 0u) | (s->fuzz.turns ? SEEN_TURNS : 0u) | (is_drum(s->wave) ? SEEN_DRUM : 0u) |
                       (v->osc.widen != 0.0f ? 0u : !v->osc.widened ? SEEN_MONO : v->osc.widened == WIDENING ? SEEN_WIDE : 0u));
 }
 
@@ -608,6 +653,8 @@ static struct load load_from(struct tally *t, uint32_t at, const struct voice *m
         p = v->part;
         part[p].sends |= v->sends;       /* (also of a note that ends before: its effect goes on, */
         drums |= v->is & SEEN_DRUM;      /* and the drum Part for a moment) */
+        if (v->is & SEEN_TURNS)          /* (its Part can be with a fuzz, without, or on the way, at any time) */
+            part[p].asks = part[p].clean = 1;
         if (v->is & SEEN_AHEAD)
             *(v->is & SEEN_FUZZ ? &part[p].asks : &part[p].clean) = 1, part[p].near |= v->delay < begins;
         else
@@ -829,7 +876,7 @@ static uint8_t together_with(const struct voice *v)
         const struct voice *o = &voices[k];
         if (o == v || o->stage == V_FREE)
             continue;
-        if (o->sound.part == v->sound.part && same_place(&o->sound.place, &v->sound.place))
+        if (o->sound.part == v->sound.part && !o->sound.alone && !v->sound.alone && same_place(&o->sound.place, &v->sound.place))
             return o->together;
         used[o->together] = 1;
     }
@@ -856,6 +903,25 @@ static void choke(const struct voice *mine)
     }
 }
 
+/* The oscillator of a note that has not begun. */
+static void ready_voice(struct voice *v)
+{
+    v->env = is_drum(v->sound.wave) ? 1.0f : 0.0f;
+    v->osc.wave = v->sound.wave;
+    v->osc.pitch = v->sound.step;
+    v->osc.width = v->sound.width;
+    v->osc.follows = v->sound.osc.follows;
+    v->osc.pw = v->sound.osc.pw;
+    v->osc.slide = v->sound.osc.slide;
+    v->osc.fm = v->sound.osc.fm;
+    v->osc.drift = v->sound.osc.drift;
+    v->osc.saws = v->sound.saws;
+    v->osc.detune = v->sound.osc.detune;
+    v->osc.spread = v->sound.osc.spread;
+    v->osc.mono = v->sound.fuzz.on || !goes_wide(&v->sound);
+    oscillator_start(&v->osc, v->serial);
+}
+
 /* A voice for a waiting note that starts `at` frames from now. 0: all are taken by voices that fade, and it waits a block. */
 static int start_voice(const struct waiting *w, uint32_t at)
 {
@@ -875,19 +941,8 @@ static int start_voice(const struct waiting *w, uint32_t at)
     v->cut = 0;
     v->held = 0;
     v->serial = serial++;
-    v->env = is_drum(v->sound.wave) ? 1.0f : 0.0f;
-    v->osc.wave = v->sound.wave;
-    v->osc.pitch = v->sound.step;
-    v->osc.width = v->sound.width;
-    v->osc.pw = v->sound.pw;
-    v->osc.slide = v->sound.slide;
-    v->osc.fm = v->sound.fm;
-    v->osc.drift = v->sound.drift;
-    v->osc.saws = v->sound.saws;
-    v->osc.detune = v->sound.detune;
-    v->osc.spread = v->sound.spread;
-    v->osc.mono = v->sound.fuzz.on || !goes_wide(&v->sound);
-    oscillator_start(&v->osc, v->serial);
+    v->moving = NO_MOVE;
+    ready_voice(v);
     v->sides = no_sides;                 /* (until it begins) */
     v->highband = (struct highband){{0}, {0}};
     v->two_sides = 0;
@@ -1053,6 +1108,17 @@ static void effect_ask(uint32_t which, const struct effects_note *note)
         reverb_ask(&reverb, note->roomsize);
 }
 
+/* Whose knobs move the effects of the whole Device: those of the latest note that uses each. Read by the main loop (knobs.c). */
+static volatile uint8_t time_binding = NO_BINDING, feedback_binding = NO_BINDING, size_binding = NO_BINDING;
+
+static void effect_follows(uint32_t which, const struct effects_note *note)
+{
+    if (which == S_DELAY)
+        time_binding = note->delay.time_binding, feedback_binding = note->delay.feedback_binding;
+    else
+        size_binding = note->size_binding;
+}
+
 /* The voices whose first frame is in this block begin. Each Part's fuzz follows its latest note, and an effect the latest that
  * sends to it: of those at the same frame, the last that came. A Part that was silent starts as its first one asks, and goes on
  * from there to the latest. */
@@ -1095,7 +1161,7 @@ static void begin_notes(uint32_t frames)
         if (settled)
             effect_ask(e, &block.settings);
         if (v)
-            effect_ask(e, &v->sound.effects);
+            effect_ask(e, &v->sound.effects), effect_follows(e, &v->sound.effects);
         if (block.settings_at != NEVER && !settled)
             effect_ask(e, &block.settings);
     }
@@ -1129,12 +1195,32 @@ static float envelope(struct voice *v)
     return v->env;
 }
 
+/* While a knob moves a voice: from which sound, and how much of the way it is at each of the next frames, and after them. */
+struct move { const struct sound *from; const float *way; };
+
+/* A level at the k-th of those frames. m: 0 if nothing moves */
+static inline float moving(const struct move *m, float from, float to, uint32_t k)
+{
+    return m ? blend(from, to, m->way[k]) : to;
+}
+
+static void change_level(float *x, float *y, const struct move *m, float from, float to, uint32_t n)   /* y: 0 in mono */
+{
+    uint32_t k;
+    for (k = 0; k < n; k++)
+        x[k] *= moving(m, from, to, k);
+    for (k = 0; y && k < n; k++)
+        y[k] *= moving(m, from, to, k);
+}
+
 /* The next n frames through the note's filters: in stereo each side has its own, and y is 0 in mono. The right ones
  * start as a copy of the left ones, as both sides are the same until then. On the way back to mono the two sides' may
  * still differ when the sides no longer do, so the right side also moves over to the left one: neither way clicks. */
-static void voice_filters(struct voice *v, float *x, float *y, uint32_t n, float wide, float widen)
+static void voice_filters(struct voice *v, const struct move *m, float *x, float *y, uint32_t n, float wide, float widen)
 {
     const struct sound *s = &v->sound;
+    struct lowpass_note low = s->lowpass;
+    int follows = s->lowpass.on && s->osc.follows;
     struct lowpass *left = &lowpasses[v->sides.lowpass[0]], *right = &lowpasses[v->sides.lowpass[1]];   /* (if s->lowpass.on) */
     if (y) {
         if (!v->two_sides)
@@ -1143,13 +1229,27 @@ static void voice_filters(struct voice *v, float *x, float *y, uint32_t n, float
             if (!v->two_sides)
                 *right = *left;
             lowpass_follow(right, left);
-            lowpass_run(right, &s->lowpass, y, n);
         }
-        highband_run(&v->highband_right, &s->highband, y, n);
     }
+    if (follows) {                       /* (what goes in and comes out moves outside the filter) */
+        low.drive = low.level = 1.0f;
+        change_level(x, y, m, m ? m->from->lowpass.drive : 0.0f, s->lowpass.drive, n);
+    }
+    if (s->lowpass.on && y)
+        lowpass_run(right, &low, y, n);
     if (s->lowpass.on)
-        lowpass_run(left, &s->lowpass, x, n);
-    highband_run(&v->highband, &s->highband, x, n);
+        lowpass_run(left, &low, x, n);
+    if (follows)
+        change_level(x, y, m, m ? m->from->lowpass.level : 0.0f, s->lowpass.level, n);
+    if (m) {
+        if (y)
+            highband_moves(&v->highband_right, &m->from->highband, &s->highband, m->way, y, n);
+        highband_moves(&v->highband, &m->from->highband, &s->highband, m->way, x, n);
+    } else {
+        if (y)
+            highband_run(&v->highband_right, &s->highband, y, n);
+        highband_run(&v->highband, &s->highband, x, n);
+    }
     if (y)
         join_sides(x, y, n, wide, widen);
 }
@@ -1233,6 +1333,7 @@ static void drum_render(struct desk *d, struct voice *v, uint32_t i, uint32_t fr
 static void voice_render(struct desk *d, struct voice *v, int fuzzed, uint32_t frames)
 {
     const struct sound *s = &v->sound;
+    const struct sound *was = v->moving != NO_MOVE ? &moves[v->moving].sound : 0;
     const struct fuzz *f = &fuzzes[s->part];
     struct fuzz_bus *bus = fuzzed ? &d->fuzz[s->part] : 0;
     float loud[DRIFT_FRAMES];            /* how much of its Part's fuzz it lets through */
@@ -1240,6 +1341,8 @@ static void voice_render(struct desk *d, struct voice *v, int fuzzed, uint32_t f
     float levels[DRIFT_FRAMES];
     uint32_t i = v->delay, k, n, first;
     float wide, widen;                   /* how far from mono to stereo at the first of n frames, and by a frame */
+    struct move move, *m = 0;            /* if a knob moves it in this block */
+    uint32_t line;
     int stereo;
     if (v->ahead) {
         v->delay -= frames;              /* a later block's */
@@ -1252,33 +1355,48 @@ static void voice_render(struct desk *d, struct voice *v, int fuzzed, uint32_t f
     while (i < frames && v->stage != V_FREE && !is_drum(s->wave)) {
         core2_step();
         if (!v->osc.straight) {
+            float way = was ? move_way[i + DRIFT_FRAMES < APP_BLOCK ? i + DRIFT_FRAMES : APP_BLOCK] : 1.0f;
+            if (s->osc.follows)
+                oscillator_moves(&v->osc, was ? &was->osc : &s->osc, &s->osc, way);
             oscillator_drift(&v->osc);
-            if (s->lowpass.on)
-                lowpass_aim(&lowpasses[v->sides.lowpass[0]], &s->lowpass, v->stage == V_RELEASE);
+            if (s->lowpass.on) {
+                struct lowpass_note low = was ? lowpass_between(&was->lowpass, &s->lowpass, way) : s->lowpass;
+                lowpass_aim(&lowpasses[v->sides.lowpass[0]], &low, v->stage == V_RELEASE);
+            }
         }
         n = oscillator_line(&v->osc, v->stage != V_RELEASE && v->held < s->hold ? s->hold - v->held : 0u);
         if (n > frames - i)
             n = frames - i;
         wide = v->osc.wide, widen = v->osc.widen;
+        if (was)
+            move = (struct move){was, move_way + i}, m = &move;
         stereo = oscillate(&v->osc, wave, wave_right, n);
         if (s->lowpass.on || highband_on(&s->highband))
-            voice_filters(v, wave, stereo ? wave_right : 0, n, wide, widen);
-        n = voice_levels(v, levels, n);
+            voice_filters(v, m, wave, stereo ? wave_right : 0, n, wide, widen);
+        line = n, n = voice_levels(v, levels, n);
         for (k = 0; bus && k < n; k++)
             loud[k] = fm_minf(FUZZ_QUIET * levels[k], 1.0f);
-        if (s->distort.on)
-            distort(&distorts[v->sides.distort[0]], stereo ? &distorts[v->sides.distort[1]] : 0, !v->two_sides, &s->distort,
+        if (s->distort.on) {
+            struct distort_note dirt = s->distort;
+            if (m) {                     /* (as for the low-pass) */
+                dirt.drive = dirt.level = 1.0f, dirt.round = blend(was->distort.round, s->distort.round, m->way[line]);
+                change_level(wave, stereo ? wave_right : 0, m, was->distort.drive, s->distort.drive, line);
+            }
+            distort(&distorts[v->sides.distort[0]], stereo ? &distorts[v->sides.distort[1]] : 0, !v->two_sides, &dirt,
                     wave, stereo ? wave_right : 0, levels, n, wide, widen);
+            if (m)
+                change_level(wave, stereo ? wave_right : 0, m, was->distort.level, s->distort.level, line);
+        }
         v->two_sides = (uint8_t)stereo;
         n = voice_fade(v, i, levels, bus ? loud : 0, n);
         spend(d, i, n, s->cost[stereo]);
         work(d != desks, n, s->cost[stereo]);
         if (bus) {
             for (k = 0; k < n; k++) {
-                float in = wave[k] * s->into;
+                float one = m ? moving(m, was->into, s->into, k) : s->into, in = wave[k] * one;
                 if (stereo) {            /* (between mono and stereo, also between their levels) */
-                    float w = wide + widen * (float)k;
-                    in = (wave[k] + wave_right[k]) * (0.5f * s->into + (s->into_wide - 0.5f * s->into) * w);
+                    float w = wide + widen * (float)k, two = m ? moving(m, was->into_wide, s->into_wide, k) : s->into_wide;
+                    in = (wave[k] + wave_right[k]) * (0.5f * one + (two - 0.5f * one) * w);
                 }
                 bus->sum[i + k] += in * levels[k];
                 bus->loud[i + k] = fm_maxf(bus->loud[i + k], loud[k]);
@@ -1288,10 +1406,12 @@ static void voice_render(struct desk *d, struct voice *v, int fuzzed, uint32_t f
         for (first = 0; bus && first < n && fuzz_wet_at(f, i + first) >= 1.0f; first++)
             ;                            /* (all of it goes into the fuzz) */
         for (k = first; k < n; k++)
-            levels[k] *= s->level;
-        if (first < n)
-            mix_note(d, &s->place, wave + first, stereo ? wave_right + first : 0, levels + first, i + first, n - first,
+            levels[k] *= m ? moving(m, was->level, s->level, k) : s->level;
+        if (first < n) {                 /* (its place moves in mix_out, or here in steps, on the way between mono and stereo) */
+            struct place place = m && s->alone ? place_between(&was->place, &s->place, m->way[line]) : s->place;
+            mix_note(d, &place, wave + first, stereo ? wave_right + first : 0, levels + first, i + first, n - first,
                      wide + widen * (float)first, widen);
+        }
         i += n;
     }
     v->delay = 0;
@@ -1506,7 +1626,8 @@ static void render_voices(uint32_t core)
         reached = d->mix.filled.to - d->mix.filled.from;
         s->left -= mixes, s->cost += mixes * (float)reached / (float)APP_BLOCK;
         work(core, reached, (uint32_t)mixes);
-        mix_out(d, &voices[k].sound.place, out[0], out[1]);
+        mix_out(d, voices[k].sound.alone && voices[k].moving != NO_MOVE ? &moves[voices[k].moving].sound.place : 0, &voices[k].sound.place,
+                out[0], out[1]);
         s->mixed[together] = 1;
         core2_step();
         if (keeps(core))
@@ -1824,6 +1945,7 @@ static void notes_render(float *left, float *right, uint32_t frames)
     if (BENCH && one_core == 2u)
         supersaws_wide = 1;
     obey_releases();
+    knobs_take();
     place_ahead(frames);
     take_in_notes(frames);
     begin_notes(frames);
@@ -1865,6 +1987,7 @@ static void notes_render(float *left, float *right, uint32_t frames)
     if (last[0] || last[1] || block.drums)
         share_out(render_last, last[1]);
     ducks_end(frames);
+    knobs_moved();
     for (k = 0; k < cores; k++)
         learn_pace(k, block.cost[k], (float)block.took[k] * (10000.0f / BLOCK_TICKS));
     count(&figures.second, &figures.second_worst, block.took[1]);

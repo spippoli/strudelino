@@ -39,15 +39,12 @@ static const uint8_t control_kind[] = {
     K_SMALL, K_LEVEL, K_LEVEL, K_LEVEL,                       /* 38 distort distortvol shape fuzz */
     K_LEVEL, K_LEVEL,                                         /* 42 delay room */
     K_TIME, K_LEVEL, K_TIME,                                  /* 44 delaytime delayfeedback roomsize */
-    K_INT,                                                    /* 47 kit */
+    K_INT, K_GAIN,                                            /* 47 kit velocity */
 };
 #define CTL_LAST (sizeof control_kind - 1u)
 #define CTL_FOLLOW 0x7Fu                 /* not a control: this note's control follows a Binding (the knob record) */
-#define CTL_LPF 9u                       /* the one control that a knob moves yet (lowpass.c) */
-#define CTL_DELAYTIME 44u                /* the first of those of the whole Device */
-#define CTL_DELAYFEEDBACK 45u
-#define CTL_ROOMSIZE 46u
 #define NO_BINDING 127u                  /* Bindings go from 0 to 126 */
+#define NO_VALUE 0xFFFFu                 /* a control that a record does not carry */
 
 #define PAN_NONE -1.0f                   /* no pan: the sound in full on both sides */
 
@@ -101,20 +98,40 @@ static const uint8_t control_kind[] = {
     X(44, delaytime, UNSET) \
     X(45, delayfeedback, 0.5f) \
     X(46, roomsize, 2.0f) \
-    X(47, kit, 0.0f)
+    X(47, kit, 0.0f)     \
+    X(48, velocity, 1.0f)
 
+/* What a knob moves of a note that sounds or waits (protocol.md, section 7). The others wait for the next note. */
+#define MOVED_CONTROLS(X) \
+    X(gain) X(velocity) X(postgain) X(pan) X(lpf) X(lpq) X(lpenv) X(drive) X(hpf) X(hpq) X(bpf) X(bpq) X(penv) X(vib) X(vibmod) \
+    X(detune) X(spread) X(pw) X(drift) X(fm) X(fmh) X(distort) X(distortvol) X(shape) X(fuzz) X(delay) X(room) \
+    X(delaytime) X(delayfeedback) X(roomsize)
+
+enum {
+#define X(id, name, unset) CTL_##name = id,
+    NOTE_CONTROLS(X)
+#undef X
+};
+
+/* a record's controls as they came, by id */
+struct carried {
+    uint16_t value[sizeof control_kind];   /* NO_VALUE: not there */
+    uint8_t binding[sizeof control_kind];  /* whose knob moves it: NO_BINDING for none */
+};
+
+/* and in their units */
 struct controls {
 #define X(id, name, unset) float name;
     NOTE_CONTROLS(X)
 #undef X
-    uint8_t lpf_binding;                 /* whose knob moves lpf: NO_BINDING for none */
+    const uint8_t *binding;              /* its record's */
 };
+#define FOLLOWS(c, name) ((c)->binding[CTL_##name] != NO_BINDING)
 
 static const struct controls controls_unset = {
 #define X(id, name, unset) .name = unset,
     NOTE_CONTROLS(X)
 #undef X
-    .lpf_binding = NO_BINDING,
 };
 
 /* where each played control is in the struct, in floats from its start, plus one: 0 for a control not played */
@@ -124,23 +141,39 @@ static const uint8_t control_place[sizeof control_kind] = {
 #undef X
 };
 
-/* A record's controls, three bytes each in `n` bytes, into c: those absent take their defaults. Returns how many have
- * an id this version does not know: a newer Library's, and the others are used. */
-static uint32_t controls_read(struct controls *c, const uint8_t *p, uint32_t n)
+static const uint8_t control_moves[sizeof control_kind] = {
+#define X(name) [CTL_##name] = 1,
+    MOVED_CONTROLS(X)
+#undef X
+};
+
+/* A record's controls, three bytes each in `n` bytes. Returns how many have an id this version does not know: a newer
+ * Library's, and the others are used. */
+static uint32_t controls_read(struct carried *r, const uint8_t *p, uint32_t n)
 {
     uint32_t k, unknown = 0;
-    *c = controls_unset;
+    for (k = 0; k < sizeof control_kind; k++)
+        r->value[k] = NO_VALUE, r->binding[k] = NO_BINDING;
     for (k = 0; k + 3u <= n; k += 3u) {
-        uint32_t id = p[k], v = (uint32_t)p[k + 1u] << 7 | p[k + 2u];
+        uint32_t id = p[k];
         if (id == CTL_FOLLOW) {
-            if (p[k + 1u] == CTL_LPF)
-                c->lpf_binding = p[k + 2u];
-            continue;
-        }
-        if (!id || id > CTL_LAST)
+            if (p[k + 1u] <= CTL_LAST && control_moves[p[k + 1u]])
+                r->binding[p[k + 1u]] = p[k + 2u];
+        } else if (!id || id > CTL_LAST)
             unknown++;
-        else if (control_place[id])
-            ((float *)c)[control_place[id] - 1u] = from_kind(control_kind[id], v);
+        else
+            r->value[id] = (uint16_t)((uint32_t)p[k + 1u] << 7 | p[k + 2u]);
     }
     return unknown;
+}
+
+/* In their units: those absent take their defaults. */
+static void controls_of(struct controls *c, const struct carried *r)
+{
+    uint32_t id;
+    *c = controls_unset;
+    c->binding = r->binding;
+    for (id = 1; id <= CTL_LAST; id++)
+        if (r->value[id] != NO_VALUE && control_place[id])
+            ((float *)c)[control_place[id] - 1u] = from_kind(control_kind[id], r->value[id]);
 }

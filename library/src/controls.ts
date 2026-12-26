@@ -21,8 +21,11 @@ const HIGHEST_CUTOFF = 20000; // Hz: Strudel's, for a filter and for the top of 
 interface Rule {
   /** the names in a note's value */
   from: readonly string[];
-  /** Their numbers, undefined for those not set, into the Device's controls. undefined: the defaults, nothing to send. */
-  to(values: (number | undefined)[], curve: Curve, cps: number): Record<string, number> | undefined;
+  /**
+   * Their numbers, undefined for those not set, into the Device's controls. undefined: the defaults, nothing to send. fed: whether
+   * a slider feeds that name, so that a knob can move it while the note sounds: it is then sent also at its default, or at 0.
+   */
+  to(values: (number | undefined)[], curve: Curve, cps: number, fed: (name: string) => boolean): Record<string, number> | undefined;
   /** The drums have these controls too, or only they. A rule without it is for the other sounds: on a drum they are named, and not sent. */
   drums?: 'too' | 'only';
   /** the one sound that has them: on another, they are named and not sent */
@@ -47,9 +50,9 @@ const volume = (level: number) => Math.min(1, Math.max(0.001, level));
 const PLAYED: readonly Rule[] = [
   {
     from: ['postgain'],
-    to: ([postgain = 1], curve) => {
+    to: ([postgain = 1], curve, _cps, fed) => {
       const level = Math.max(0, curve(postgain));
-      return level === 1 ? undefined : { postgain: level };
+      return level === 1 && !fed('postgain') ? undefined : { postgain: level };
     },
     drums: 'too',
   },
@@ -92,14 +95,14 @@ const PLAYED: readonly Rule[] = [
   {
     // (their envelopes are not played, and with ftype 24db Strudel doubles these two filters too: here they stay single)
     from: ['hcutoff', 'hresonance'],
-    to: ([hcutoff, hresonance]) => {
-      if (hcutoff === undefined || hcutoff <= 0) return undefined; // (at 0 it lets everything through)
+    to: ([hcutoff, hresonance], _curve, _cps, fed) => {
+      if (hcutoff === undefined || (hcutoff <= 0 && !fed('hcutoff'))) return undefined; // (at 0 it lets everything through)
       return { hpf: Math.min(hcutoff, HIGHEST_CUTOFF), ...(hresonance !== undefined && { hpq: Math.max(0, hresonance) }) };
     },
   },
   {
     from: ['hcutoff'], // (a drum's has no resonance of its own)
-    to: ([hcutoff]) => (hcutoff !== undefined && hcutoff > 0 ? { hpf: Math.min(hcutoff, HIGHEST_CUTOFF) } : undefined),
+    to: ([hcutoff], _curve, _cps, fed) => (hcutoff !== undefined && (hcutoff > 0 || fed('hcutoff')) ? { hpf: Math.min(hcutoff, HIGHEST_CUTOFF) } : undefined),
     drums: 'only',
   },
   {
@@ -112,24 +115,24 @@ const PLAYED: readonly Rule[] = [
   {
     // (getPitchEnvelope in helpers.mjs: without a decay it ends at its top, the note's pitch, which a pdecay of 0 says)
     from: ['penv', 'pattack', 'pdecay'],
-    to: ([penv, pattack, pdecay]) => {
+    to: ([penv, pattack, pdecay], _curve, _cps, fed) => {
       const alone = pattack === undefined && pdecay === undefined;
-      if (!(penv ?? !alone)) return undefined; // (0 semitones too)
+      if (!(penv ?? !alone) && !fed('penv')) return undefined; // (0 semitones too)
       if (alone) return { penv: penv!, pattack: 0.2, pdecay: 0 };
       return { penv: penv ?? 1, pattack: Math.max(pattack ?? 0, 0.001), pdecay: pdecay === undefined ? 0 : Math.max(pdecay, 0.001) };
     },
   },
   {
     from: ['vib', 'vibmod'], // (a negative vibmod is the same vibrato, starting downwards)
-    to: ([vib = 0, vibmod]) => (vib > 0 ? { vib, ...(vibmod !== undefined && { vibmod: Math.abs(vibmod) }) } : undefined),
+    to: ([vib = 0, vibmod], _curve, _cps, fed) => (vib > 0 || fed('vib') ? { vib: Math.max(0, vib), ...(vibmod !== undefined && { vibmod: Math.abs(vibmod) }) } : undefined),
   },
   {
     // (shape comes first, then distort: superdough.mjs, and the two curves in worklets.mjs and helpers.mjs)
     from: ['distort', 'distortvol', 'shape', 'shapevol', 'distorttype'],
-    to: ([distort, distortvol = 1, shape, shapevol = 1], curve) => {
+    to: ([distort, distortvol = 1, shape, shapevol = 1], curve, _cps, fed) => {
       if (distort === undefined && shape === undefined) return undefined; // the others alone do nothing
       const after = volume(curve(distort === undefined ? shapevol : distortvol));
-      const sent: Record<string, number> = after === 1 ? {} : { distortvol: after };
+      const sent: Record<string, number> = after === 1 && !fed('distortvol') && !fed('shapevol') ? {} : { distortvol: after };
       if (distort !== undefined) sent.distort = Math.max(0, distort);
       if (shape !== undefined) {
         sent.shape = Math.min(0.999, Math.max(0, shape));
@@ -167,11 +170,11 @@ const PLAYED: readonly Rule[] = [
   {
     // (applyFM in helpers.mjs. A negative fm is the same sine the other way round)
     from: ['fmi', 'fmh', 'fmenv', 'fmattack', 'fmdecay', 'fmsustain'],
-    to: ([fmi, fmh = 1, fmenv, ...envelope]) => {
-      if (!fmi) return undefined; // the others alone do nothing
+    to: ([fmi = 0, fmh = 1, fmenv, ...envelope], _curve, _cps, fed) => {
+      if (!fmi && !fed('fmi')) return undefined; // the others alone do nothing
       const values = adsr(envelope);
       return {
-        fm: Math.abs(fmi), ...(fmh !== 1 && { fmh: Math.abs(fmh) }),
+        fm: Math.abs(fmi), ...((fmh !== 1 || fed('fmh')) && { fmh: Math.abs(fmh) }),
         ...(values && { ...(fmenv && { fmenv: 1 }), fmattack: values[0], fmdecay: values[1], fmsustain: Math.max(0, values[2]) }),
       };
     },
@@ -183,24 +186,25 @@ const PLAYED: readonly Rule[] = [
   },
   {
     from: ['fuzz'], // ours too: 0 is none
-    to: ([fuzz = 0]) => (fuzz > 0 ? { fuzz: Math.min(1, fuzz) } : undefined),
+    to: ([fuzz = 0], _curve, _cps, fed) => (fuzz > 0 || fed('fuzz') ? { fuzz: Math.min(1, Math.max(0, fuzz)) } : undefined),
   },
   {
     // (superdough.mjs: without a time or a feedback above 0 there is no delay at all, and the curve is applied to the send)
     from: ['delay', 'delaytime', 'delaysync', 'delayfeedback'],
-    to: ([delay = 0, delaytime, delaysync = SYNC, delayfeedback = 0.5], curve, cps) => {
-      const send = curve(delay);
+    to: ([delay = 0, delaytime, delaysync = SYNC, delayfeedback = 0.5], curve, cps, fed) => {
+      const send = Math.max(0, curve(delay));
       const seconds = delaytime ?? delaysync / cps;
-      if (!(send > 0 && seconds > 0 && delayfeedback > 0)) return undefined;
-      return { delay: send, delaytime: seconds, ...(delayfeedback !== 0.5 && { delayfeedback: Math.min(0.98, delayfeedback) }) };
+      if (!((send > 0 || fed('delay')) && seconds > 0 && delayfeedback > 0)) return undefined;
+      return { delay: send, delaytime: seconds, ...((delayfeedback !== 0.5 || fed('delayfeedback')) && { delayfeedback: Math.min(0.98, delayfeedback) }) };
     },
     drums: 'too',
   },
   {
     from: ['room', 'roomsize', 'size'], // (Strudel's room("a:b") sets size. Its gain curve does not touch the send)
-    to: ([room = 0, roomsize, size]) => {
+    to: ([room = 0, roomsize, size], _curve, _cps, fed) => {
       const seconds = roomsize ?? size ?? 2;
-      return room > 0 ? { room, ...(seconds !== 2 && { roomsize: seconds }) } : undefined;
+      if (!(room > 0) && !fed('room')) return undefined;
+      return { room: Math.max(0, room), ...((seconds !== 2 || fed('roomsize') || fed('size')) && { roomsize: seconds }) };
     },
     drums: 'too',
   },
@@ -223,7 +227,25 @@ const names = (list: string) => new Map(list.split(/\s+/).map((entry) => {
 }));
 
 /** Other controls whose name in a note's value is not the one people write: played, or never. */
-const RENAMED = names('fmi:fm cutoff:lpf resonance:lpq hcutoff:hpf hresonance:hpq bandf:bpf bandq:bpq phaserrate:phaser');
+export const RENAMED = names('fmi:fm cutoff:lpf resonance:lpq hcutoff:hpf hresonance:hpq bandf:bpf bandq:bpq phaserrate:phaser');
+
+/**
+ * What a knob moves while a note sounds, by its name in the note's value: the Device's control that it is (protocol/protocol.md, section 7).
+ * The others wait for the next note.
+ */
+export const MOVED: Readonly<Record<string, string>> = Object.fromEntries(names(
+  'gain velocity postgain pan cutoff:lpf resonance:lpq lpenv drive hcutoff:hpf hresonance:hpq bandf:bpf bandq:bpq ' +
+    'penv vib vibmod detune spread pw drift fmi:fm fmh distort distortvol shape shapevol:distortvol fuzz delay room ' +
+    'delaytime delaysync:delaytime delayfeedback roomsize size:roomsize',
+));
+/** Names that do nothing in a note that has another one, and one that does nothing without another. */
+const INSTEAD: Readonly<Record<string, string>> = { shapevol: 'distort', delaysync: 'delaytime', size: 'roomsize' };
+const NEEDS: Readonly<Record<string, string>> = { distortvol: 'distort' };
+/** The Device's control that this name is in this note. undefined: a knob does not move it there. */
+export function movedBy(key: string, value: Record<string, unknown>): string | undefined {
+  const instead = INSTEAD[key], needs = NEEDS[key];
+  return (instead && value[instead] != null) || (needs && value[needs] == null) ? undefined : MOVED[key];
+}
 
 /**
  * What a note's value holds besides controls of its sound: what the rest of the Library reads (note, s, gain, clip, duckorbit...),
@@ -269,9 +291,9 @@ const PITCH = ['note', 'freq', 'octave'];
 
 /**
  * The Device's controls of a note of this sound besides its gain, and what to say of those it does not play. The note
- * plays anyway. cps: the cycles a second when it plays.
+ * plays anyway. cps: the cycles a second when it plays. fed: the names that a knob can move while it sounds.
  */
-export function controls(value: Record<string, unknown>, curve: Curve = linear, sound?: SoundName, cps = 0.5) {
+export function controls(value: Record<string, unknown>, curve: Curve = linear, sound?: SoundName, cps = 0.5, fed: { has(name: string): boolean } = new Set()) {
   const messages: Message[] = [];
   const read = (name: string, { only, most, words, kind }: Rule) => {
     if (name === kind?.name) {
@@ -303,7 +325,7 @@ export function controls(value: Record<string, unknown>, curve: Curve = linear, 
   };
   const drum = !!sound && isDrum(sound);
   const rules = drum ? ON_DRUMS : ON_NOTES;
-  const played: Record<string, number> = Object.assign({}, ...rules.map((rule) => rule.to(rule.from.map((name) => read(name, rule)), curve, cps)));
+  const played: Record<string, number> = Object.assign({}, ...rules.map((rule) => rule.to(rule.from.map((name) => read(name, rule)), curve, cps, (name) => fed.has(name))));
   if (played.delaytime! > LONGEST) {
     messages.push({ key: 'longest delay', message: `The Device's delay is at most ${LONGEST} second long: a longer delaytime plays as ${LONGEST}.` });
     played.delaytime = LONGEST;

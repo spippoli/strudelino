@@ -132,9 +132,20 @@ static const float pinks[PINK_POLES][2] = {
 #define SLIDE_BARE 0.19f                 /* from this step, 8.4 kHz, a slide leaves a wave's harmonics behind, which would */
 #define SLIDE_SINE 0.23f                 /* alias, and from this one, 10 kHz, only a sine is left */
 
+/* What goes to a knob's new value more slowly than the rest (move_way in mix.c), since what it changes is heard most: after both
+ * smoothings and after the first. */
+struct eased { float now, nearly; };
+#define EASE 0.135f                      /* how much of the way in a straight line of DRIFT_FRAMES: 5 ms, twice */
+
+static inline void ease(struct eased *e, float to)
+{
+    e->nearly += (to - e->nearly) * EASE;
+    e->now += (e->nearly - e->now) * EASE;
+}
+
 /* what a note asks for, worked out by the main loop */
 struct slide {
-    uint8_t on;
+    uint8_t on, env_on, vib_on;          /* it moves the pitch: by an envelope, by a vibrato. Also at 0, if a knob can turn it up */
     float env;                           /* semitones, negative backwards, 0 none */
     float attack, decay;                 /* frames. decay 0: the envelope ends at its top, which is the note's pitch */
     float vib, depth;                    /* turns a frame; semitones each way */
@@ -249,8 +260,17 @@ static float pulse_width(float pw, float step, float *level)
     return least;
 }
 
+/* What a note asks of its oscillator and a knob can move while it sounds, worked out by the main loop. */
+struct osc_note {
+    uint8_t follows;                     /* a knob can move something of the note */
+    float pw, drift;                     /* the pulse's control; cents */
+    float detune, spread;                /* a supersaw's: semitones from its lowest sawtooth to its highest; 0..1 */
+    struct slide slide;
+    struct fm_note fm;
+};
+
 struct oscillator {
-    uint8_t wave;
+    uint8_t wave, follows;
     uint32_t dice;                       /* chance()'s */
     float width;                         /* a pulse's, as a part of its cycle: 0.5 is a square */
     float pw;                            /* and the control it comes from */
@@ -269,6 +289,8 @@ struct oscillator {
     struct fm_note fm;                   /* the FM Engine's: */
     float turned, turns, turning;        /* the phase of the sine that moves the other, its step, and what that moves by a frame */
     float index, grow, add;              /* in turns: each frame it is multiplied by grow, and add is added */
+    float amount;                        /* the note's own index where this line ends: a knob moves fm.index, */
+    struct eased depth;                  /* through this */
     uint32_t aimed, passed;              /* frames before the index's own line ends, and since the note's start or its release */
     uint8_t let_go;
     float left_at;                       /* the envelope where the release began */
@@ -279,27 +301,43 @@ struct oscillator {
     float detune, spread;                /* semitones from the lowest sawtooth to the highest; 0..1 */
     float ratio[SAWS], turn[SAWS];       /* each one's pitch against the note's, and its phase */
     float level, near, far;              /* how loud each one is: in mono, on the side it is near to, on the other one */
+    float nearer, farther, detuning;     /* what a knob moves the last two by in a frame, and detune */
     uint32_t widened;                    /* 0 mono .. WIDENING stereo, at the end of this straight line */
     float wide, widen;                   /* the same now, 0..1, and what it moves by a frame */
 };
+
+/* The pitch of each sawtooth against the note's, `detune` semitones from the lowest to the highest. */
+static void supersaw_ratios(const struct oscillator *o, float detune, float *ratios)
+{
+    uint32_t k;
+    float apart = o->saws > 1u ? detune / (float)(o->saws - 1u) : 0.0f;
+    float ratio = o->saws > 1u ? fm_exp2f(detune * (-0.5f / 12.0f)) : 1.0f, next = fm_exp2f(apart * (1.0f / 12.0f));
+    for (k = 0; k < o->saws; k++) {
+        ratios[k] = o->follows ? fm_minf(ratio, 0.5f / o->pitch) : ratio;   /* (a knob can bring it back below that) */
+        ratio *= next;
+    }
+}
+
+static void supersaw_sides(uint32_t saws, float spread, float *near, float *far)
+{
+    float each = 1.0f / fm_sqrtf((float)saws);
+    spread = saws > 1u ? spread : 0.0f;
+    *near = each * fm_sqrtf(0.5f + 0.5f * spread);
+    *far = each * fm_sqrtf(0.5f - 0.5f * spread);
+}
 
 /* A supersaw's sawtooths, as Strudel's: `detune` apart in equal steps, at 1 / sqrt(n) each, one towards the left and the
  * next towards the right. In mono they are the sum of the two sides, at the level that keeps the energy of both. */
 static void supersaw_start(struct oscillator *o)
 {
     uint32_t k;
-    float apart = o->saws > 1u ? o->detune / (float)(o->saws - 1u) : 0.0f;
-    float ratio = o->saws > 1u ? fm_exp2f(o->detune * (-0.5f / 12.0f)) : 1.0f, next = fm_exp2f(apart * (1.0f / 12.0f));
-    float spread = o->saws > 1u ? o->spread : 0.0f, each = 1.0f / fm_sqrtf((float)o->saws);
-    o->level = each * fm_sqrtf(0.5f);
-    o->near = each * fm_sqrtf(0.5f + 0.5f * spread);
-    o->far = each * fm_sqrtf(0.5f - 0.5f * spread);
-    for (k = 0; k < o->saws; k++) {
-        o->ratio[k] = ratio;
+    o->level = 1.0f / fm_sqrtf((float)o->saws) * fm_sqrtf(0.5f);
+    supersaw_sides(o->saws, o->spread, &o->near, &o->far);
+    supersaw_ratios(o, o->detune, o->ratio);
+    o->nearer = o->farther = o->detuning = 0.0f;
+    for (k = 0; k < o->saws; k++)
         o->turn[k] = o->drift > 0.0f ? 0.5f + 0.4999f * chance(&o->dice) : saw_starts[k];
-        ratio *= next;
-    }
-    while (o->saws > 1u && o->pitch * o->ratio[o->saws - 1u] >= 0.5f)
+    while (!o->follows && o->saws > 1u && o->pitch * o->ratio[o->saws - 1u] >= 0.5f)
         o->saws--;                       /* above half the sample rate there is nothing to hear */
     o->widened = supersaws_wide && !o->mono ? WIDENING : 0u;
 }
@@ -369,7 +407,7 @@ static void slide_start(struct oscillator *o)
     o->slid = o->bent = 0;
     o->released = 0;
     o->waver = 0.0f;
-    o->semitones = o->slide.env == 0.0f ? 0.0f : slide_envelope(o);
+    o->semitones = o->slide.env_on ? slide_envelope(o) : 0.0f;
     o->step = slide_step(o);
     o->loud = 1.0f, o->narrow = o->louder = 0.0f;
     if (o->wave == W_PULSE)
@@ -384,7 +422,7 @@ static void slide_aim(struct oscillator *o, uint32_t held)
         o->released = 1, o->left = o->semitones, o->slid = 0;
     o->bent = slide_length(o, held);
     o->slid += o->bent;
-    if (o->slide.env != 0.0f)
+    if (o->slide.env_on)
         o->semitones = slide_envelope(o);
     o->waver += o->slide.vib * (float)o->bent;
     if (o->waver >= 1.0f)
@@ -424,9 +462,11 @@ static void fm_aim(struct oscillator *o, uint32_t held)
         to = o->left_at * fm_maxf(1.0f - at / release, 0.0f);
     else
         to = o->left_at * fm_exp2f(fm_log2f(least / o->left_at) * fm_minf(at / release, 1.0f));
-    o->index = o->shape * n->index;
+    o->index = o->shape * o->amount;
     o->grow = 1.0f, o->add = 0.0f;
-    if (to != o->shape) {
+    if (o->amount != n->index)           /* (a knob moves it) */
+        o->add = (to * n->index - o->index) * by, o->amount = n->index;
+    else if (to != o->shape) {
         if (n->linear)
             o->add = (to - o->shape) * n->index * by;
         else
@@ -439,7 +479,8 @@ static void fm_start(struct oscillator *o)
 {
     o->turns = o->pitch > 0.0f ? o->step * o->fm.ratio : 0.0f, o->turning = 0.0f;
     if (o->turns >= 0.5f)                /* above half the sample rate it moves nothing */
-        o->turns = 0.0f, o->fm.index = 0.0f;
+        o->turns = o->follows ? 0.5f : 0.0f, o->fm.index = 0.0f;
+    o->amount = o->depth.now = o->depth.nearly = o->fm.index;
     o->turned = o->phase * o->fm.ratio;  /* (as if the note had begun a little earlier: every note has the same sound) */
     o->turned -= fm_floorf(o->turned);
     o->aimed = o->passed = 0, o->let_go = 0;
@@ -460,7 +501,8 @@ static void oscillator_start(struct oscillator *o, uint32_t number)
         o->phase = 0.5f + 0.4999f * chance(&o->dice);
         o->tune = chance(&o->dice);
         o->step = drifted(o);
-    }
+    } else if (o->follows)
+        o->tune = chance(&o->dice);      /* (for when a knob turns the drift up) */
     if (o->wave == W_FM)
         fm_start(o);
     if (o->slide.on)
@@ -474,13 +516,39 @@ static void oscillator_drift(struct oscillator *o)   /* the next straight line *
     o->straight = DRIFT_FRAMES;
     if (o->wave == W_SUPERSAW)
         supersaw_widen(o);
-    if (o->drift <= 0.0f || !has_pitch(o->wave))
+    if ((o->drift <= 0.0f && !o->follows) || !has_pitch(o->wave))
         return;
     o->wander += (chance(&o->dice) * DRIFT_REACH - o->wander) * DRIFT_SPEED;
-    if (o->wave == W_FM && o->turns > 0.0f)   /* (it does not slide, as Strudel's) */
+    if (o->wave == W_FM && (o->turns > 0.0f || o->follows))   /* (it does not slide, as Strudel's) */
         o->turning = (fm_minf(drifted(o) * o->fm.ratio, 0.5f) - o->turns) * (1.0f / (float)DRIFT_FRAMES);
     if (!o->slide.on)                    /* (else the slide's next line has the new drift too) */
         o->bend = (drifted(o) - o->step) * (1.0f / (float)DRIFT_FRAMES);
+}
+
+static inline float blend(float from, float to, float way) { return way < 1.0f ? from + (to - from) * way : to; }
+
+static inline float apart(float to, float from) { return fm_fabsf(to - from) > 1e-6f ? to - from : 0.0f; }   /* (or rounding would never rest) */
+
+/* Before oscillator_drift(), of a note that a knob can move: what it asks for where the next straight line ends, `way` from one
+ * sound to the other. */
+static void oscillator_moves(struct oscillator *o, const struct osc_note *from, const struct osc_note *to, float way)
+{
+    const float by = 1.0f / (float)DRIFT_FRAMES;
+    float detune = blend(from->detune, to->detune, way), near, far;
+    o->pw = blend(from->pw, to->pw, way);
+    o->drift = blend(from->drift, to->drift, way);
+    o->slide.env = blend(from->slide.env, to->slide.env, way);
+    o->slide.vib = blend(from->slide.vib, to->slide.vib, way);
+    o->slide.depth = blend(from->slide.depth, to->slide.depth, way);
+    o->fm.ratio = blend(from->fm.ratio, to->fm.ratio, way);
+    ease(&o->depth, o->pitch * o->fm.ratio < 0.5f ? to->fm.index : 0.0f);
+    o->fm.index = o->depth.now;
+    if (o->wave != W_SUPERSAW)
+        return;
+    supersaw_sides(o->saws, blend(from->spread, to->spread, way), &near, &far);
+    o->nearer = apart(near, o->near) * by;
+    o->farther = apart(far, o->far) * by;
+    o->detuning = apart(detune, o->detune) * by;
 }
 
 /* How many frames oscillate() can do next: what is left of the straight line, or of the slide's own. held: the frames
@@ -502,9 +570,9 @@ static uint32_t oscillator_line(struct oscillator *o, uint32_t held)
 }
 
 /* a sawtooth of a supersaw in n frames of a slide: none goes past SLIDE_TOP */
-static void saw_slide(const struct oscillator *o, uint32_t k, uint32_t n, float *step, float *bend)
+static void saw_slide(float end, uint32_t n, float *step, float *bend)
 {
-    float end = fm_minf((o->step + o->bend * (float)n) * o->ratio[k], SLIDE_TOP);
+    end = fm_minf(end, SLIDE_TOP);
     *step = fm_minf(*step, SLIDE_TOP);
     *bend = (end - *step) / (float)n;
 }
@@ -513,14 +581,21 @@ static void saw_slide(const struct oscillator *o, uint32_t k, uint32_t n, float 
 static void supersaw(struct oscillator *o, float *x, float *y, uint32_t n)
 {
     int stereo = o->wide > 0.0f || o->widen > 0.0f;
+    float ratios[SAWS];                  /* where these frames end, if a knob moves detune */
     uint32_t i, k;
+    if (o->detuning != 0.0f)
+        supersaw_ratios(o, o->detune += o->detuning * (float)n, ratios);
     for (i = 0; i < n; i++)
         x[i] = y[i] = 0.0f;
     for (k = 0; k < o->saws; k++) {
         float p = o->turn[k], step = o->step * o->ratio[k], bend = o->bend * o->ratio[k];
         float *to = stereo && k & 1u ? y : x;   /* (in stereo: the even ones, then the odd ones) */
+        if (o->detuning != 0.0f) {
+            o->ratio[k] = ratios[k];
+            bend = ((o->step + o->bend * (float)n) * ratios[k] - step) / (float)n;
+        }
         if (o->slide.on)
-            saw_slide(o, k, n, &step, &bend);
+            saw_slide((o->step + o->bend * (float)n) * o->ratio[k], n, &step, &bend);
         for (i = 0; i < n; i++) {
             to[i] += o->slide.on ? slid_sawtooth(p, step) : sawtooth(p, step);
             p += step;
@@ -532,13 +607,15 @@ static void supersaw(struct oscillator *o, float *x, float *y, uint32_t n)
     }
     for (i = 0; i < n; i++) {
         float wide = o->wide + o->widen * (float)i, even = x[i], odd = y[i];
-        float near = o->level + (o->near - o->level) * wide, far = o->level + (o->far - o->level) * wide;
+        float near = o->near + o->nearer * (float)i, far = o->far + o->farther * (float)i;
+        near = o->level + (near - o->level) * wide, far = o->level + (far - o->level) * wide;
         if (stereo)
             x[i] = far * even + near * odd, y[i] = near * even + far * odd;
         else
             x[i] = o->level * even;
     }
     o->wide += o->widen * (float)n;
+    o->near += o->nearer * (float)n, o->far += o->farther * (float)n;
 }
 
 /* Its next n frames, n at most oscillator_line(): a mono sound into x, and 0. A stereo one, into x and y, its sides, and 1:
@@ -589,7 +666,9 @@ static int oscillate(struct oscillator *o, float *x, float *y, uint32_t n)
     case W_FM: {
         float m = o->turned, turns = o->turns, turning = o->turning, index = o->index, grow = o->grow, add = o->add, high, higher;
         high = 1.0f, higher = 0.0f;
-        if (o->slide.on && turns > 0.0f)  /* (Strudel's index follows the slide, and the moving sine's frequency does not) */
+        if (o->slide.on && o->follows)   /* (Strudel's index follows the slide, and the moving sine's frequency does not) */
+            high = step / drifted(o), higher = bend / drifted(o);
+        else if (o->slide.on && turns > 0.0f)
             high = step * o->fm.ratio / turns, higher = bend * o->fm.ratio / turns;
         for (i = 0; i < n; i++) {
             x[i] = fm_sin_turns(p + index * (high + higher * (float)i) * fm_sin_turns(m));

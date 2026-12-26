@@ -2,7 +2,7 @@
 // A minimal fake Device behind a fake Web MIDI, for what the firmware in the simulator cannot easily do: another
 // protocol version, no answer, MIDI refused. The real firmware is the reference: tests/simulated.test.ts.
 import { PORT_NAME } from '../src/device.ts';
-import { compatible, COUNTERS } from '../src/protocol.ts';
+import { compatible, CONTROLS, COUNTERS } from '../src/protocol.ts';
 
 type Listener = (e: { data: Uint8Array; timeStamp: number }) => void;
 
@@ -41,6 +41,7 @@ export interface BundleNote {
 /** A bundle the page sent: its seq, its notes, and how many release records it holds. */
 export function readBundle(d: ArrayLike<number>) {
   let releases = 0;
+  const knobs: { binding: number; control: string; value: number }[] = [];
   const notes: BundleNote[] = [];
   const ducks: { time: number; orbit: number; attack: number; depth: number }[] = [];
   for (let i = 7; i < d.length - 2;) {
@@ -53,10 +54,11 @@ export function readBundle(d: ArrayLike<number>) {
       });
     }
     if (d[i] === 0x02) ducks.push({ time: (p[0]! << 7) | p[1]!, orbit: p[2]!, attack: (p[3]! << 7) | p[4]!, depth: (p[5]! << 7) | p[6]! });
+    if (d[i] === 0x04) knobs.push({ binding: p[0]!, control: Object.keys(CONTROLS)[p[1]! - 1]!, value: (p[2]! << 7) | p[3]! });
     if (d[i] === 0x05) releases++;
     i += 3 + length;
   }
-  return { seq: d[6]!, size: d.length, notes, ducks, releases };
+  return { seq: d[6]!, size: d.length, notes, ducks, knobs, releases };
 }
 
 export interface FakeOptions {

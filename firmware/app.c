@@ -29,6 +29,7 @@
 #include "undo.c"
 #include "late.c"
 #include "notes.c"
+#include "knobs.c"
 #include "speaker.c"
 
 #define MIDI_A_BLOCK 64u                 /* the most MIDI messages read in one audio block */
@@ -105,6 +106,7 @@ void app_init(void)
 {
     link_init();
     cores_init();
+    mix_init();
 }
 
 void app_panic(void)

@@ -349,7 +349,28 @@ follow ([tempo](https://github.com/spippoli/strudelino/issues/32)).
 A knob moved the slider of Binding `binding` (0 to 126, numbered by the Library) to `value`, in the kind of `control`.
 Every note, held or waiting, that has `7F control binding` takes the new value at once, smoothed. Other notes are
 unchanged, and the next notes carry the new value themselves. A knob record with a control the Device does not know is
-skipped. So far the Device moves only `lpf` this way: the other controls stay as the note said.
+skipped.
+
+A held note ends where a note that comes with the new value begins: the same sound, but for what the note has done so far. It
+gets there within 12 ms, the cutoff within 30.
+
+These controls follow a knob:
+
+- **Levels**: `gain` `velocity` `postgain` `pan`
+- **Filters**: `lpf` `lpq` `lpenv` `drive` `hpf` `hpq` `bpf` `bpq`
+- **Pitch and wave**: `penv` `vib` `vibmod` `detune` `spread` `pw` `drift` `fm` `fmh`
+- **Saturation**: `distort` `distortvol` `shape` `fuzz`
+- **Sends**: `delay` `room`
+- **The whole Device's**: `delaytime` `delayfeedback` `roomsize`. They follow the Binding of the latest note that uses the effect, also
+  after it has ended
+
+The others **wait for the next note**: `orbit`, `unison`, `ftype`, `fmenv`, `kit`, and the times and sustain levels of every envelope. The
+Device ignores a `7F` entry for one of them. A `7F` entry can come without its control: that has its default then. The default low-pass of a note that goes
+into a `fuzz` clips in another way, and that too changes at the next note only. A drum hit that has been struck plays to its end as it was, and one that waits follows.
+
+A note with a `7F` entry can have what the knob would turn on, also while its value is at 0: a filter at 20 Hz, a vibrato of no depth, a send of
+nothing. So the note is counted at what it costs with it on ([ADR 0002](../docs/adr/0002-engines-parts-and-shared-voices.md)), and no turn of a knob takes voices away.
+A `fuzz` at 0 is none, as without a knob, and the budget counts it all the same.
 
 The Library sends a `7F` entry only when the slider feeds the control directly, as in `.lpf(slider(500))`. It answers
 a knob at once and draws later.
@@ -428,7 +449,7 @@ Only `fuzz` and `drift` are ours.
 
 | Id | Control | Kind | Unit | Default | Scope | Engines |
 |--:|---|---|---|---|---|---|
-| 1 | `gain` | `gain` | factor, `gain × velocity` | 0.8 | note | S F D |
+| 1 | `gain` | `gain` | factor, `gain × velocity`, or `gain` alone if the note has `velocity` too | 0.8 | note | S F D |
 | 2 | `postgain` | `gain` | factor | 1 | note | S F D |
 | 3 | `pan` | `pan` | 0 left, 1 right | no pan: full on both sides | note | S F D |
 | 4 | `orbit` | `int` | orbit number, 0 to 127, for ducking | 1 | note | S F D |
@@ -475,6 +496,7 @@ Only `fuzz` and `drift` are ours.
 | 45 | `delayfeedback` | `level` | factor, at most 0.98 | 0.5 | Device | all |
 | 46 | `roomsize` | `time` | s to -60 dB | 2 | Device | all |
 | 47 | `kit` | `int` | 0 `techno`, 1 `trance`, 2 `garage`, 3 `punk` | 0 | note | D |
+| 48 | `velocity` | `gain` | factor, multiplied into `gain` | 1 | note | S F D |
 
 Envelope groups travel whole. When a note uses any of `attack decay sustain release`, the Library applies Strudel's
 rule that drops the other defaults and sends all four. The same holds for `lpattack lpdecay lpsustain lprelease` with
@@ -485,7 +507,8 @@ The Library applies the minima of Strudel's amplitude envelope too: 0.001 s for 
 straight lines, and a note whose `duration` ends during its attack or decay is released from the level it has then.
 
 `gain` and `postgain` carry the page's own gain curve, which Strudel's `setGainCurve` sets: the Library applies it to
-Strudel's `gain`, `velocity` and `postgain` one by one, then multiplies the first two. It applies it to `distortvol` too. `postgain` multiplies the level
+Strudel's `gain`, `velocity` and `postgain` one by one, then multiplies the first two. It applies it to `distortvol` too. It sends `velocity` by itself only when
+`gain` or `velocity` follows a knob, so that one moves without the other. `postgain` multiplies the level
 again after every effect of the note, and before its sends.
 
 `pan` follows Web Audio, as Strudel does:
@@ -671,7 +694,7 @@ belongs to the Part: its pan, sends and ducking then come from the Part, not fro
 | Control | What the Library does |
 |---|---|
 | `note`, `octave` | `pitch`, with `octave` added |
-| `velocity` | multiplied into `gain` |
+| `velocity` | multiplied into `gain`, unless a knob moves one of them |
 | the page's gain curve | applied to `gain`, `velocity`, `postgain`, `distortvol` and `shapevol` |
 | `clip` | into `duration`, as Strudel computes the event's length |
 | `s` and its aliases | the sound number. A note with `fm` takes sound `fm` |

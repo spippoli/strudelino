@@ -29,12 +29,12 @@ enum { R_NOTE = 0x01, R_DUCK = 0x02, R_SETTINGS = 0x03, R_KNOB = 0x04, R_RELEASE
 
 /* notes.c's, after this file */
 static int notes_wait(uint32_t clock, int at_once, uint32_t part, uint8_t wave, float pitch, float duration,
-                      const struct controls *c);
+                      const struct carried *r);
 static int settings_wait(uint32_t clock, int at_once, const struct controls *c);
 static int duck_wait(uint32_t clock, int at_once, uint32_t orbit, float attack, float depth);
 static void notes_release(void);
 static int row_read(const uint8_t *p, const uint8_t *end);   /* screen.c's */
-static void lowpass_knob(uint32_t binding, float hz);   /* lowpass.c's */
+static void knob_moves(uint32_t binding, uint32_t control, uint32_t value), knobs_update(void);   /* knobs.c's */
 static uint32_t cores_working(void);     /* cores.c's */
 static uint32_t voices_dropped(void), late_blocks(void);   /* late.c's */
 #if BENCH
@@ -411,33 +411,41 @@ static void note(const uint8_t *p, uint32_t length)
 {
     uint32_t part = p[0], t = get14(p + 1), sound = p[3], pitch = get14(p + 4), duration = get14(p + 6), clock;
     uint8_t wave = wave_for(sound);
-    struct controls c;
+    struct carried r;
     int at_once;
-    counters[C_SKIPPED] += controls_read(&c, p + 8, length - 8u);
+    counters[C_SKIPPED] += controls_read(&r, p + 8, length - 8u);
     note_read(part, t, sound, pitch, duration, p + 8, length - 8u);
     if (!wave || part > 4u || (part == 0u) != (wave >= W_BD)) {
         counters[C_SKIPPED]++;           /* a sound that this version does not know, or on a Part that does not play it */
         return;
     }
     if (due_at(t, &clock, &at_once) &&
-        !notes_wait(clock, at_once, part, wave, from_kind(K_SMALL, pitch), from_kind(K_TIME, duration), &c))
+        !notes_wait(clock, at_once, part, wave, from_kind(K_SMALL, pitch), from_kind(K_TIME, duration), &r))
         counters[C_FULL]++;
 }
 
-/* A settings record (section 7): the controls of the whole Device that it has, and only those, at its time. */
+/* Controls of the whole Device, those of `r` and only those, for a place in the waiting room. 0: there are none. */
+static int settings_of(struct controls *c, const struct carried *r)
+{
+    int time = r->value[CTL_delaytime] != NO_VALUE, feedback = r->value[CTL_delayfeedback] != NO_VALUE;
+    int size = r->value[CTL_roomsize] != NO_VALUE;
+    controls_of(c, r);
+    c->delayfeedback = feedback ? c->delayfeedback : UNSET;
+    c->roomsize = size ? c->roomsize : UNSET;
+    return time || feedback || size;
+}
+
+/* A settings record (section 7): the controls of the whole Device that it has, at its time. */
 static void settings(const uint8_t *p, uint32_t length)
 {
+    struct carried r;
     struct controls c;
     uint32_t clock, k;
-    int at_once, time = 0, feedback = 0, size = 0;
-    counters[C_SKIPPED] += controls_read(&c, p + 2, length - 2u);
-    for (k = 2; k < length; k += 3u) {
-        time |= p[k] == CTL_DELAYTIME, feedback |= p[k] == CTL_DELAYFEEDBACK, size |= p[k] == CTL_ROOMSIZE;
-        counters[C_SKIPPED] += p[k] && p[k] < CTL_DELAYTIME;   /* a note's */
-    }
-    c.delayfeedback = feedback ? c.delayfeedback : UNSET;
-    c.roomsize = size ? c.roomsize : UNSET;
-    if ((time || feedback || size) && due_at(get14(p), &clock, &at_once) && !settings_wait(clock, at_once, &c))
+    int at_once;
+    counters[C_SKIPPED] += controls_read(&r, p + 2, length - 2u);
+    for (k = 1; k <= CTL_LAST; k++)      /* a note's */
+        counters[C_SKIPPED] += r.value[k] != NO_VALUE && k != CTL_delaytime && k != CTL_delayfeedback && k != CTL_roomsize;
+    if (settings_of(&c, &r) && due_at(get14(p), &clock, &at_once) && !settings_wait(clock, at_once, &c))
         counters[C_FULL]++;
 }
 
@@ -451,13 +459,13 @@ static void duck(const uint8_t *p)
         counters[C_FULL]++;
 }
 
-/* A knob record (section 7): only lpf follows one yet, and the others play as their notes said. */
+/* A knob record (section 7). */
 static void knob(const uint8_t *p)
 {
     if (!p[1] || p[1] > CTL_LAST)
         counters[C_SKIPPED]++;           /* a newer Library's */
-    else if (p[1] == CTL_LPF)
-        lowpass_knob(p[0], from_kind(K_FREQ, get14(p + 2)));
+    else if (p[0] < NO_BINDING && control_moves[p[1]])
+        knob_moves(p[0], p[1], get14(p + 2));
 }
 
 /* A bundle (section 7), already checked to come from the page in control. `p` is its type, `n` the bytes to the check. */
@@ -568,6 +576,7 @@ static void link_poll(void)
         act(&waiting[frames_out % FRAMES_WAITING]);
         frames_out++;
     }
+    knobs_update();
     now = link_ms();                     /* (after the frames: a time set by one is never later than now) */
     if (session && now - answered_ms >= GONE_MS)
         session_end();

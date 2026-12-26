@@ -2,7 +2,7 @@
 
 A new firmware for the M-VAVE FM-1 synth plus a library for strudel.cc, designed together so that Strudel is the FM-1's interface and the FM-1 is Strudel's control surface. End goal: an open source release listed on The Firmware Hub.
 
-**State: stage 1 of the build order.** What to build, in which order and what is unproven is in `docs/spec/first-release.md`: read it before implementing. So far `firmware/` has run in the simulator only, and `library/` loads on strudel.cc. The protocol between them is specified in `protocol/protocol.md`: both sides implement the hello, the question every second and its answer, goodbye, timed notes in bundles with the Synth's basic sounds and supersaws, FM, drums in four Kits, their envelope, pitch envelope, vibrato, level, pan, two low-pass filters, high-pass and band-pass, distortion, a fuzz on a whole Part, one delay and one reverb for the Device, ducking by orbit, one voice budget counted by cost, the release on stop, and the Device's encoders, buttons and keys on their way to the page, where the knobs move the `slider()`s, four at a time, and its screen shows them, tested against each other in the simulator only. Add commands here as other parts appear.
+**State: stage 1 of the build order.** What to build, in which order and what is unproven is in `docs/spec/first-release.md`: read it before implementing. So far `firmware/` has run in the simulator only, and `library/` loads on strudel.cc. The protocol between them is specified in `protocol/protocol.md`: both sides implement the hello, the question every second and its answer, goodbye, timed notes in bundles with the Synth's basic sounds and supersaws, FM, drums in four Kits, their envelope, pitch envelope, vibrato, level, pan, two low-pass filters, high-pass and band-pass, distortion, a fuzz on a whole Part, one delay and one reverb for the Device, ducking by orbit, one voice budget counted by cost, the release on stop, and the Device's encoders, buttons and keys on their way to the page, where the knobs move the `slider()`s, four at a time, with the notes that already sound, and its screen shows them, tested against each other in the simulator only. Add commands here as other parts appear.
 
 ## Commands
 
@@ -137,7 +137,9 @@ Strudel is deployed often: re-check its behaviour against the current source or 
 Firmware and library share one protocol. Keep a single specification in the repo, and change both sides and their tests in the same PR. Include a protocol version so that a mismatch gives the user a clear message.
 
 A control that a note carries has one row on each side: `NOTE_CONTROLS` in `firmware/controls.c`, which gives it to the
-voices in `notes.c`, and `PLAYED` in `library/src/controls.ts`.
+voices in `notes.c`, and `PLAYED` in `library/src/controls.ts`. If a knob moves it on a held note (`knobs.c`, `held.ts`), it is also in
+`MOVED_CONTROLS` and in `MOVED` there, in the protocol's list, and in `MOVED` of `firmware/tests/test_knobs.py`. What `make_sound()` works out
+of a followed control must cost the same at every value: the simulator stops if a turn changes a note's cost.
 
 ## Device safety
 

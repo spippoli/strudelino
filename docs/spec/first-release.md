@@ -155,7 +155,8 @@ section 2, not from the research.
 - **To the page**: encoder counts, buttons and keys as plain MIDI; a question every second, which also keeps the clock
   aligned; versions, the number of working cores and error counts.
 - A held note follows a knob only when the slider feeds the control directly, as in `.lpf(slider(500))`. Otherwise the
-  next notes carry the new value.
+  next notes carry the new value. Envelope times and sustains, and the few controls that choose a kind of sound, wait for the next note
+  always: the protocol lists them.
 - The Library stays well below 268 frames a second, answers a knob at once and draws later. The Device reads encoders and
   SysEx in the interrupt.
 - The Device never knows the tempo ([tempo](https://github.com/spippoli/strudelino/issues/32)).

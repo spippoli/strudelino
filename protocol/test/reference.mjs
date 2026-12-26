@@ -49,7 +49,7 @@ export const CONTROLS = [
   ['distort', 'small'], ['distortvol', 'level'], ['shape', 'level'], ['fuzz', 'level'],
   ['delay', 'level'], ['room', 'level'],
   ['delaytime', 'time'], ['delayfeedback', 'level'], ['roomsize', 'time'],
-  ['kit', 'int'],
+  ['kit', 'int'], ['velocity', 'gain'],
 ].map(([name, kind], i) => ({ id: i + 1, name, kind }));
 const CONTROL_BY_ID = Object.fromEntries(CONTROLS.map((c) => [c.id, c]));
 const CONTROL_BY_NAME = Object.fromEntries(CONTROLS.map((c) => [c.name, c]));

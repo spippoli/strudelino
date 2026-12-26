@@ -36,7 +36,8 @@ and a note with any other control plays without it. Strudel's log names each suc
 Without a Device, Strudel's log says why the Block is silent. The other Blocks play in the browser as usual.
 
 KNOB 1 to 4 of the Device turn the `slider()`s of the code, four at a time: the number, the control on the screen and the sound
-follow at once, and Ctrl+Z takes back a whole turn (`sliders.ts`, `knobs.ts`). Each knob keeps its slider when the code
+follow at once, and Ctrl+Z takes back a whole turn (`sliders.ts`, `knobs.ts`). Notes that already sound move too, if the slider is all that
+their control gets (`held.ts`). Each knob keeps its slider when the code
 changes, SELECT goes to the next four and HOME to the first (`bindings.ts`). The Device's screen shows the four sliders under its knobs, with their names,
 Blocks and values from the code (`rows.ts`, `code.ts`). If Strudel changes something that this needs, the log
 says so and the notes still play. Tested with the firmware in the simulator only.

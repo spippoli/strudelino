@@ -51,6 +51,7 @@
     X(MIX, 60, MEASURED)          /* level and pan into the mix: once for the notes of a Part with the same pan */ \
     X(MIX_WIDE, 70, MEASURED)     /* the same in stereo */ \
     X(SEND, 45, MEASURED)         /* what those notes, or a Part's fuzz, send to an effect */ \
+    X(FOLLOW, 50, ESTIMATED)      /* a note that a knob can move, whether it moves or not: what goes from one sound to the other while it does */ \
     X(DUCK, 35, MEASURED)         /* an orbit that is turned down, for each way into the mix of its notes, and for a fuzz: the budget always counts it */ \
     X(DELAY, 260, MEASURED)       /* while it runs */ \
     X(DELAY_MOVE, 130, MEASURED)  /* its second place while it goes over to a new time: the budget always counts it */ \
@@ -152,7 +153,7 @@ static uint32_t after_voices(uint32_t wet, uint32_t dry, uint32_t out, uint32_t 
 /* the dearest voice, with its own way into the mix */
 #define COST_MOST ((uint32_t)COST_VOICE + SAWS * (COST_SAWTOOTH + COST_SLID_WAVE) + COST_SIDES + COST_SLIDE + COST_VIBRATO + \
                    COST_LOWPASS_ENV + 2u * (COST_LADDER + COST_HIGHPASS + COST_BANDPASS + COST_DISTORT + 2u * COST_TWICE + \
-                   3u * COST_CLIP) + COST_MIX_WIDE + SENDS * COST_SEND + COST_DUCK)
+                   3u * COST_CLIP) + COST_FOLLOW + COST_MIX_WIDE + SENDS * COST_SEND + COST_DUCK)
 
 static uint32_t wave_cost(uint8_t wave)
 {
@@ -184,12 +185,12 @@ static uint32_t voice_cost(uint8_t wave, uint32_t saws, const struct slide *slid
     cost += waves * wave_cost(wave);
     if (slide->on) {
         cost += waves * COST_SLID_WAVE;
-        cost += slide->env != 0.0f ? COST_SLIDE : 0u;
-        cost += slide->depth > 0.0f ? COST_VIBRATO : 0u;
+        cost += slide->env_on ? COST_SLIDE : 0u;
+        cost += slide->vib_on ? COST_VIBRATO : 0u;
     }
     if (low->on) {
         side += (low->ladder ? COST_LADDER : COST_LOWPASS) + COST_TWICE + (low->old ? 0u : 2u * COST_CLIP);
-        cost += low->env != 0.0f ? COST_LOWPASS_ENV : 0u;
+        cost += low->env_on ? COST_LOWPASS_ENV : 0u;
     }
     side += high->high ? COST_HIGHPASS : 0u;
     side += high->band ? COST_BANDPASS : 0u;

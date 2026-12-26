@@ -1212,6 +1212,59 @@
       }
     },
     {
+      "name": "a note whose velocity follows a knob: its gain goes apart",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 15 01 00 17 02 23 14 02 39 00 57 5E 01 10 00 30 18 00 2B 00 00 7F 30 01 7F 2B 02 62 F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 21,
+        "records": [
+          {
+            "record": "note",
+            "part": 2,
+            "time": 4500,
+            "sound": "supersaw",
+            "pitch": 57,
+            "duration": 1,
+            "controls": {
+              "gain": 0.5,
+              "velocity": 0.75,
+              "room": 0
+            },
+            "follow": [
+              {
+                "control": "velocity",
+                "binding": 1
+              },
+              {
+                "control": "room",
+                "binding": 2
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "KNOB 2 moved the slider of Binding 1, which feeds velocity",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 16 04 00 04 01 30 08 00 41 F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 22,
+        "records": [
+          {
+            "record": "knob",
+            "binding": 1,
+            "control": "velocity",
+            "value": 0.25
+          }
+        ]
+      }
+    },
+    {
       "name": "stop: forget waiting notes and release",
       "direction": "to device",
       "bytes": "F0 7D 55 10 24 34 0D 05 00 00 06 F7",

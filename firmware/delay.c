@@ -34,13 +34,14 @@ static const struct line delay_line[2] = {
 /* --------------------------------------------------------------- main loop --- */
 /* what a note, or a settings record, wants of the delay */
 struct delay_note {
+    uint8_t time_binding, feedback_binding;   /* whose knobs move them: NO_BINDING for none (knobs.c) */
     uint32_t time;                       /* samples, 0 for the time as it is */
     float feedback;                      /* below 0 for that as it is */
 };
 
 static struct delay_note delay_note(float seconds, float feedback)
 {
-    struct delay_note d = {0, feedback < 0.0f ? -1.0f : fm_minf(feedback, DELAY_FEEDBACK_MOST)};
+    struct delay_note d = {NO_BINDING, NO_BINDING, 0, feedback < 0.0f ? -1.0f : fm_minf(feedback, DELAY_FEEDBACK_MOST)};
     if (seconds >= 0.0f)
         d.time = (uint32_t)fm_clampf(seconds * AUDIO_RATE + 0.5f, (float)DELAY_LEAST, (float)(DELAY_MOST * LINE_SPAN));
     return d;

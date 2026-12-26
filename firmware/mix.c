@@ -13,6 +13,19 @@ struct place {
     uint8_t orbit;                       /* what turns it down (duck.c) */
 };
 
+/* A knob moves a note from one sound to another in one block, slowly at both ends: how much of the way it is at each frame, 0 to 1.
+ * (With its second slope at 0 there too, nothing of it is heard above 2 kHz.) */
+static float move_way[APP_BLOCK + 1u];
+
+static void mix_init(void)
+{
+    uint32_t i;
+    for (i = 0; i <= APP_BLOCK; i++) {
+        float t = (float)i / (float)APP_BLOCK;
+        move_way[i] = t * t * t * (10.0f + t * (6.0f * t - 15.0f));
+    }
+}
+
 struct mix_bus {                         /* the notes of one Part with one place, a value a frame. Zero between them */
     float mono[APP_BLOCK], sides[2][APP_BLOCK];
     struct mix_filled {
@@ -132,9 +145,10 @@ static void pan_sides(struct place *p, float pan, float spread)
 static float both_sides(float spread) { return 1.0f / fm_sqrtf(2.0f + 2.0f * fm_sqrtf(1.0f - spread * spread)); }
 
 /* spread: a stereo sound's. send: how much of the note each effect gets */
-static struct place place_for(float pan, int sides, float spread, const float *send, float orbit)
+/* may: a mask of the effects that a knob can make it send to, although it sends nothing now */
+static struct place place_for(float pan, int sides, float spread, const float *send, float orbit, uint32_t may)
 {
-    struct place p = {.orbit = (uint8_t)fm_minf(orbit, 255.0f)};   /* (a record can only name those up to 127) */
+    struct place p = {.orbit = (uint8_t)fm_minf(orbit, 255.0f), .sends = (uint8_t)may};   /* (a record can only name those up to 127) */
     uint32_t e;
     for (e = 0; e < SENDS; e++)
         p.send[e] = send[e], p.sends |= (uint8_t)((send[e] > 0.0f) << e);
@@ -143,6 +157,20 @@ static struct place place_for(float pan, int sides, float spread, const float *s
         pan_sides(&p, pan, spread);
     else
         pan_mono(pan, &p.left, &p.right);
+    return p;
+}
+
+/* The place between two that a knob moves it from and to: the same but for how much each side and each effect gets. */
+static struct place place_between(const struct place *from, const struct place *to, float way)
+{
+    struct place p = *to;
+    uint32_t k;
+    p.left = blend(from->left, to->left, way), p.right = blend(from->right, to->right, way);
+    p.both = blend(from->both, to->both, way);
+    for (k = 0; k < 2u; k++)
+        p.own[k] = blend(from->own[k], to->own[k], way), p.other[k] = blend(from->other[k], to->other[k], way);
+    for (k = 0; k < SENDS; k++)
+        p.send[k] = blend(from->send[k], to->send[k], way);
     return p;
 }
 
@@ -210,8 +238,43 @@ static void mix_note(struct desk *d, const struct place *p, const float *x, cons
     }
 }
 
-/* the bus to its place, in left and right and in what the effects get, as its orbit is turned down, and empty again */
-static void mix_out(struct desk *d, const struct place *p, float *left, float *right)
+/* What of `in` a knob moves from one level to another, frames `at` to `to` of the block */
+INNER_LOOP void add_moving(float *restrict out, const float *restrict in, float from, float goal, uint32_t at, uint32_t to)
+{
+    uint32_t i;
+    for (i = at; i < to; i++)
+        out[i] += in[i] * (from + (goal - from) * move_way[i]);
+}
+
+/* What mix_out() does once the orbit is turned down, for a note that a knob moves from the place `was` to `p`: it has the bus for
+ * itself (together_with in notes.c). */
+static void mix_moves(struct desk *d, const struct place *was, const struct place *p, float *left, float *right)
+{
+    struct mix_bus *b = &d->mix;
+    uint32_t e, at = b->filled.from, to = b->filled.to;
+    if (b->filled.has_mono) {
+        add_moving(left, b->mono, was->left, p->left, at, to);
+        add_moving(right, b->mono, was->right, p->right, at, to);
+    }
+    if (b->filled.has_sides) {
+        add_moving(left, b->sides[0], was->own[0], p->own[0], at, to);
+        add_moving(left, b->sides[1], was->other[0], p->other[0], at, to);
+        add_moving(right, b->sides[1], was->own[1], p->own[1], at, to);
+        add_moving(right, b->sides[0], was->other[1], p->other[1], at, to);
+    }
+    for (e = 0; e < SENDS && p->sends; e++) {
+        if (b->filled.has_mono)
+            add_moving(d->sends[e], b->mono, was->send[e], p->send[e], at, to);
+        if (b->filled.has_sides) {
+            add_moving(d->sends[e], b->sides[0], was->send[e] * was->both, p->send[e] * p->both, at, to);
+            add_moving(d->sends[e], b->sides[1], was->send[e] * was->both, p->send[e] * p->both, at, to);
+        }
+    }
+}
+
+/* the bus to its place, in left and right and in what the effects get, as its orbit is turned down, and empty again. was: where it
+ * is at the first frame of the block, if a knob moves it, or 0 */
+static void mix_out(struct desk *d, const struct place *was, const struct place *p, float *left, float *right)
 {
     struct mix_bus *b = &d->mix;
     uint32_t i, e, from = b->filled.from, to = b->filled.to;
@@ -222,24 +285,28 @@ static void mix_out(struct desk *d, const struct place *p, float *left, float *r
         for (i = from; has_sides && i < to; i++)
             b->sides[0][i] *= d->duck[i - from], b->sides[1][i] *= d->duck[i - from];
     }
-    for (e = 0; e < SENDS && p->sends; e++) {
+    if (was)
+        mix_moves(d, was, p, left, right);
+    for (e = 0; !was && e < SENDS && p->sends; e++) {
         float *out = d->sends[e], send = p->send[e], both = send * p->both;
         for (i = from; has_mono && i < to; i++)
             out[i] += b->mono[i] * send;
         for (i = from; has_sides && i < to; i++)
             out[i] += (b->sides[0][i] + b->sides[1][i]) * both;
     }
-    for (i = from; has_mono && i < to; i++) {
+    for (i = from; !was && has_mono && i < to; i++) {
         left[i] += b->mono[i] * p->left;
         right[i] += b->mono[i] * p->right;
-        b->mono[i] = 0.0f;
     }
-    for (i = from; has_sides && i < to; i++) {
+    for (i = from; has_mono && i < to; i++)
+        b->mono[i] = 0.0f;
+    for (i = from; !was && has_sides && i < to; i++) {
         float l = b->sides[0][i], r = b->sides[1][i];
         left[i] += l * p->own[0] + r * p->other[0];
         right[i] += r * p->own[1] + l * p->other[1];
-        b->sides[0][i] = b->sides[1][i] = 0.0f;
     }
+    for (i = from; has_sides && i < to; i++)
+        b->sides[0][i] = b->sides[1][i] = 0.0f;
     b->filled.has_mono = b->filled.has_sides = 0;
     spend_again(d, SHARED_MONO | SHARED_SIDES);
 }

@@ -110,6 +110,8 @@ export interface Device {
   row(row: protocol.Row): boolean;
   /** How the page is, for the lights. false: as for a row. */
   page(how: protocol.PageState): boolean;
+  /** All the sounds for the keys. false: as for a row, and it is to be tried again with them all. */
+  keys(sounds: protocol.KeysSound[]): boolean;
   /** On stop: the Device forgets its waiting notes and releases the others, at once. Notes not yet sent are dropped. */
   release(): void;
 }
@@ -409,6 +411,14 @@ export function connect(options: Options): Device {
       if (state !== 'connected') return true; // (as for a row)
       if (!room()) return false;
       send(protocol.pageState(session, how));
+      return true;
+    },
+    keys(sounds) {
+      if (state !== 'connected') return true; // (as for a row)
+      for (const data of protocol.keysSounds(session, sounds)) {
+        if (!room()) return false;
+        send(data);
+      }
       return true;
     },
     release() {

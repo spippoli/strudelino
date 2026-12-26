@@ -13,7 +13,7 @@ EXAMPLES = json.loads(EXAMPLES_FILE.read_text())["examples"]
 ID = bytes([0xF0, 0x7D, 0x55])
 NONE = 16383
 COUNTERS = ["damaged", "lost", "late", "too late", "full", "refused", "skipped", "dropped voices", "late blocks", "queued"]
-HELLO, GOODBYE, ANSWER, BUNDLE, SLIDER, PAGE, WELCOME, QUESTION, STATUS = 0x01, 0x02, 0x03, 0x10, 0x20, 0x21, 0x41, 0x42, 0x43
+HELLO, GOODBYE, ANSWER, BUNDLE, SLIDER, PAGE, KEYS, WELCOME, QUESTION, STATUS = 0x01, 0x02, 0x03, 0x10, 0x20, 0x21, 0x22, 0x41, 0x42, 0x43
 NOTE, KNOB, RELEASE = 0x01, 0x04, 0x05
 BLOCKS = ["none", "sounds", "muted"]
 SOUNDS = {"sawtooth": 1, "supersaw": 2, "triangle": 3, "square": 4, "pulse": 5, "sine": 6, "white": 7, "pink": 8,
@@ -102,10 +102,13 @@ def note(time, pitch, duration, gain=None, part=1, sound="sawtooth", follow=None
     if gain is not None:
         controls = {"gain": gain, **controls}
     payload = [part, *u14(time & 16383), SOUNDS[sound], *u14(KINDS["small"](pitch)), *u14(KINDS["time"](duration)),
-               *controls_bytes(controls)]
-    ids = [name for name, _ in CONTROLS]
-    payload += [b for name, binding in (follow or {}).items() for b in (0x7F, ids.index(name) + 1, binding)]
+               *controls_bytes(controls), *follow_bytes(follow)]
     return [NOTE, *u14(len(payload)), *payload]
+
+
+def follow_bytes(follow):
+    ids = [name for name, _ in CONTROLS]
+    return [b for name, binding in (follow or {}).items() for b in (0x7F, ids.index(name) + 1, binding)]
 
 
 def follows(meaning):
@@ -147,6 +150,14 @@ def page(session, playing, edited=False, mistake=False, blocks=()):
     """A page state, section 7. blocks: "none", "sounds" or "muted" for each of the first Blocks."""
     states = [BLOCKS.index(b) for b in blocks]
     return frame(PAGE, *u14(session), int(playing), edited + 2 * mistake, *states, *[0] * (6 - len(states)))
+
+
+def keys_sounds(session, *sounds):
+    """The keys sounds of a code, section 7, one frame each: dicts with name, sound, part, follow, and controls."""
+    def one(slot, name, sound="sawtooth", part=1, follow=None, **controls):
+        return frame(KEYS, *u14(session), len(sounds), slot, part, *name.encode("latin-1"), 0, SOUNDS[sound], *controls_bytes(controls),
+                     *follow_bytes(follow))
+    return [one(k, **s) for k, s in enumerate(sounds)] or [frame(KEYS, *u14(session), 0)]
 
 
 def note_read(line):

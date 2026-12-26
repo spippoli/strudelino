@@ -162,6 +162,12 @@ export class Simulator {
     return lights!.split(' ').slice(1);
   }
 
+  /** What the keys play, as the screen names it. */
+  async keysPlay() {
+    const [keys] = await this.queue(() => this.command('expect keys', (line) => line === 'ok'));
+    return keys!.slice('keys '.length);
+  }
+
   /** Holds these buttons, and lets go of the others. */
   hold(...buttons: Button[]) {
     return this.queue(() => this.command(`buttons ${buttons.reduce((mask, b) => mask | (1 << PRESSED.indexOf(b)), 0)}`, (line) => line === 'ok'));

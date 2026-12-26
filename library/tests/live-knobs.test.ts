@@ -309,6 +309,68 @@ test('the top buttons mute the Blocks of the Device and of the browser, in the c
   },
 ));
 
+test('.keys() gives the keys a sound of their own, that a knob moves, and that nobody else plays', () => playing(
+  'bass: note("a1*4").s("sawtooth").lino()\nlead: s("sine").gain(slider(.2)).keys()', async (s) => {
+    const { device, page } = s;
+    /** starts in the browser of what sounds, in more than a cycle */
+    const sounds = () => page.evaluate(async () => {
+      const { prototype } = OscillatorNode, { start } = prototype;
+      let count = 0;
+      prototype.start = function (...args) {
+        count++;
+        return start.apply(this, args);
+      };
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+      prototype.start = start;
+      return count;
+    });
+    const parts = (since: number) => new Set(device.traffic.filter((t) => t.at >= since && t.data[0] === 0xf0 && t.data[3] === 0x10)
+      .flatMap((t) => readBundle(t.data).notes.map((n) => n.part)));
+    const evaluate = async (code: string) => {
+      await s.evaluate(LOAD + code);
+      await wait(400);
+    };
+    const code = await s.code();
+    const since = device.time;
+    assert.equal(await sounds(), 0);
+    assert.deepEqual([await device.keysPlay(), parts(since).size, await device.lights()], ['lead', 1, ['PLAY-green', 'FX']]);
+
+    // a key is held while the knob of its slider turns
+    const file = join(mkdtempSync(join(tmpdir(), 'strudelino-')), 'keys.wav');
+    await s.press(['PLAY']);
+    await device.record(file);
+    const began = device.time;
+    await device.key(4, 100);
+    await wait(700);
+    const turned = device.time;
+    await s.turn(1, 40);
+    await wait(700);
+    await device.key(4, 0);
+    await device.stopRecording();
+    const { x, rate } = recording.read(file);
+    const level = (ms: number) => recording.tone(x.subarray((ms / 1000) * rate, (ms / 1000 + 0.2) * rate), rate, 220);
+    const [low, high] = [level(turned - began - 250), level(turned - began + 500)];
+    const gain = (await s.sliders())[0]!.value;
+    assert.ok(low > 0.001 && Math.abs(high / low / (gain / 0.2) - 1) < 0.05, `${low} to ${high}, with the slider from 0.2 to ${gain}`);
+
+    // PRESETS leaves it, evaluating again does not bring it back, and without the Block it is no more
+    await device.turn('PRESETS', -1);
+    await wait(50);
+    assert.equal(await device.keysPlay(), 'Part 1, sawtooth');
+    await evaluate(code.replace('sine', 'square'));
+    assert.equal(await device.keysPlay(), 'Part 1, sawtooth');
+    await device.turn('PRESETS', 1);
+    await wait(50);
+    assert.equal(await device.keysPlay(), 'lead');
+    await evaluate(code.replace('lead', '_lead'));
+    assert.equal(await device.keysPlay(), 'Part 1, sawtooth');
+    await evaluate(code);
+    assert.equal(await device.keysPlay(), 'lead');
+    await evaluate(code.replace('.keys()', ''));
+    assert.ok(await sounds() > 0, 'a Block without it plays in the browser');
+  },
+));
+
 test('turning while typing spoils nothing, and the cursor stays', () => playing(`${SONG}\n// `, async (s) => {
   await s.page.evaluate(() => {
     const { editor } = (globalThis as any).strudelMirror;

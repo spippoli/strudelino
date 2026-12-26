@@ -51,6 +51,13 @@ for (const e of noteBundles()) {
   });
 }
 
+test('the Library writes: the delay time without a note, after a change of tempo', () => {
+  const e = examples.find((x) => kind(x) === 'bundle' && x.meaning.records[0].record === 'settings');
+  assert.ok(e, 'the examples hold a settings record');
+  const { session, seq, records } = e.meaning;
+  assert.deepEqual(protocol.bundle(session, seq, records.map((r: any) => protocol.settings(r.time, r.controls))), bytes(e.bytes));
+});
+
 test('the Library writes: the release on stop', () => {
   const e = examples.find((x) => kind(x) === 'bundle' && x.meaning.records.length === 1 && x.meaning.records[0].record === 'release');
   assert.ok(e, 'the examples hold a bundle with only a release');

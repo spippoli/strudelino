@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* A note's way into the mix: its level, then its place, what each side gets of it. The notes of a Part with the same place are
- * added together at their levels, and go to their place once (render_part in notes.c). The same pan is the same place, but for
- * a panned supersaw: its place depends on its spread and sawtooths too. Included by app.c, after costs.c. */
+ * added together at their levels, and go to their place once (render_part in notes.c). The same pan and sends are the same
+ * place, but for a panned supersaw: its place depends on its spread and sawtooths too. Included by app.c, after costs.c. */
 
 #define NOTE_LEVEL (0.25f * 8388607.0f)  /* a note at gain 1, before the limiter and MASTER */
 
@@ -9,6 +9,9 @@
 struct place {
     float left, right;                   /* of a mono sound */
     float own[2], other[2];              /* of a stereo one: how much of its own side, and of the other side, each one gets */
+    float send[SENDS];                   /* and what each effect gets, which is mono: pan does not move it */
+    float both;                          /* of the two sides of a stereo sound, so that it gets as much as from a mono one */
+    uint8_t sends;                       /* a mask: which effects get any */
 };
 
 struct mix_bus {                         /* the notes of one Part with one place, a value a frame. Zero between them */
@@ -19,12 +22,14 @@ struct mix_bus {                         /* the notes of one Part with one place
 /* What a core writes while it renders its share of a block (cores.c): each has its own, and the first adds them up. */
 struct desk {
     float *left, *right;                 /* its mix */
+    float sends[SENDS][APP_BLOCK];       /* for the effects that run in this block (block.effects in notes.c) */
     struct mix_bus mix;
     struct fuzz_bus fuzz[PARTS];         /* its notes of the Parts with a fuzz */
 #ifdef PLAT_HOST
     uint32_t spent[APP_BLOCK];           /* what each frame of its share really cost by costs.c, counted where the sound is */
     uint8_t spent_once[APP_BLOCK];       /* made and not where the budget plans it. What is shared counted here: SHARED_* */
     uint8_t fuzzes[APP_BLOCK];           /* and how many it ran */
+    uint32_t later[2];                   /* of `spent`, over the block: what came after the voices, which the other core waits for */
 #endif
 };
 
@@ -47,6 +52,9 @@ static void spend_once(struct desk *d, uint32_t at, uint32_t n, uint8_t what, ui
             d->spent_once[at] |= what, d->spent[at] += cost;
 }
 
+enum { LATER_FUZZES, LATER_EFFECTS };
+static void spend_later(struct desk *d, uint32_t what, uint32_t n, uint32_t cost) { d->later[what] += n * cost; }
+
 static void spend_fuzz(struct desk *d, uint32_t at, int runs) { d->fuzzes[at] += (uint8_t)runs; }
 
 static void spend_again(struct desk *d, uint8_t what)   /* the next to share it is another one */
@@ -59,6 +67,7 @@ static void spend_again(struct desk *d, uint8_t what)   /* the next to share it 
 #define spend(d, at, n, cost) ((void)0)
 #define spend_once(d, at, n, what, cost) ((void)0)
 #define spend_fuzz(d, at, runs) ((void)0)
+#define spend_later(d, what, n, cost) ((void)0)
 #define spend_again(d, what) ((void)0)
 #endif
 
@@ -93,10 +102,17 @@ static void pan_sides(struct place *p, float pan, float spread)
     p->left = mono[0], p->right = mono[1];
 }
 
-/* spread: a stereo sound's */
-static struct place place_for(float pan, int sides, float spread)
+/* The two sides of a stereo sound added up are as loud as it is in mono when each gets this much. */
+static float both_sides(float spread) { return 1.0f / fm_sqrtf(2.0f + 2.0f * fm_sqrtf(1.0f - spread * spread)); }
+
+/* spread: a stereo sound's. send: how much of the note each effect gets */
+static struct place place_for(float pan, int sides, float spread, const float *send)
 {
     struct place p = {0};
+    uint32_t e;
+    for (e = 0; e < SENDS; e++)
+        p.send[e] = send[e], p.sends |= (uint8_t)((send[e] > 0.0f) << e);
+    p.both = sides && p.sends ? both_sides(spread) : 0.0f;
     if (sides)
         pan_sides(&p, pan, spread);
     else
@@ -106,35 +122,49 @@ static struct place place_for(float pan, int sides, float spread)
 
 static int same_place(const struct place *a, const struct place *b)
 {
-    return a->left == b->left && a->right == b->right && a->own[0] == b->own[0] && a->own[1] == b->own[1] &&
+    uint32_t e;
+    for (e = 0; e < SENDS; e++)
+        if (a->send[e] != b->send[e])
+            return 0;
+    return a->both == b->both && a->left == b->left && a->right == b->right && a->own[0] == b->own[0] && a->own[1] == b->own[1] &&
            a->other[0] == b->other[0] && a->other[1] == b->other[1];
 }
 
 /* --------------------------------------------------------- audio interrupt --- */
+/* what a way into the mix costs: once for the notes that share it */
+static inline uint32_t way_cost(const struct place *p, int wide)
+{
+    return (wide ? COST_MIX_WIDE : COST_MIX) + (p->sends ? sends_cost(p->sends) : 0u);
+}
+
 /* n frames of a note into the bus, from frame `at` on: x alone in mono, else its left side and y its right one. wide: how
  * stereo it is at the first, and widen by a frame. On its way between mono and stereo it goes into the mix by itself. */
 static void mix_note(struct desk *d, const struct place *p, const float *x, const float *y, const float *levels, uint32_t at,
                      uint32_t n, float wide, float widen)
 {
     struct mix_bus *b = &d->mix;
-    uint32_t k;
+    uint32_t k, e;
     if (!y) {
         b->has_mono = 1;
-        spend_once(d, at, n, SHARED_MONO, COST_MIX);
+        spend_once(d, at, n, SHARED_MONO, way_cost(p, 0));
         for (k = 0; k < n; k++)
             b->mono[at + k] += x[k] * levels[k];
     } else if (wide == 1.0f && widen == 0.0f) {
         b->has_sides = 1;
-        spend_once(d, at, n, SHARED_SIDES, COST_MIX_WIDE);
+        spend_once(d, at, n, SHARED_SIDES, way_cost(p, 1));
         for (k = 0; k < n; k++)
             b->sides[0][at + k] += x[k] * levels[k], b->sides[1][at + k] += y[k] * levels[k];
     } else {
-        spend(d, at, n, COST_MIX_WIDE);
+        spend(d, at, n, way_cost(p, 1));
         for (k = 0; k < n; k++) {        /* (also between their levels) */
             float l = x[k] * levels[k], r = y[k] * levels[k], w = wide + widen * (float)k;
             d->left[at + k] += l * (p->left + (p->own[0] - p->left) * w) + r * p->other[0] * w;
             d->right[at + k] += r * (p->right + (p->own[1] - p->right) * w) + l * p->other[1] * w;
         }
+        for (e = 0; e < SENDS && p->sends; e++)
+            for (k = 0; k < n; k++)
+                d->sends[e][at + k] += (x[k] + y[k]) * levels[k] * p->send[e] *
+                                      (0.5f + (p->both - 0.5f) * (wide + widen * (float)k));
     }
 }
 
@@ -143,7 +173,16 @@ static void mix_out(struct desk *d, const struct place *p, uint32_t frames)
 {
     struct mix_bus *b = &d->mix;
     float *left = d->left, *right = d->right;
-    uint32_t i;
+    uint32_t i, e;
+    for (e = 0; e < SENDS && p->sends; e++) {
+        float *to = d->sends[e], send = p->send[e], both = send * p->both;
+        if (b->has_mono)
+            for (i = 0; i < frames; i++)
+                to[i] += b->mono[i] * send;
+        if (b->has_sides)
+            for (i = 0; i < frames; i++)
+                to[i] += (b->sides[0][i] + b->sides[1][i]) * both;
+    }
     if (b->has_mono)
         for (i = 0; i < frames; i++) {
             left[i] += b->mono[i] * p->left;

@@ -17,12 +17,13 @@
 #include "costs.c"
 #include "sides.c"
 #include "limiter.c"
+#include "space.c"
+#include "delay.c"
 #include "mix.c"
 #include "cores.c"
 #include "undo.c"
 #include "late.c"
 #include "notes.c"
-#include "space.c"
 #include "speaker.c"
 
 #define LOWEST_KEY 53                    /* key 0 is F3 */

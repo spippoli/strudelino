@@ -38,7 +38,10 @@
     X(TWICE, 160, ESTIMATED)      /* to twice the rate and back, for each low-pass, distortion and fuzz */ \
     X(CLIP, 60, ESTIMATED)        /* what the averaged clip adds to the measured one. A low-pass has two */ \
     X(MIX, 60, MEASURED)          /* level and pan into the mix: once for the notes of a Part with the same pan */ \
-    X(MIX_WIDE, 70, MEASURED)     /* the same in stereo */
+    X(MIX_WIDE, 70, MEASURED)     /* the same in stereo */ \
+    X(SEND, 25, ESTIMATED)        /* what those notes, or a Part's fuzz, send to the delay */ \
+    X(DELAY, 250, ESTIMATED)      /* while it runs (with the reverb and the limiter, 7.8 in the prototype of issue 30) */ \
+    X(DELAY_MOVE, 80, ESTIMATED)  /* its second place while it goes over to a new time: the budget always counts it */
 
 enum {
 #define X(name, cost, from) COST_##name = cost,
@@ -50,10 +53,32 @@ enum {
 #define COST_ALWAYS ((uint32_t)COST_FIXED + COST_KEYS + COST_LIMITER)
 #define COST_WHOLE_FUZZ ((uint32_t)COST_FUZZ + COST_TWICE + COST_CLIP)
 
+static const uint16_t effect_cost[SENDS] = {[S_DELAY] = COST_DELAY + COST_DELAY_MOVE};
+#define COST_EFFECTS ((uint32_t)COST_DELAY + COST_DELAY_MOVE)   /* all of them, on one core */
+
+static uint32_t sends_cost(uint32_t mask)
+{
+    uint32_t e, cost = 0;
+    for (e = 0; e < SENDS; e++)
+        cost += mask >> e & 1u ? COST_SEND : 0u;
+    return cost;
+}
+
+/* What the effects cost the core that has most of them: with two cores they are shared out, and one waits for the other. */
+static uint32_t effects_cost(uint32_t mask, int two)
+{
+    uint32_t e, cost = 0;
+    for (e = 0; e < SENDS; e++) {
+        uint32_t one = mask >> e & 1u ? effect_cost[e] : 0u;
+        cost = !two ? cost + one : one > cost ? one : cost;
+    }
+    return cost;
+}
+
 /* the dearest voice, with its own way into the mix */
 #define COST_MOST ((uint32_t)COST_VOICE + SAWS * (COST_SAWTOOTH + COST_SLID_WAVE) + COST_SIDES + COST_SLIDE + COST_VIBRATO + \
                    COST_LOWPASS_ENV + 2u * (COST_LADDER + COST_HIGHPASS + COST_BANDPASS + COST_DISTORT + 2u * COST_TWICE + \
-                   3u * COST_CLIP) + COST_MIX_WIDE)
+                   3u * COST_CLIP) + COST_MIX_WIDE + SENDS * COST_SEND)
 
 static const uint16_t wave_cost[WAVES] = {
     [W_SAWTOOTH] = COST_SAWTOOTH, [W_SUPERSAW] = COST_SAWTOOTH, [W_TRIANGLE] = COST_TRIANGLE, [W_SQUARE] = COST_PULSE,

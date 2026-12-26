@@ -44,6 +44,8 @@ static const uint8_t control_kind[] = {
 #define CTL_LAST (sizeof control_kind - 1u)
 #define CTL_FOLLOW 0x7Fu                 /* not a control: this note's control follows a Binding (the knob record) */
 #define CTL_LPF 9u                       /* the one control that a knob moves yet (lowpass.c) */
+#define CTL_DELAYTIME 44u                /* the first of those of the whole Device */
+#define CTL_DELAYFEEDBACK 45u
 #define NO_BINDING 127u                  /* Bindings go from 0 to 126 */
 
 #define PAN_NONE -1.0f                   /* no pan: the sound in full on both sides */
@@ -85,7 +87,10 @@ static const uint8_t control_kind[] = {
     X(38, distort, UNSET) \
     X(39, distortvol, 1.0f) \
     X(40, shape, UNSET)  \
-    X(41, fuzz, 0.0f)
+    X(41, fuzz, 0.0f)    \
+    X(42, delay, 0.0f)   \
+    X(44, delaytime, UNSET) \
+    X(45, delayfeedback, 0.5f)
 
 struct controls {
 #define X(id, name, unset) float name;

@@ -106,7 +106,7 @@ export class Parts {
 }
 
 /** What a line is known by, and how the log calls it. */
-function name(line: Line, sound: string): [key: string, who: string] {
+export function name(line: Line, sound: string): [key: string, who: string] {
   const named = label(line.block);
   return named ? [`label ${named}`, `"${named}"`] : [`sound ${sound}`, `the Blocks without a label that play "${sound}"`];
 }

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { connect, FIXED_LATENCY_MS, type Options } from '../src/device.ts';
-import { COUNTERS } from '../src/protocol.ts';
+import { COUNTERS, settings } from '../src/protocol.ts';
 import { FakeDevice, write } from './fake-device.ts';
 
 const SESSION = 4660;
@@ -198,6 +198,16 @@ test("a note's controls go with it, by their ids and in their units", async (t) 
   device.play({ at: 500, part: 1, sound: 'sawtooth', pitch: 45, duration: 0.25, gain: 0.8, controls: {} });
   await pass();
   assert.deepEqual(fake.bundles()[0]!.notes.map((n) => n.controls), [[3, 63, 127, 7, 63, 127], [1, 16, 0, 2, 64, 0], []]);
+});
+
+test('controls of the whole Device go with the notes, at their time', async (t) => {
+  const { fake, device } = await playing(t);
+  device.play({ at: 500, part: 1, sound: 'sawtooth', pitch: 45, duration: 0.25, gain: 0.8 });
+  device.settings(600, { delaytime: 0.25 });
+  await pass();
+  const [frame] = fake.frames(0x10);
+  const record = settings(ticks(600), { delaytime: 0.25 });
+  assert.deepEqual([...frame!.subarray(-2 - record.length, -2)], record);
 });
 
 test('notes that do not fit in one frame go in several, each at most 240 bytes', async (t) => {

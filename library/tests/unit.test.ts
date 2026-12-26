@@ -6,8 +6,9 @@ import type { Device, State, Timed } from '../src/device.ts';
 import { load as loadOn } from '../src/load.ts';
 
 /** A Device in a fixed state, with the notice that state has. `played` keeps the notes it gets, and 'release' on stop. */
-const device = (state: State, notice?: string, played: (Timed | 'release')[] = []): Device => ({
+const device = (state: State, notice?: string, played: (Timed | 'release')[] = [], set: [number, Record<string, number>][] = []): Device => ({
   state, notice: () => notice, goodbye() {}, play: (note) => played.push(note), release: () => played.push('release'),
+  settings: (at, controls) => set.push([at, controls]),
 });
 const absent = device('absent', 'No Device is connected: lines with .lino() are silent.');
 const load = (page: object, version: string) => loadOn(page, version, () => absent);
@@ -253,6 +254,56 @@ test('a copy of another version leaves the first one running and says so', () =>
   assert.match(log[0]!, /1\.0\.0.*1\.1\.0.*reload/i);
 });
 
+/** A page with a Device: the settings it gets without a note, and a note of `block` with these controls. */
+function delaying() {
+  const { page, Pattern, log, evaluate, note } = fakePage();
+  const set: [number, Record<string, number>][] = [];
+  loadOn(page, '1.0.0', () => device('connected', undefined, [], set));
+  const lino = line(Pattern);
+  const play = (block: string, value: object, seconds = 2, cps = 0.5) =>
+    note(lino, { ...A2, value: { ...A2.value as object, ...value }, context: { lino: { block, sent: true } } } as typeof A2, seconds, cps);
+  return { log, set, evaluate, play };
+}
+
+test('Blocks that ask for different settings of the one delay are told once at each evaluation', () => {
+  const { log, evaluate, play } = delaying();
+  for (const evaluation of [1, 2]) {
+    evaluate();
+    for (let i = 0; i < 3; i++) {
+      play('bass', { delay: 0.5, delaytime: 0.2 });
+      play('lead', { delay: 0.2, delaytime: 0.3 });
+      play('pad', { delaytime: 0.7 }); // (without a send it asks nothing)
+    }
+    assert.deepEqual(log, Array(evaluation).fill(
+      '[lino] The Device has one delay for all: "bass" and "lead" ask for a different delaytime, and the latest note with delay decides.'));
+  }
+});
+
+test('Blocks that agree, or one whose own delay changes, are told nothing', () => {
+  const { log, evaluate, play } = delaying();
+  evaluate();
+  for (const delaytime of [0.2, 0.3, 0.2]) play('bass', { delay: 0.5, delaytime });
+  play('lead', { delay: 0.1, delaytime: 0.2, delayfeedback: 0.5 });
+  assert.deepEqual(log, []);
+});
+
+test('a new tempo moves a delay that follows it, also when no note uses it, and not one in seconds', () => {
+  const { set, play } = delaying();
+  play('bass', {}, 1, 1);
+  assert.deepEqual(set, [], 'no note has used the delay');
+  play('bass', { delay: 0.5 }, 2);
+  play('bass', {}, 3);
+  assert.deepEqual(set, [], 'the same tempo');
+  play('bass', {}, 4, 1);
+  play('bass', {}, 5, 1);
+  assert.equal(set.length, 1);
+  assert.deepEqual(set[0]![1], { delaytime: 0.1875 });
+  assert.ok(set[0]![0] > 4007, 'after the notes already sent');
+  play('bass', { delay: 0.5, delaytime: 0.3 }, 6, 1);
+  play('bass', {}, 7, 2);
+  assert.equal(set.length, 1);
+});
+
 test('a connected Device leaves the log alone', () => {
   const { page, Pattern, log, evaluate, note } = fakePage();
   loadOn(page, '1.0.0', () => device('connected'));
@@ -264,7 +315,7 @@ test('a connected Device leaves the log alone', () => {
 test('the notice follows the Device: nothing while the Library looks, then why the lines are silent', () => {
   const { page, Pattern, log, evaluate, note } = fakePage();
   let now = device('looking');
-  loadOn(page, '1.0.0', () => ({ get state() { return now.state; }, notice: () => now.notice(), goodbye() {}, play() {}, release() {} }));
+  loadOn(page, '1.0.0', () => ({ get state() { return now.state; }, notice: () => now.notice(), goodbye() {}, play() {}, settings() {}, release() {} }));
   const lino = line(Pattern);
   evaluate();
   note(lino);
@@ -282,7 +333,7 @@ test('a Device that goes is told once, also when the Blocks play on, and again i
   let warn!: (key: string, message: string) => void;
   loadOn(page, '1.0.0', (_page, w) => {
     warn = w;
-    return { get state() { return now.state; }, notice: () => now.notice(), goodbye() {}, play() {}, release() {} };
+    return { get state() { return now.state; }, notice: () => now.notice(), goodbye() {}, play() {}, settings() {}, release() {} };
   });
   const lino = line(Pattern);
   evaluate();

@@ -5,7 +5,7 @@ Each example in this guide was run on the live strudel.cc, with the firmware in 
 
 > **Status: early, not released.** The firmware is not published: it is built from this repository and installed with
 > the developers' tools. The Device plays Strudel's basic synth sounds and supersaws, with their own pitch, length, level,
-> envelope, pan, filters, distortion, fuzz and Part. What was checked on a real FM-1 is said where it matters; the rest was
+> envelope, pan, filters, distortion, fuzz, delay and Part. What was checked on a real FM-1 is said where it matters; the rest was
 > tested in the simulator only. What is planned is in the [spec of the first release](spec/first-release.md), not here.
 
 **Contents**
@@ -452,9 +452,35 @@ note("a1*8").s("sawtooth").lpf(900).fuzz("<0 .3 .6 1>").postgain(.5).lino()     
 - It comes after the filters and `distort`, whatever the order in the code. The default low-pass clips a little harder
   before it.
 
+### Delay
+
+`delay` sends a note into an echo. Its value is how loud the first repeat is, against the note.
+
+```js
+note("a3 ~ ~ e4 ~ ~ c4 ~").s("sawtooth").lpf(2000).decay(.1).sustain(0).delay(.5).lino()       // 3/16 of a cycle
+note("a3 ~ ~ e4 ~ ~ c4 ~").s("sawtooth").lpf(2000).decay(.1).sustain(0).delay(.5).delaysync(1/8).lino()
+note("[a3,c4,e4] ~ ~ ~").s("supersaw").decay(.1).sustain(0).delay(".6:.25:.7").lino()          // level : seconds : feedback
+note("a3 a3 c4 a3").s("square").fuzz(.4).decay(.1).sustain(0).delay(.3).lino()                 // the whole Block, after its fuzz
+```
+
+| Control | What it sets | Without it |
+|---|---|--:|
+| `delay` | how loud the first repeat is, from 0 to 1 | 0: none |
+| `delaytime`, or `delayt` | the seconds between the repeats, at most 1 | from `delaysync` |
+| `delaysync` | the same, as a part of a cycle: it follows the tempo | 3/16 |
+| `delayfeedback`, or `delayfb` | how much of each repeat comes back again, up to 0.98 | 0.5 |
+
+- **There is one delay for the whole Device.** Each note has its own `delay` level, but the time and the feedback are those of the latest
+  note that uses it. When Blocks ask for different ones, the log says so.
+- The repeats bounce: the first is on the left, the second on the right, and each is a little darker. `pan` moves only the
+  note.
+- A new time arrives in about 20 ms, without a click or a change of pitch.
+- The repeats go on after stop, and die away by themselves.
+- With `fuzz` the send belongs to the [Part](#8-parts-a-place-for-each-block), as `pan` and `postgain`.
+
 ### Other controls
 
-The Device plays no other control yet, such as `delay` or `room`. The note plays without it, and the log says so
+The Device plays no other control yet, such as `room`. The note plays without it, and the log says so
 once for each name at each evaluation:
 
 ```js
@@ -671,6 +697,8 @@ evaluation, while a Block with `.lino()` plays.
 | `The Device plays unison on supersaw only: the notes of other sounds play without it.` | `unison`, `detune` or `spread` on another sound. | Nothing, or use a [supersaw](#supersaw). |
 | `The Device has one distort shape, its own: notes with the shape "fold" play with that one.` | A `distorttype`, or a control such as `fold()` or `soft()`. | Nothing: see [distortion](#distortion). |
 | `pan takes a number, not "x": the notes play without it.` | `pan`, `postgain`, `pw`, `unison`, `detune`, `spread`, `drift`, `fuzz` or a part of the envelope, of a filter or of the distortion is not a number. | Fix the value. |
+| `The Device has one delay for all: "bass" and "lead" ask for a different delaytime ...` | Two Blocks share the [delay](#delay), and want it different. | Give them the same value, or nothing. |
+| `The Device's delay is at most 1 second long ...` | A `delaytime` above 1, or a slow tempo. | Give a shorter one, or a smaller `delaysync`. |
 | `The function given to setGainCurve() does not give a number ...` | Your gain curve fails: the levels are played without it. | Fix the function. |
 | `Strudel's gain curve cannot be read on this page ...` | strudel.cc changed, and `setGainCurve()` has no effect on the Device. The rest works. | Look for a newer version of Strudelino. |
 | `"x" is not a note: it is left out.` | A pitch, octave, gain or velocity that is not a number or a note name. | Fix the value. |
@@ -704,8 +732,8 @@ If the check fails, nothing is said.
 
 ## 16. Limits today
 
-- The basic synth sounds and supersaws only, with level, envelope, pan, the filters, distortion, fuzz and the controls of
-  [sounds](#5-sounds): no drums, FM or other effects yet.
+- The basic synth sounds and supersaws only, with level, envelope, pan, the filters, distortion, fuzz, delay and the
+  controls of [sounds](#5-sounds): no drums, FM or reverb yet.
 - From about 4 to 44 notes at once, by [what each one uses](#how-many-notes-at-once).
 - The FM-1's knobs, buttons and screen do not act on the code yet, and its keys play only their own sawtooth.
 - No release: the firmware is installed with the developers' tools, and the only published Library is a trial.

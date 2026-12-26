@@ -107,6 +107,11 @@ def knob(binding, control, value):
     return [KNOB, 0, 4, binding, *controls_bytes({control: value})]
 
 
+def settings(time, **controls):
+    body = [*u14(time & 0x3FFF), *controls_bytes(controls)]
+    return [0x03, *u14(len(body)), *body]
+
+
 def release():
     return [RELEASE, 0, 0]
 

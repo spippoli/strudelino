@@ -289,11 +289,33 @@ test('every planned control of the protocol says "not yet", and every one played
   const strudels: Record<string, string> = { lpf: 'cutoff', lpq: 'resonance', hpf: 'hcutoff', hpq: 'hresonance', bpf: 'bandf', bpq: 'bandq', fm: 'fmi' };
   const silent = ['gain', 'postgain', 'pan', 'orbit', 'attack', 'decay', 'sustain', 'release', 'unison', 'detune', 'spread', 'pw', 'drift', 'kit',
     'lpf', 'lpq', 'lpenv', 'lpattack', 'lpdecay', 'lpsustain', 'lprelease', 'ftype', 'drive', 'hpf', 'hpq', 'bpf', 'bpq',
-    'penv', 'pattack', 'pdecay', 'vib', 'vibmod', 'distort', 'distortvol', 'shape', 'fuzz'];
+    'penv', 'pattack', 'pdecay', 'vib', 'vibmod', 'distort', 'distortvol', 'shape', 'fuzz', 'delay', 'delaytime', 'delayfeedback'];
   for (const name of Object.keys(protocol.CONTROLS)) {
     const messages = name === 'kit' ? said({ bank: 'techno' }) : controls({ [strudels[name] ?? name]: 1 }, undefined, 'supersaw').messages.map((m) => m.message);
     assert.deepEqual(messages, silent.includes(name) ? [] : [`The Device does not play ${name} yet: the notes play without it.`]);
   }
+});
+
+test('a send to the delay goes with its time in seconds: from the tempo, unless delaytime gives it', () => {
+  const sent = (value: Record<string, unknown>, cps?: number) => controls({ ...NOTE, ...value }, undefined, 'sawtooth', cps).controls;
+  assert.deepEqual(sent({ delay: 0.5 }), { delay: 0.5, delaytime: 0.375 });
+  assert.deepEqual(sent({ delay: 0.5 }, 1), { delay: 0.5, delaytime: 0.1875 });
+  assert.deepEqual(sent({ delay: 0.5, delaysync: 1 / 8 }, 0.5), { delay: 0.5, delaytime: 0.25 });
+  assert.deepEqual(sent({ delay: 0.5, delaytime: 0.2, delaysync: 1 / 8 }, 3), { delay: 0.5, delaytime: 0.2 });
+  assert.deepEqual(sent({ delay: 0.5, delaytime: 0.2, delayfeedback: 1.5 }), { delay: 0.5, delaytime: 0.2, delayfeedback: 0.98 });
+  assert.deepEqual(controls({ ...NOTE, delay: 0.5, delaytime: 0.2 }, (x) => x * x).controls, { delay: 0.25, delaytime: 0.2 });
+});
+
+test('without a send, or with a time or a feedback of 0, there is no delay, as in Strudel', () => {
+  for (const value of [{ delaytime: 0.2 }, { delay: 0, delaytime: 0.2 }, { delay: 0.5, delaytime: 0 }, { delay: 0.5, delayfeedback: 0 }, { delay: -1 }]) {
+    assert.deepEqual(controls({ ...NOTE, ...value }), { controls: {}, messages: [] }, JSON.stringify(value));
+  }
+});
+
+test('a delay of more than a second plays as 1, with a message', () => {
+  const messages = [{ key: 'longest delay', message: "The Device's delay is at most 1 second long: a longer delaytime plays as 1." }];
+  assert.deepEqual(controls({ ...NOTE, delay: 0.5, delaytime: 1.5 }), { controls: { delay: 0.5, delaytime: 1 }, messages });
+  assert.deepEqual(controls({ ...NOTE, delay: 0.5 }, undefined, 'sawtooth', 0.1), { controls: { delay: 0.5, delaytime: 1 }, messages });
 });
 
 // The values a pattern gives, and the example of protocol/examples.json that they become.
@@ -322,6 +344,8 @@ const EXAMPLES: [string, Record<string, unknown>][] = [
   ['shape alone, whose own volume travels as distortvol', { shape: 0.5, shapevol: 0.8 }],
   ['the bass line of the spec: lpf from a slider, fuzz on the Part, two notes', { cutoff: 800, fuzz: 0.5 }],
   ['a fuzz, which has the pan and the postgain of its latest note', { postgain: 0.5, pan: 0.25, fuzz: 0.8 }],
+  ['a note into the delay, as delay("0.4:0.3:0.6") of a pattern gives it', { delay: 0.4, delaytime: 0.3, delayfeedback: 0.6 }],
+  ['a fuzz whose Part goes into the delay, with 3/16 of a cycle of 2 s', { fuzz: 0.5, delay: 0.25 }],
 ];
 const { examples } = JSON.parse(readFileSync(new URL('../../protocol/examples.json', import.meta.url), 'utf8'));
 for (const [name, value] of EXAMPLES) {

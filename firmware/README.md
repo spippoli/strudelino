@@ -12,7 +12,7 @@ One with `distort` or `shape` is saturated by itself (`distort.c`), at 2x too, a
 of its Part are saturated together (`fuzz.c`), at 2x.
 `delay` sends notes, or a Part after its fuzz, into the Device's one delay (`delay.c`, `space.c`), up to 1 second, and
 `room` into its one reverb (`reverb.c`).
-The drums `bd sd hh oh cp rim lt mt ht cr rd` (`drums.c`) play on a Part of their own, with one voice each, for now in one Kit, techno. Hats
+The drums `bd sd hh oh cp rim lt mt ht cr rd` (`drums.c`) play on a Part of their own, with one voice each, in four Kits. Hats
 and cymbals run at 1x, the others at 2x.
 The pitch slides with `penv`, `pattack` and `pdecay` and wavers with `vib` and `vibmod` (`oscillators.c`).
 Each core looks at the clock before each voice (`late.c`): when the block risks being late, its weakest voice fades out. The simulator's

@@ -214,6 +214,7 @@ $: s("bd*4, ~ cp, [~ oh]*4, hh*16").lino()
 $: s("bd sd [bd bd] sd, hh*8").gain("1 .7 .9 .7").lino()                       // gain, velocity, postgain and pan, as on notes
 $: s("[~ oh]*4, cr").decay("<.05 .3>").lino()                                  // shorter hits
 $: s("lt mt ht rim, rd*8").clip(.5).pan("0 .3 .7 1").lino()
+$: s("bd*4, [~ sd]*2, hh*8").bank("<trance garage punk>").lino()               // another Kit in each cycle
 ```
 
 | Sound | | Sound | |
@@ -229,8 +230,15 @@ $: s("lt mt ht rim, rd*8").clip(.5).pan("0 .3 .7 1").lino()
   clicks.
 - **A hit plays to its end.** `decay` is how many seconds it lasts, fading in a straight line. With `clip` it also ends with its
   event, at the shorter of the two.
-- They are synthesized, not samples: there is one Kit for now, `techno`, and `bank` with another name has no effect. The log says so. Three
-  more are planned: `trance`, `garage` and `punk`.
+- They are synthesized, not samples. `bank` chooses one of four **Kits**, for each hit. Another name plays `techno`, and the log says so.
+
+| Kit | |
+|---|---|
+| `techno`, without `bank` | a long, low bass drum, a dry snare, bright hats |
+| `trance` | a higher, tighter bass drum with a sharp front, a big snare, open hats |
+| `garage` | a short, round bass drum, a thin snare with a ring, ticking hats. The quietest |
+| `punk` | hard, dirty and close |
+
 - `note`, `n`, `speed`, the filters, `distort`, `delay`, `room` and the other controls of the synths do nothing on them, and the
   log names them. `hpf`, `distort`, `shape`, `delay` and `room` are planned.
 
@@ -799,7 +807,7 @@ If the check fails, nothing is said.
 
 ## 16. Limits today
 
-- The basic synth sounds, supersaws, FM and one Kit of drums only, with level, envelope, pan, the filters, distortion, fuzz, delay, reverb
+- The basic synth sounds, supersaws, FM and drums only, with level, envelope, pan, the filters, distortion, fuzz, delay, reverb
   and the controls of [sounds](#5-sounds): no ducking yet, and few of those controls on drums.
 - From about 4 to 44 notes at once, by [what each one uses](#how-many-notes-at-once).
 - The FM-1's knobs, buttons and screen do not act on the code yet, and its keys play only their own sawtooth.

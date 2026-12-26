@@ -118,8 +118,10 @@ static struct effects_note effects_note(const struct controls *c)
 static void drum_note(struct sound *s, const struct controls *c, uint8_t wave, float duration)
 {
     const float send[SENDS] = {0};
-    const struct drum_sound *drum = drum_of(wave);
-    float length = drum_length(drum);
+    const struct drum_sound *drum;
+    float length;
+    wave = drum_wave(wave, (uint32_t)c->kit);
+    drum = drum_of(wave), length = drum_length(drum);
     *s = (struct sound){.wave = wave, .step = 440.0f / AUDIO_RATE, .release = frames_of(0.01f)};
     s->hold = (uint32_t)((duration > 0.0f ? fm_minf(duration, length) : length) * AUDIO_RATE + 0.5f);
     s->decay = c->decay >= 0.0f ? frames_of(c->decay) : 0.0f;
@@ -686,11 +688,14 @@ static uint8_t together_with(const struct voice *v)
  * a note takes. */
 static void choke(const struct voice *mine)
 {
+    uint8_t name = drum_name(mine->sound.wave), its;
     uint32_t i;
     for (i = 0; i < seen.n; i++) {
         struct voice *v = &voices[seen.slot[i]];
-        if (v == mine || v->stage == V_FREE ||
-            !(v->sound.wave == mine->sound.wave || (v->sound.wave == W_OH && mine->sound.wave == W_HH)))
+        if (v == mine || v->stage == V_FREE || !is_drum(v->sound.wave))
+            continue;
+        its = drum_name(v->sound.wave);
+        if (its != name && !(its == W_OH && name == W_HH))
             continue;
         cut_voice(v, v->ahead ? 0u : mine->delay > NOTICE ? mine->delay - NOTICE : 0u);
         see_voice(v);

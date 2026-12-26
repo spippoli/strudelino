@@ -99,7 +99,8 @@ static const uint8_t control_kind[] = {
     X(43, room, 0.0f)    \
     X(44, delaytime, UNSET) \
     X(45, delayfeedback, 0.5f) \
-    X(46, roomsize, 2.0f)
+    X(46, roomsize, 2.0f) \
+    X(47, kit, 0.0f)
 
 struct controls {
 #define X(id, name, unset) float name;

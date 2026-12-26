@@ -630,6 +630,7 @@ belongs to the Part: its pan, sends and ducking then come from the Part, not fro
 
 - **Each drum sound has one voice.** A new hit ends the one before of the same sound, and `hh` ends `oh`. The old one fades in
   the 3 ms before the new one starts.
+- `kit` is each hit's own. The rule above holds between Kits too, and a Kit that is not there is the first.
 - Without `duration` and `decay` a hit plays to its natural end. `decay` is a straight line from the hit's full level to nothing,
   as long as it says. `duration` ends the hit with a fade of 10 ms, if that comes first.
 - `gain` 1 is a drum struck as hard as it goes. A softer hit is not only quieter: it is duller too, as each drum says.

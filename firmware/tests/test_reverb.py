@@ -176,7 +176,7 @@ class GoesOn(unittest.TestCase):
         for name, sends in (("alone", {}), ("both", {"delay": 0.4, "delaytime": 0.2})):
             song = [hit(120 * k, 0.3, 57 + 7 * k % 12, room=0.6, roomsize=1 + k % 3, fuzz=0.3 * (k % 2), **sends) for k in range(8)]
             whole = play(f"room_fail_none_{name}", song, 1200, (*OPEN, "stereo 0"))
-            for how in ("misread_effects", "fault 1", "fault 3", "fault 6", "fault 9", "fault 13", "fault 17"):
+            for how in ("misread_last", "fault 1", "fault 3", "fault 6", "fault 9", "fault 13", "fault 17"):
                 for order in ((), ("core2 later",)):
                     with self.subTest(name, how=how, order=order):
                         x = play("room_fail", song, 1200, (*OPEN, "stereo 0", *order), during=((600, f"core2 {how}"),), end=("cores_now", "core2_failed"))

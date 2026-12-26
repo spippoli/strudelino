@@ -29,8 +29,9 @@ silent, and the Library says so once per name at each evaluation.
 - Each drum sound has one voice: a new hit cuts the previous one, and `hh` always cuts `oh`, even without Strudel's `cut`.
 - More than half of the published patterns use `gm_*` or piano and will play only in part. Documentation must say so.
 - The same pattern sounds narrower on a unit without a usable second core. On one core, dense patterns lose notes.
-- With two cores a voice belongs to one of them, the one with more room when it starts. The fuzzes are shared out when all the
-  voices are ready, and both cores are charged for the one that runs more of them, as they wait for each other.
+- With two cores a voice belongs to one of them, the one with more room when it starts. What comes after the voices
+  is shared out when they are all ready, and both cores are charged for the one that has more of it, as they wait for each other:
+  first the fuzzes that send to an effect, then together the other fuzzes, the effects and the drum Part's saturation.
 - When the second core fails, the first puts back what the voice under way had changed, and does the rest of its share: that block is
   whole, but on a very busy Device it can end late. Until 2026-12-25 it did the whole share again, which needed a copy of all the
   voices: 38 KB.

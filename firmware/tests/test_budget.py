@@ -58,9 +58,12 @@ def record(name, notes, ms, before=(), lead=150, during=(), end=()):
     out.mkdir(parents=True, exist_ok=True)
     events = [(100, sysex(HELLO)), *((START_MS + at, line) for at, line in during)]
     events += [(t, sysex(protocol.answer(SESSION, 99, 0))) for t in range(2000, START_MS + ms, 2000)]
-    for seq in range(0, len(notes), 4):            # (one bundle for four notes, sent for the first of them)
-        four = notes[seq:seq + 4]
-        events.append((START_MS + max(-300, four[0][0] - lead), sysex(bundle(SESSION, seq // 4, *(r for _, r in four)))))
+    fours = []                                     # (one bundle for four notes, or fewer long ones, sent for the first of them)
+    for at, line in notes:
+        if not fours or len(fours[-1][1]) == 4 or sum(map(len, fours[-1][1])) + len(line) > 230:
+            fours.append((at, []))
+        fours[-1][1].append(line)
+    events += [(START_MS + max(-300, at - lead), sysex(bundle(SESSION, seq % 128, *four))) for seq, (at, four) in enumerate(fours)]
     began = 40 * sum(line.startswith("master") for line in before)   # (each takes 40 ms)
     lines, now = [*before, "record24 play.wav"], began
     for at, line in sorted(events, key=lambda e: e[0]):

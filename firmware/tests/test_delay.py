@@ -212,7 +212,7 @@ class GoesOn(unittest.TestCase):
     def test_when_the_second_core_fails_in_it(self):
         song = [hit(120 * k, 0.3, 57 + 7 * k % 12, delay=0.6, delaytime=0.15 + 0.05 * (k % 3), delayfeedback=0.7, fuzz=0.3 * (k % 2)) for k in range(10)]
         whole = play("fail_none", song, 1500, (*OPEN, "stereo 0"))
-        for how in ("misread_effects", "fault 1", "fault 3", "fault 6", "fault 9", "fault 13", "fault 17"):
+        for how in ("misread_last", "fault 1", "fault 3", "fault 6", "fault 9", "fault 13", "fault 17"):
             for order in ((), ("core2 later",)):
                 with self.subTest(how, order=order):
                     x = play("fail", song, 1500, (*OPEN, "stereo 0"), during=((700, f"core2 {how}"),), end=("cores_now", "core2_failed"))

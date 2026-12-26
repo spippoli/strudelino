@@ -154,40 +154,84 @@ static uint32_t fuzz_sends(const struct fuzz *f)
     return mask;
 }
 
+/* The parts of the fuzz, in place on n samples at twice the rate. low: the lows that go around the clip. */
+INNER_LOOP void fuzz_lows(struct fuzz *restrict f, float *restrict x, float *restrict low, uint32_t n)
+{
+    float lo0 = f->lows[0], lo1 = f->lows[1], p = f->round;
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        lo0 += (x[i] - lo0) * FUZZ_LOWS, lo1 += (lo0 - lo1) * FUZZ_LOWS;
+        p += (x[i] - FUZZ_LOWS_OUT * lo0 - p) * FUZZ_ROUND;
+        x[i] = p, low[i] = lo1;
+    }
+    f->lows[0] = lo0, f->lows[1] = lo1, f->round = p;
+}
+
+INNER_LOOP void fuzz_clip(struct fuzz *restrict f, float *restrict x, const float *restrict drive, uint32_t n)
+{
+    float last = f->x, s = f->s;
+    uint32_t i;
+    for (i = 0; i < n; i++)
+        x[i] = clip(drive[i / 2u] * x[i] + FUZZ_OFFSET, &last, &s);
+    f->x = last, f->s = s;
+}
+
+INNER_LOOP void fuzz_tone(struct fuzz *restrict f, float *restrict x, const float *restrict low, uint32_t n)
+{
+    float still = f->still, t0 = f->tone[0], t1 = f->tone[1];
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        still += (x[i] - still) * FUZZ_STILL;
+        t0 += (x[i] - still - t0) * FUZZ_TONE, t1 += (t0 - t1) * FUZZ_TONE;
+        x[i] = FUZZ_OUT * t1 + FUZZ_LOWS_LEVEL * low[i];
+    }
+    f->still = still, f->tone[0] = t0, f->tone[1] = t1;
+}
+
+#define FUZZ_FRAMES 32u                  /* it works on so many at a time */
+struct fuzz_room {                       /* room to work */
+    float two[2u * FUZZ_FRAMES], low[2u * FUZZ_FRAMES];
+    float wave[FUZZ_FRAMES], gain[FUZZ_FRAMES], drive[FUZZ_FRAMES], way[FUZZ_FRAMES];
+    uint8_t at[FUZZ_FRAMES];             /* their frames of the block */
+};
+_Static_assert(APP_BLOCK <= 256u, "a frame's number fits");
+
 /* the Part's notes, in the first core's bus and the second's, into the mix and the sends. more: 0 with one core. ducked: how much its
  * orbit is turned down, or 0 */
 static void fuzz_run(struct fuzz *f, const struct fuzz_bus *b, const struct fuzz_bus *more, float *left, float *right,
-                     float (*sends)[APP_BLOCK], const float *ducked, uint32_t frames)
+                     float (*sends)[APP_BLOCK], const float *ducked, struct fuzz_room *r, uint32_t frames)
 {
-    float lo0 = f->lows[0], lo1 = f->lows[1], p = f->round, still = f->still, t0 = f->tone[0], t1 = f->tone[1];
-    const int old = (int)old_fuzz;       /* (bench.c) */
     const uint32_t mask = fuzz_sends(f);
-    uint32_t i, j, e, turned = frames > f->start ? frames - f->start : 0u;
-    for (i = 0; i < frames; i++) {
-        float two[2], out, way = fuzz_way_at(f, i), drive = fuzz_at(f->from.drive, f->to.drive, way), wet = fuzz_wet_at(f, i);
-        float sum = more ? b->sum[i] + more->sum[i] : b->sum[i], loud = more ? fm_maxf(b->loud[i], more->loud[i]) : b->loud[i];
-        if (loud <= 0.0f || wet <= 0.0f)
-            continue;                    /* none of its notes sounds here, or goes through it yet: no work */
-        twice(f->up, sum, two);
-        for (j = 0; j < 2; j++) {
-            float x = two[j], y;
-            lo0 += (x - lo0) * FUZZ_LOWS, lo1 += (lo0 - lo1) * FUZZ_LOWS;
-            p += (x - FUZZ_LOWS_OUT * lo0 - p) * FUZZ_ROUND;
-            y = clip(drive * p + FUZZ_OFFSET, &f->x, &f->s);
-            if (old)
-                y = old_fuzz_clip(drive * p);
-            still += (y - still) * FUZZ_STILL;
-            t0 += (y - still - t0) * FUZZ_TONE, t1 += (t0 - t1) * FUZZ_TONE;
-            two[j] = FUZZ_OUT * t1 + FUZZ_LOWS_LEVEL * lo1;
+    uint32_t i = 0, k, n, e, turned = frames > f->start ? frames - f->start : 0u;
+    while (i < frames) {
+        for (n = 0; i < frames && n < FUZZ_FRAMES; i++) {
+            float loud = more ? fm_maxf(b->loud[i], more->loud[i]) : b->loud[i], wet = fuzz_wet_at(f, i);
+            if (loud <= 0.0f || wet <= 0.0f)
+                continue;                /* none of its notes sounds here, or goes through it yet: no work */
+            r->way[n] = fuzz_way_at(f, i);
+            r->drive[n] = fuzz_at(f->from.drive, f->to.drive, r->way[n]);
+            r->wave[n] = more ? b->sum[i] + more->sum[i] : b->sum[i];
+            r->gain[n] = wet * loud * (ducked ? ducked[i] : 1.0f);
+            r->at[n++] = (uint8_t)i;
         }
-        out = 0.5f * once(f->down, two) * wet * loud * (ducked ? ducked[i] : 1.0f);
-        left[i] += out * fuzz_at(f->from.left, f->to.left, way);
-        right[i] += out * fuzz_at(f->from.right, f->to.right, way);
-        for (e = 0; e < SENDS && mask; e++)
-            if (mask >> e & 1u)
-                sends[e][i] += out * fuzz_at(f->from.send[e], f->to.send[e], way);
+        twice_run(f->up, r->wave, r->two, n);
+        fuzz_lows(f, r->two, r->low, 2u * n);
+        if (old_fuzz)                    /* (bench.c) */
+            for (k = 0; k < 2u * n; k++)
+                r->two[k] = old_fuzz_clip(r->drive[k / 2u] * r->two[k]);
+        else
+            fuzz_clip(f, r->two, r->drive, 2u * n);
+        fuzz_tone(f, r->two, r->low, 2u * n);
+        once_run(f->down, r->two, 0.5f, r->wave, n);
+        for (k = 0; k < n; k++) {
+            float out = r->wave[k] *= r->gain[k];
+            left[r->at[k]] += out * fuzz_at(f->from.left, f->to.left, r->way[k]);
+            right[r->at[k]] += out * fuzz_at(f->from.right, f->to.right, r->way[k]);
+        }
+        for (e = 0; e < SENDS; e++)
+            for (k = 0; k < n && mask >> e & 1u; k++)
+                sends[e][r->at[k]] += r->wave[k] * fuzz_at(f->from.send[e], f->to.send[e], r->way[k]);
     }
-    f->lows[0] = lo0, f->lows[1] = lo1, f->round = p, f->still = still, f->tone[0] = t0, f->tone[1] = t1;
     f->turning = f->turning > turned ? f->turning - turned : 0u;
     f->start = 0;
     if (!f->turning)

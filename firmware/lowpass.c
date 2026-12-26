@@ -255,20 +255,25 @@ static inline float all_pass(float z[2], float a, float x)
     return y;
 }
 
-static inline void twice(float up[4][2], float x, float two[2])        /* a sample at the audio rate to two */
+/* n samples at the audio rate to twice as many. There are two chains, for every other sample: each goes over all of them by itself. What
+ * an all-pass gave last is what the next one was given last, so three numbers are all that a chain needs. */
+INNER_LOOP void twice_run(float up[4][2], const float *restrict wave, float *restrict two, uint32_t n)
 {
-    two[0] = all_pass(up[2], halfband[2], all_pass(up[0], halfband[0], x));
-    two[1] = all_pass(up[3], halfband[3], all_pass(up[1], halfband[1], x));
+    uint32_t chain, i;
+    for (chain = 0; chain < 2u; chain++) {
+        const float a = halfband[chain], b = halfband[chain + 2u];
+        float in = up[chain][0], between = up[chain][1], out = up[chain + 2u][1];
+        for (i = 0; i < n; i++) {
+            float x = wave[i], y = in + a * (x - between);
+            out = between + b * (y - out);
+            in = x, between = y;
+            two[2u * i + chain] = out;
+        }
+        up[chain][0] = in, up[chain][1] = between, up[chain + 2u][0] = between, up[chain + 2u][1] = out;
+    }
 }
 
-static inline float once(float down[4][2], const float two[2])         /* and back, at twice the level */
-{
-    return all_pass(down[2], halfband[2], all_pass(down[0], halfband[0], two[1])) +
-           all_pass(down[3], halfband[3], all_pass(down[1], halfband[1], two[0]));
-}
-
-/* The same for n samples at the audio rate, `level` times as loud. Each chain goes over all of them by itself, and what an all-pass
- * gave last is what the next one was given last: so all that it needs stays in the processor's registers. */
+/* and back, `level` times as loud */
 INNER_LOOP void once_run(float down[4][2], const float *restrict two, float level, float *restrict wave, uint32_t n)
 {
     uint32_t chain, i;
@@ -285,31 +290,74 @@ INNER_LOOP void once_run(float down[4][2], const float *restrict two, float leve
     }
 }
 
+/* n samples through the averaged clip, in place, `drive` times as loud */
+INNER_LOOP void clip_run(float *restrict x, float drive, float *last_x, float *last_s, uint32_t n)
+{
+    float last = *last_x, s = *last_s;
+    uint32_t i;
+    for (i = 0; i < n; i++)
+        x[i] = clip(drive * x[i], &last, &s);
+    *last_x = last, *last_s = s;
+}
+
+/* Each low-pass is a row of short loops, over all the samples of a line one after the other: only what comes back is in one with the
+ * poles that it goes through. */
+#define LOWPASS_TWO (2u * DRIFT_FRAMES)  /* a line's samples at twice the rate */
+
+/* what rounds the highs before the first clip */
+INNER_LOOP void round_run(float round[2], float by, float *restrict x, uint32_t n)
+{
+    float p0 = round[0], p1 = round[1];
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        p0 += (x[i] - p0) * by;
+        p1 += (p0 - p1) * by;
+        x[i] = p1;
+    }
+    round[0] = p0, round[1] = p1;
+}
+
+/* the default one's first pole, before what comes back */
+INNER_LOOP void default_first(struct lowpass *restrict f, float drive, float *restrict x, uint32_t n)
+{
+    float z0 = f->pole[0], G = f->G;
+    const float dG = f->dG;
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        float t = (drive * x[i] - z0) * G, y = t + z0;
+        z0 = y + t;
+        x[i] = y;
+        G += dG;
+    }
+    f->pole[0] = z0;
+}
+
+INNER_LOOP void default_poles(struct lowpass *restrict f, float *restrict x, uint32_t n)
+{
+    float z1 = f->pole[1], z2 = f->pole[2], w = f->w, G = f->G, k = f->k, D = f->D, last = f->x, s = f->s;
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        float H = 1.0f - G, t, y;
+        w = (x[i] + k * H * (H * z1 - z2 + 0.5f * G * w)) * D;
+        /* 1 and -0.8 at its ends: the halves differ, for even harmonics. Its slope at 0 is 1 */
+        y = 0.9f * (clip(1.1319f * w - 0.1118f, &last, &s) + 0.1111f);
+        t = (y - z1) * G, y = t + z1, z1 = y + t;
+        z2 += 2.0f * (y - z2) * G;
+        x[i] = y;
+        G += f->dG, k += f->dk, D += f->dD;
+    }
+    f->pole[1] = z1, f->pole[2] = z2, f->w = w, f->G = G, f->k = k, f->D = D, f->x = last, f->s = s;
+}
+
 static void default_run(struct lowpass *f, const struct lowpass_note *s, float *wave, uint32_t n)
 {
-    float p0 = f->round[0], p1 = f->round[1], z0 = f->pole[0], z1 = f->pole[1], z2 = f->pole[2];
-    float w = f->w, G = f->G, k = f->k, D = f->D, level = 0.5f * s->level;
-    uint32_t i, j;
-    for (i = 0; i < n; i++) {
-        float two[2];
-        twice(f->up, wave[i], two);
-        for (j = 0; j < 2; j++) {
-            float H = 1.0f - G, t, y;
-            p0 += (two[j] - p0) * LOWPASS_ROUND;
-            p1 += (p0 - p1) * LOWPASS_ROUND;
-            t = (s->drive * p1 - z0) * G, y = t + z0, z0 = y + t;
-            w = (y + k * H * (H * z1 - z2 + 0.5f * G * w)) * D;
-            /* 1 and -0.8 at its ends: the halves differ, for even harmonics. Its slope at 0 is 1 */
-            y = 0.9f * (clip(1.1319f * w - 0.1118f, &f->x, &f->s) + 0.1111f);
-            t = (y - z1) * G, y = t + z1, z1 = y + t;
-            z2 += 2.0f * (y - z2) * G;
-            two[j] = clip(1.5f * y, &f->out_x, &f->out_s);
-            G += f->dG, k += f->dk, D += f->dD;
-        }
-        wave[i] = level * once(f->down, two);
-    }
-    f->round[0] = p0, f->round[1] = p1, f->pole[0] = z0, f->pole[1] = z1, f->pole[2] = z2;
-    f->w = w, f->G = G, f->k = k, f->D = D;
+    float two[LOWPASS_TWO];
+    twice_run(f->up, wave, two, n);
+    round_run(f->round, LOWPASS_ROUND, two, 2u * n);
+    default_first(f, s->drive, two, 2u * n);
+    default_poles(f, two, 2u * n);
+    clip_run(two, 1.5f, &f->out_x, &f->out_s, 2u * n);
+    once_run(f->down, two, 0.5f * s->level, wave, n);
 }
 
 /* the older clips. In the loop: straight up to half of 1 and -0.8, then towards them. At the end: smooth, and exactly 1 at 3 */
@@ -331,56 +379,56 @@ static inline float old_out(float x)
 static void old_run(struct lowpass *f, const struct lowpass_note *s, float *wave, uint32_t n)
 {
     float p0 = f->round[0], p1 = f->round[1], z0 = f->pole[0], z1 = f->pole[1], z2 = f->pole[2];
-    float lean = f->pole[3], G = f->G, k = f->k, D = f->D, level = 0.5f * s->level;
-    uint32_t i, j;
-    for (i = 0; i < n; i++) {
-        float two[2];
-        twice(f->up, wave[i], two);
-        for (j = 0; j < 2; j++) {
-            float H = 1.0f - G, t, y;
-            lean += (two[j] - lean) * OLD_LEAN;
-            p0 += (two[j] - lean - p0) * LOWPASS_ROUND;
-            p1 += (p0 - p1) * LOWPASS_ROUND;
-            t = (s->drive * p1 - z0) * G, y = t + z0, z0 = y + t;
-            y = old_clip((y + k * H * (H * z1 - z2)) * D);
-            t = (y - z1) * G, y = t + z1, z1 = y + t;
-            z2 += 2.0f * (y - z2) * G;
-            two[j] = old_out(1.5f * y);
-            G += f->dG, k += f->dk, D += f->dD;
-        }
-        wave[i] = level * once(f->down, two);
+    float lean = f->pole[3], G = f->G, k = f->k, D = f->D, two[LOWPASS_TWO];
+    uint32_t i;
+    twice_run(f->up, wave, two, n);
+    for (i = 0; i < 2u * n; i++) {
+        float H = 1.0f - G, t, y;
+        lean += (two[i] - lean) * OLD_LEAN;
+        p0 += (two[i] - lean - p0) * LOWPASS_ROUND;
+        p1 += (p0 - p1) * LOWPASS_ROUND;
+        t = (s->drive * p1 - z0) * G, y = t + z0, z0 = y + t;
+        y = old_clip((y + k * H * (H * z1 - z2)) * D);
+        t = (y - z1) * G, y = t + z1, z1 = y + t;
+        z2 += 2.0f * (y - z2) * G;
+        two[i] = old_out(1.5f * y);
+        G += f->dG, k += f->dk, D += f->dD;
     }
+    once_run(f->down, two, 0.5f * s->level, wave, n);
     f->round[0] = p0, f->round[1] = p1, f->pole[0] = z0, f->pole[1] = z1, f->pole[2] = z2, f->pole[3] = lean;
     f->G = G, f->k = k, f->D = D;
 }
 
+INNER_LOOP void ladder_poles(struct lowpass *restrict f, float drive, float *restrict x, uint32_t n)
+{
+    float z0 = f->pole[0], z1 = f->pole[1], z2 = f->pole[2], z3 = f->pole[3];
+    float w = f->w, G = f->G, k = f->k, D = f->D, last = f->x, s = f->s;
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        float G2 = G * G, back, t, y;
+        /* what comes back now: the poles' own, and what the averaged clip still has of the last sample */
+        back = (1.0f - G) * (((z0 * G + z1) * G + z2) * G + z3) + (0.5f * LADDER_SLOPE) * G2 * G2 * w;
+        w = (drive * x[i] - k * back) * D;
+        y = clip(w + LADDER_OFFSET, &last, &s) - LADDER_REST;
+        t = (y - z0) * G, y = t + z0, z0 = y + t;
+        t = (y - z1) * G, y = t + z1, z1 = y + t;
+        t = (y - z2) * G, y = t + z2, z2 = y + t;
+        t = (y - z3) * G, y = t + z3, z3 = y + t;
+        x[i] = y;
+        G += f->dG, k += f->dk, D += f->dD;
+    }
+    f->pole[0] = z0, f->pole[1] = z1, f->pole[2] = z2, f->pole[3] = z3;
+    f->w = w, f->G = G, f->k = k, f->D = D, f->x = last, f->s = s;
+}
+
 static void ladder_run(struct lowpass *f, const struct lowpass_note *s, float *wave, uint32_t n)
 {
-    float p0 = f->round[0], p1 = f->round[1], z0 = f->pole[0], z1 = f->pole[1], z2 = f->pole[2], z3 = f->pole[3];
-    float w = f->w, G = f->G, k = f->k, D = f->D, level = 0.5f * s->level;
-    uint32_t i, j;
-    for (i = 0; i < n; i++) {
-        float two[2];
-        twice(f->up, wave[i], two);
-        for (j = 0; j < 2; j++) {
-            float G2 = G * G, back, t, y;
-            p0 += (two[j] - p0) * LOWPASS_ROUND;
-            p1 += (p0 - p1) * LOWPASS_ROUND;
-            /* what comes back now: the poles' own, and what the averaged clip still has of the last sample */
-            back = (1.0f - G) * (((z0 * G + z1) * G + z2) * G + z3) + (0.5f * LADDER_SLOPE) * G2 * G2 * w;
-            w = (s->drive * p1 - k * back) * D;
-            y = clip(w + LADDER_OFFSET, &f->x, &f->s) - LADDER_REST;
-            t = (y - z0) * G, y = t + z0, z0 = y + t;
-            t = (y - z1) * G, y = t + z1, z1 = y + t;
-            t = (y - z2) * G, y = t + z2, z2 = y + t;
-            t = (y - z3) * G, y = t + z3, z3 = y + t;
-            two[j] = clip(1.2f * y, &f->out_x, &f->out_s);
-            G += f->dG, k += f->dk, D += f->dD;
-        }
-        wave[i] = level * once(f->down, two);
-    }
-    f->round[0] = p0, f->round[1] = p1, f->pole[0] = z0, f->pole[1] = z1, f->pole[2] = z2, f->pole[3] = z3;
-    f->w = w, f->G = G, f->k = k, f->D = D;
+    float two[LOWPASS_TWO];
+    twice_run(f->up, wave, two, n);
+    round_run(f->round, LOWPASS_ROUND, two, 2u * n);
+    ladder_poles(f, s->drive, two, 2u * n);
+    clip_run(two, 1.2f, &f->out_x, &f->out_s, 2u * n);
+    once_run(f->down, two, 0.5f * s->level, wave, n);
 }
 
 /* n frames of a wave, in place: at most what is left of the line */

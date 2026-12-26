@@ -1431,7 +1431,7 @@ static void render_fuzz(uint32_t core, uint32_t p)
         if (fuzz_works(p, i))
             spend_fuzz(d, i, block.fuzz_last[p], rest);
     work(core, block.frames, COST_WHOLE_FUZZ + rest);
-    fuzz_run(&fuzzes[p], a, b, d->left, d->right, d->sends, ducked ? d->duck : 0, block.frames);
+    fuzz_run(&fuzzes[p], a, b, d->left, d->right, d->sends, ducked ? d->duck : 0, &d->room.fuzz, block.frames);
     s->cost += (float)(COST_WHOLE_FUZZ + rest);
     s->fuzzed[p] = 1;
     core2_step();
@@ -1533,7 +1533,7 @@ static void render_effect(uint32_t core, uint32_t e)
         if (e == S_DELAY)
             delay_run(&next.delay, both, d->left + i, d->right + i);
         else
-            reverb_run(&next.reverb, both, d->left + i, d->right + i, d->lines);
+            reverb_run(&next.reverb, both, d->left + i, d->right + i, d->room.lines);
         core2_step();
     }
     if (e == S_DELAY)

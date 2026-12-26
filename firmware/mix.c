@@ -33,7 +33,10 @@ struct desk {
     struct mix_bus mix;
     struct fuzz_bus fuzz[PARTS];         /* its notes of the Parts with a fuzz */
     float duck[APP_BLOCK];               /* how much an orbit is turned down, while it is used */
-    float lines[REVERB_LINES][LINE_SPAN];   /* the reverb's, while it works: nobody reads them after */
+    union {                              /* room for one of them while it works: nobody reads it after */
+        float lines[REVERB_LINES][LINE_SPAN];   /* the reverb's */
+        struct fuzz_room fuzz;
+    } room;
 #ifdef PLAT_HOST
     uint32_t spent[APP_BLOCK];           /* what each frame of its share really cost by costs.c, counted where the sound is */
     uint8_t spent_once[APP_BLOCK];       /* made and not where the budget plans it. What is shared counted here: SHARED_* */

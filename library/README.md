@@ -35,6 +35,10 @@ and `drift`, the other control of its own, sets how much their pitch wanders. A 
 and a note with any other control plays without it. Strudel's log names each such sound and control once per evaluation.
 Without a Device, Strudel's log says why the Block is silent. The other Blocks play in the browser as usual.
 
+KNOB 1 to 4 of the Device turn the first four `slider()`s of the code: the number, the control on the screen and the sound follow
+at once, and Ctrl+Z takes back a whole turn (`sliders.ts`, `knobs.ts`). If Strudel changes something that this needs, the log
+says so and the notes still play. Tested with the firmware in the simulator only.
+
 Each Block with a label, such as `bass:`, plays on one of the Device's four synth Parts, and Blocks without a label share
 one for each sound. `.lino(1)` to `.lino(4)` choose the Part by hand. A fifth line shares a Part, and the log says which.
 

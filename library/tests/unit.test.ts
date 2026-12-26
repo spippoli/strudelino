@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Device, State, Timed } from '../src/device.ts';
 import type { Duck } from '../src/ducks.ts';
+import type { Hands } from '../src/front.ts';
 import { load as loadOn } from '../src/load.ts';
+import { editorPage } from './editor.ts';
 
 /** A Device in a fixed state, with the notice that state has. `played` keeps the notes it gets, and 'release' on stop. */
 const device = (state: State, notice?: string, played: (Timed | 'release')[] = [], set: [number, Record<string, number>][] = [], down: [number, Duck][] = []): Device => ({
@@ -105,8 +107,10 @@ function fakePage() {
       return pattern;
     },
   };
+  const editor = editorPage();
   const page = {
-    Pattern, Hap: { prototype: { setContext() {} } }, logger: (message: string) => log.push(message), strudelMirror: { repl },
+    ...editor.page, Pattern, Hap: { prototype: { setContext() {} } }, logger: (message: string) => log.push(message),
+    strudelMirror: { repl, editor: editor.view as unknown },
     getClockBridge: () => ({ getPerformanceTime: (seconds: number) => seconds * 1000 + 7 }),
     applyGainCurve: (level: number): unknown => level,
     registerControl: (name: string) => {
@@ -118,6 +122,7 @@ function fakePage() {
   };
   return {
     page: page as Record<string, any>,
+    editor,
     Pattern,
     log,
     repl,
@@ -191,6 +196,53 @@ for (const [gone, path, remove] of [
     assert.equal(Pattern.prototype.lino, undefined);
   });
 }
+
+for (const [gone, named, remove] of [
+  ['sliderPlugin', 'sliderPlugin', (page) => { delete page.sliderPlugin; }],
+  ['sliderValues', 'sliderValues', (page) => { delete page.sliderValues; }],
+  ['sliderWithID', 'sliderWithID', (page) => { delete page.sliderWithID; }],
+  ['setSliderWidgets', 'setSliderWidgets.of', (page) => { delete page.setSliderWidgets; }],
+  ['editor', 'strudelMirror.editor.plugin', (page) => { delete page.strudelMirror.editor; }],
+  ['a part of CodeMirror', 'updateListener', (page) => {
+    const { state, plugin, dispatch } = page.strudelMirror.editor;
+    page.strudelMirror.editor = { state, plugin, dispatch };
+  }],
+] as [string, string, (page: Record<string, any>) => void][]) {
+  test(`without what the knobs need, the log says so and notes still play: ${gone}`, () => {
+    const { page, Pattern, log, evaluate, note } = fakePage();
+    remove(page);
+    const played: (Timed | 'release')[] = [];
+    let hands: Hands = {};
+    loadOn(page, '1.0.0', (_page, _warn, h) => ((hands = h), device('connected', undefined, played)));
+    assert.equal(log.length, 1);
+    assert.match(log[0]!, /^\[lino\] Strudel has changed: the Device's knobs do not move sliders/);
+    assert.ok(log[0]!.includes(named), log[0]);
+    hands.turned!('KNOB 1', 1, 0);
+    evaluate();
+    note(line(Pattern));
+    assert.equal(played.length, 1);
+    assert.equal(log.length, 1);
+  });
+}
+
+test('the knobs turn the first four sliders, and stop with one message if the editor fails', async () => {
+  const { page, editor, log } = fakePage();
+  let hands: Hands = {};
+  loadOn(page, '1.0.0', (_page, _warn, h) => ((hands = h), device('connected')));
+  const code = 'x.a(slider(0)).b(slider(0)).c(slider(0)).d(slider(0)).e(slider(0))';
+  editor.type(0, 0, code);
+  await page.strudelMirror.repl.evaluate(code);
+  editor.show(editor.run());
+  for (const [i, encoder] of (['KNOB 1', 'KNOB 2', 'KNOB 3', 'KNOB 4', 'SELECT', 'ALGORITHM', 'PRESETS'] as const).entries()) {
+    hands.turned!(encoder, 64 + i, 1000 * i);
+  }
+  assert.equal(editor.code(), 'x.a(slider(0.25)).b(slider(0.254)).c(slider(0.258)).d(slider(0.262)).e(slider(0))');
+  assert.deepEqual(log, []);
+  editor.view.plugin = () => { throw new Error('no plugin'); };
+  for (let i = 0; i < 3; i++) hands.turned!('KNOB 1', 1, 9000 + i);
+  assert.equal(log.length, 1);
+  assert.match(log[0]!, /knobs do not move sliders.*no plugin/);
+});
 
 test('several missing internals give one message', () => {
   assert.throws(() => load({}, '1.0.0'), /Pattern\.prototype\.onSchedule, .*registerControl, logger, getClockBridge, strudelMirror\.repl\.evaluate, /);

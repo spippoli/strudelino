@@ -4,9 +4,12 @@ import { type Curve, controls, OURS } from './controls.ts';
 import { connect, type Device } from './device.ts';
 import { type Duck, ducks } from './ducks.ts';
 import { Effects, SYNC } from './effects.ts';
+import { ENCODERS, type Hands } from './front.ts';
+import { Knobs, KNOBS } from './knobs.ts';
 import { isDrum, sound } from './notes.ts';
 import { Output } from './output.ts';
 import { byHand, type Line, name, Parts, PARTS, type Place } from './parts.ts';
+import { SLIDER_NEEDS, type SliderPage, Sliders } from './sliders.ts';
 
 /** The parts of Strudel's page that the Library uses. They are not a versioned API: `load` checks them first. */
 interface Page {
@@ -111,12 +114,13 @@ const VERSION = Symbol.for('strudelino.version');
 type Warn = (key: string, message: string) => void;
 
 /** Finds the Device and says hello, through the browser's Web MIDI. */
-function webMidi(page: Page, version: string, warn: Warn): Device {
+function webMidi(page: Page, version: string, warn: Warn, hands: Hands): Device {
   const device = connect({
     midi: () => page.navigator!.requestMIDIAccess!({ sysex: true }),
     log: (message) => page.logger(message),
     version,
     warn,
+    hands,
   });
   page.addEventListener?.('pagehide', () => device.goodbye());
   return device;
@@ -129,7 +133,7 @@ function webMidi(page: Page, version: string, warn: Warn): Device {
 export function load(
   global: object,
   version: string,
-  device: (page: Page, warn: Warn) => Device = (page, warn) => webMidi(page, version, warn),
+  device: (page: Page, warn: Warn, hands: Hands) => Device = (page, warn, hands) => webMidi(page, version, warn, hands),
 ): boolean {
   const missing = NEEDS.filter((path) => find(global, path) == null);
   if (missing.length) {
@@ -190,7 +194,13 @@ export function load(
 
   for (const name of OURS) Object.assign(page, page.registerControl(name)); // (Strudel's own controls are functions of the page too)
 
-  const found = device(page, warn);
+  const knobs = turnSliders(global as SliderPage, version, (message) => page.logger(`[lino] ${message}`));
+  const found = device(page, warn, {
+    turned(encoder, clicks, at) {
+      const k = ENCODERS.indexOf(encoder);
+      if (k < KNOBS) knobs.turned(k, clicks, at);
+    },
+  });
 
   // The Part of each line. Every note carries what is needed to choose it: the name of its Block, which Strudel tells
   // only to the pattern inside all(), and the Part chosen by hand.
@@ -270,7 +280,10 @@ export function load(
   let asked = 0;
   let latency = 0;
   follow(page.strudelMirror.repl, {
-    evaluating: () => (asked = 0),
+    evaluating: (code) => {
+      asked = 0;
+      knobs.evaluating(code);
+    },
     playing: (pattern) => {
       stayAwake();
       latency = asked;
@@ -356,6 +369,47 @@ export function load(
 }
 
 /**
+ * The knobs on the page's sliders. They depend on more of Strudel than the notes do: if something they need is missing, or
+ * fails while they turn, the log says so once and they do nothing, and the notes still play.
+ */
+function turnSliders(page: SliderPage, version: string, log: (message: string) => void) {
+  let sliders: Sliders | undefined;
+  let knobs: Knobs | undefined;
+  const off = (why: string) => {
+    sliders = knobs = undefined;
+    log(`Strudel has changed: the Device's knobs do not move sliders with Strudelino ${version}. ${why}. Look for a newer version of Strudelino.`);
+  };
+  const guarded = (what: () => void) => {
+    try {
+      what();
+    } catch (e) {
+      if (knobs) off((e as Error).message);
+    }
+  };
+  const missing = SLIDER_NEEDS.filter((path) => find(page, path) == null);
+  if (missing.length) off(`Missing: ${missing.join(', ')}`);
+  else {
+    try {
+      const followed = new Sliders(page, {
+        evaluated: (started) => guarded(() => {
+          if (sliders?.known() === false) off('Their values have other names');
+          knobs?.evaluated(started);
+        }),
+        undone: () => guarded(() => knobs?.undone()),
+      }, () => performance.now());
+      sliders = followed;
+      knobs = new Knobs(followed);
+    } catch (e) {
+      off(`Missing: ${(e as Error).message}`);
+    }
+  }
+  return {
+    turned: (k: number, clicks: number, at: number) => guarded(() => knobs?.turned(k, clicks, at)),
+    evaluating: (code: string) => guarded(() => sliders?.evaluating(code)),
+  };
+}
+
+/**
  * Follows Strudel's evaluations and its play and stop, which have no hooks of their own:
  * - `evaluating`: an evaluation starts. `playing`: one worked, and its `pattern` takes over now, before its first note. What
  *   it returns plays in its place.
@@ -365,7 +419,7 @@ export function load(
  * Ctrl+Enter is pressed again while the Library downloads. Those evaluations started before the Library was there.
  * If more than one of them works, none of their patterns plays: the code of the last is evaluated again, alone.
  */
-function follow(repl: Repl, on: { evaluating(): void; playing(pattern: unknown): unknown; stopped(): void }) {
+function follow(repl: Repl, on: { evaluating(code: string): void; playing(pattern: unknown): unknown; stopped(): void }) {
   const { scheduler } = repl;
   const evaluate = repl.evaluate;
   const setPattern = scheduler.setPattern;
@@ -379,7 +433,7 @@ function follow(repl: Repl, on: { evaluating(): void; playing(pattern: unknown):
   repl.evaluate = function (this: Repl, ...args) {
     startedBefore = false;
     clearTimeout(reevaluation);
-    on.evaluating();
+    on.evaluating(args[0]);
     return evaluate.apply(this, args);
   };
   scheduler.setPattern = function (this: Scheduler, pattern, autostart) {

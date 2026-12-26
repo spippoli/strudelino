@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// The knobs of the simulated Device on the sliders of the live https://strudel.cc. Needs what live-device.test.ts needs.
+import assert from 'node:assert/strict';
+import { after, before, describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { type Browser, chromium } from 'playwright-core';
+import { readBundle } from './fake-device.ts';
+import { Simulator } from './simulator.ts';
+import { openStrudel } from './strudel-page.ts';
+
+const FILE = fileURLToPath(new URL('../dist/strudelino.min.js', import.meta.url));
+const ADDRESS = 'https://cdn.jsdelivr.net/npm/strudelino@0.0.0'; // (the browser gets FILE)
+const LOAD = `await import('${ADDRESS}')\n`;
+
+let browser: Browser;
+before(async () => {
+  browser = await chromium.launch({ channel: 'chrome', args: ['--mute-audio'] });
+});
+after(() => browser?.close());
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** strudel.cc playing `code`, with a connected Device. */
+async function playing(code: string, check: (s: Awaited<ReturnType<typeof ready>>) => Promise<void>) {
+  const device = new Simulator();
+  try {
+    const s = await ready(device, code);
+    await check(s);
+    assert.equal(await s.evalError(), undefined);
+    assert.deepEqual(s.errors, []);
+    assert.deepEqual((await s.lino()).filter((line) => /changed|never|damaged/.test(line)), []);
+  } finally {
+    await device.stop();
+  }
+}
+
+async function ready(device: Simulator, code: string) {
+  let index = 0;
+  const s = await openStrudel(browser, { address: ADDRESS, file: FILE }, [], async (page) => {
+    index = await device.attach(page);
+  });
+  await s.evaluate(LOAD + code);
+  assert.ok((await s.lino()).some((line) => line.startsWith('[lino] Connected')), 'the Device is connected');
+  return {
+    ...s,
+    device,
+    /** turns a knob one click at a time, `every` ms apart, and waits until the page has them */
+    async turn(knob: 1 | 2 | 3 | 4, clicks: number, every = 0) {
+      for (let i = 0; i < Math.abs(clicks); i++) {
+        await device.turn(`KNOB ${knob}`, Math.sign(clicks));
+        await wait(every);
+      }
+      await wait(150);
+    },
+    /** the code after the line that loads the Library */
+    code: async () => (await s.page.evaluate(() => (globalThis as any).strudelMirror.code as string)).slice(LOAD.length),
+    /** each slider's number in the code, its value and what its control shows. undefined: out of view */
+    sliders: () => s.page.evaluate(() => {
+      const g = globalThis as any;
+      const v = g.strudelMirror.editor;
+      const found: { text: string; value: number; control?: number; from?: number; at: number }[] = [];
+      for (const all = v.plugin(g.sliderPlugin).decorations.iter(); all.value; all.next()) {
+        const { widget } = all.value;
+        const drawn = widget.slider?.isConnected ? widget.slider : undefined;
+        found.push({
+          at: all.from, text: v.state.sliceDoc(all.from, all.from + 20).split(/[,)]/)[0], value: g.sliderValues[`slider_${widget.originalFrom}`],
+          control: drawn && Number(drawn.value), from: drawn?.from,
+        });
+      }
+      return found;
+    }),
+    /** the lpf of the notes sent since `since`, in Hz */
+    cutoffs: (since: number) => device.traffic
+      .filter((t) => t.from === index && t.at >= since && t.data[0] === 0xf0 && t.data[3] === 0x10)
+      .flatMap((t) => readBundle(t.data).notes.map((n) => n.controls)),
+  };
+}
+
+/** Number, value and control say the same: the control only as finely as its own steps go. */
+function agree(sliders: { text: string; value: number; control?: number; from?: number; at: number }[], steps: number[]) {
+  sliders.forEach(({ text, value, control, from, at }, k) => {
+    assert.equal(Number(text), value, `slider ${k + 1}`);
+    if (control === undefined) return;
+    assert.ok(Math.abs(control - value) <= steps[k]!, `slider ${k + 1}: ${control} on the screen, ${value}`);
+    assert.equal(from, at);
+  });
+}
+
+const SONG = 'bass: note("a1*8").s("sawtooth").lpf(slider(800, 100, 5000)).gain(slider(.5)).lino()\n' +
+  'lead: note("a3*2").s("square").penv(slider(-5, -10, 10)).pan(slider(0.5, 0, 1, .1)).lino()';
+
+describe('knobs on the live strudel.cc', { concurrency: 3 }, () => {
+test('knobs move the number, the control, the value and the notes, and Ctrl+Z takes a turn back', () => playing(SONG, async (s) => {
+  const steps = [5, 0.001, 0.02, 0.1];
+  const before = s.cutoffs(0).at(-1);
+  await s.turn(1, 20, 20);
+  await s.turn(2, -5);
+  await s.turn(3, 30);
+  await s.turn(4, 2);
+  const sliders = await s.sliders();
+  agree(sliders, steps);
+  assert.ok(sliders[0]!.value > 1100 && sliders[1]!.value < 0.5 && sliders[2]!.value > -3, JSON.stringify(sliders));
+  assert.equal(sliders[3]!.value, 0.7);
+  const since = s.device.time;
+  await wait(1000);
+  assert.notDeepEqual(s.cutoffs(since).at(-1), before, 'the notes follow');
+
+  await wait(600);
+  await s.page.click('.cm-content');
+  const turned = await s.code();
+  await s.turn(1, 10);
+  assert.notEqual(await s.code(), turned);
+  await s.page.keyboard.press('Control+z');
+  assert.equal(await s.code(), turned);
+  agree(await s.sliders(), steps);
+
+  // two hands, and an evaluation in the middle
+  const both = Promise.all([s.turn(1, 40, 25), s.turn(2, 40, 25)]);
+  await wait(400);
+  await s.page.keyboard.press('Control+Enter');
+  await both;
+  await wait(500);
+  agree(await s.sliders(), steps);
+  assert.match(await s.code(), /^bass: note\("a1\*8"\)\.s\("sawtooth"\)\.lpf\(slider\(\d+, 100, 5000\)\)\.gain\(slider\(0?\.\d+\)\)\.lino\(\)\n/);
+}));
+
+test('a knob is answered in the MIDI message itself: no timer, no drawing', () => playing(SONG, async (s) => {
+  const { codes, ms } = await s.page.evaluate(() => {
+    const g = globalThis as any;
+    const codes: string[] = [];
+    const times: number[] = [];
+    for (let n = 1; n <= 200; n++) {
+      const t = performance.now();
+      const count = Math.abs((n % 20) - 10); // to and fro
+      g.strudelinoDeliver([0xbf, 20, (count + 118) % 128], performance.timeOrigin + t);
+      times.push(performance.now() - t);
+      codes.push(g.strudelMirror.code);
+    }
+    return { codes, ms: times.sort((a, b) => a - b) };
+  });
+  assert.ok(codes.every((code, i) => code !== codes[i - 1]), 'each click changes the number before the message returns');
+  console.log(`a click takes ${ms[100]!.toFixed(2)} ms on the page, the slowest of 200 ${ms.at(-1)!.toFixed(1)} ms`);
+  assert.ok(ms[100]! < 5, `${ms[100]} ms`);
+}));
+
+test('turning while typing spoils nothing, and the cursor stays', () => playing(`${SONG}\n// `, async (s) => {
+  await s.page.evaluate(() => {
+    const { editor } = (globalThis as any).strudelMirror;
+    editor.focus();
+    editor.dispatch({ selection: { anchor: editor.state.doc.length } });
+  });
+  const words = 'the quick brown fox jumps over the lazy dog';
+  await Promise.all([s.page.keyboard.type(words, { delay: 20 }), s.turn(1, 40, 15), s.turn(3, 40, 15)]);
+  const code = await s.code();
+  assert.ok(code.endsWith(`\n// ${words}`), code);
+  agree(await s.sliders(), [5, 0.001, 0.02, 0.1]);
+  // and inside the slider's own number
+  await s.page.evaluate(() => {
+    const { editor, code } = (globalThis as any).strudelMirror;
+    editor.dispatch({ selection: { anchor: code.indexOf('slider(') + 8 } });
+  });
+  await Promise.all([s.page.keyboard.type('1', { delay: 20 }), s.turn(1, 10, 15)]);
+  assert.match(await s.code(), /lpf\(slider\(\d+(\.\d+)?, 100, 5000\)\)/);
+}));
+
+test('a slider out of view moves too, and its control is right when it is seen again and dragged', () => playing(`${SONG}\n${'// a line\n'.repeat(200)}`, async (s) => {
+  const scroll = (top: number) => s.page.evaluate((y) => {
+    let e = (globalThis as any).strudelMirror.editor.scrollDOM as HTMLElement | null;
+    for (; e; e = e.parentElement) if (e.scrollHeight > e.clientHeight + 100) e.scrollTop = y;
+  }, top);
+  await scroll(5000);
+  await wait(300);
+  assert.equal((await s.sliders())[0]!.control, undefined, 'the slider is out of view');
+  await s.turn(1, 60, 5); // three digits to four: what follows moves
+  await s.turn(2, 10);
+  await scroll(0);
+  await wait(300);
+  const sliders = await s.sliders();
+  assert.ok(sliders.every(({ control }) => control !== undefined), 'they are back');
+  agree(sliders, [5, 0.001, 0.02, 0.1]);
+  await s.page.locator('.cm-slider input').nth(1).fill('0.25');
+  await s.page.locator('.cm-slider input').nth(0).fill('198');
+  await wait(100);
+  assert.match(await s.code(), /lpf\(slider\(198, 100, 5000\)\)\.gain\(slider\(0\.25\)\)/, 'where the step of the control nearest to 200 is');
+  await s.turn(1, 1);
+  agree(await s.sliders(), [5, 0.001, 0.02, 0.1]);
+}));
+
+test('a slider that holds a variable moves the sound only, until the next evaluation', () => playing(
+  'const cut = 300\nbass: note("a1*8").s("sawtooth").lpf(slider(cut, 100, 5000)).lino()', async (s) => {
+    const code = await s.code();
+    await s.turn(1, 50);
+    assert.equal(await s.code(), code);
+    assert.ok((await s.sliders())[0]!.value > 600);
+    await s.evaluate(LOAD + code);
+    assert.equal((await s.sliders())[0]!.value, 300);
+  }));
+});

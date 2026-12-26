@@ -2,7 +2,7 @@
 
 A new firmware for the M-VAVE FM-1 synth plus a library for strudel.cc, designed together so that Strudel is the FM-1's interface and the FM-1 is Strudel's control surface. End goal: an open source release listed on The Firmware Hub.
 
-**State: stage 1 of the build order.** What to build, in which order and what is unproven is in `docs/spec/first-release.md`: read it before implementing. So far `firmware/` has run in the simulator only, and `library/` loads on strudel.cc. The protocol between them is specified in `protocol/protocol.md`: both sides implement the hello, the question every second and its answer, goodbye, timed notes in bundles with the Synth's basic sounds and supersaws, FM, drums in four Kits, their envelope, pitch envelope, vibrato, level, pan, two low-pass filters, high-pass and band-pass, distortion, a fuzz on a whole Part, one delay and one reverb for the Device, ducking by orbit, one voice budget counted by cost, and the release on stop, tested against each other in the simulator only. Add commands here as other parts appear.
+**State: stage 1 of the build order.** What to build, in which order and what is unproven is in `docs/spec/first-release.md`: read it before implementing. So far `firmware/` has run in the simulator only, and `library/` loads on strudel.cc. The protocol between them is specified in `protocol/protocol.md`: both sides implement the hello, the question every second and its answer, goodbye, timed notes in bundles with the Synth's basic sounds and supersaws, FM, drums in four Kits, their envelope, pitch envelope, vibrato, level, pan, two low-pass filters, high-pass and band-pass, distortion, a fuzz on a whole Part, one delay and one reverb for the Device, ducking by orbit, one voice budget counted by cost, the release on stop, and the Device's encoders, buttons and keys on their way to the page, where the knobs move the first four `slider()`s, tested against each other in the simulator only. Add commands here as other parts appear.
 
 ## Commands
 
@@ -54,7 +54,8 @@ where the budget plans it (`voice_cost()`, and `load_at()` in `notes.c`) and, in
 
 The real firmware in the simulator is the reference Device. `tests/fake-device.ts` stands in only for what it cannot easily do: another protocol version, no answer, MIDI refused.
 
-A page internal that the Library starts to use goes in `NEEDS`, in `src/load.ts`. A control that Strudel lacks goes in `OURS`, in `src/controls.ts`: the Library checks that its name is free, and registers it.
+A page internal that the Library starts to use goes in `NEEDS`, in `src/load.ts`, or in `SLIDER_NEEDS`, in `src/sliders.ts`, if notes can play without it.
+`tests/editor.ts` is the page's editor without a browser: CodeMirror's real text and undo, for the tests of what changes the code. A control that Strudel lacks goes in `OURS`, in `src/controls.ts`: the Library checks that its name is free, and registers it.
 
 ### Checks on the FM-1, in `bench/`
 

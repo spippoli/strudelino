@@ -437,14 +437,15 @@ static void settings(const uint8_t *p, uint32_t length)
 {
     struct controls c;
     uint32_t clock, k;
-    int at_once, time = 0, feedback = 0;
+    int at_once, time = 0, feedback = 0, size = 0;
     counters[C_SKIPPED] += controls_read(&c, p + 2, length - 2u);
     for (k = 2; k < length; k += 3u) {
-        time |= p[k] == CTL_DELAYTIME, feedback |= p[k] == CTL_DELAYFEEDBACK;
+        time |= p[k] == CTL_DELAYTIME, feedback |= p[k] == CTL_DELAYFEEDBACK, size |= p[k] == CTL_ROOMSIZE;
         counters[C_SKIPPED] += p[k] && p[k] < CTL_DELAYTIME;   /* a note's */
     }
     c.delayfeedback = feedback ? c.delayfeedback : UNSET;
-    if ((time || feedback) && due_at(get14(p), &clock, &at_once) && !settings_wait(clock, at_once, &c))
+    c.roomsize = size ? c.roomsize : UNSET;
+    if ((time || feedback || size) && due_at(get14(p), &clock, &at_once) && !settings_wait(clock, at_once, &c))
         counters[C_FULL]++;
 }
 
@@ -609,7 +610,7 @@ static void note_read(uint32_t part, uint32_t time, uint32_t sound, uint32_t pit
  *   cores 1|2          one core from now on, as if the second had failed between two blocks, or both again, then "ok"
  *   core2 WHAT         the second core's next jobs, then "ok". "later": they run after the first core's share, and not before it
  *                      as at the start. "fault N": it stops at the Nth of its straight lines and steps. "misread": it refuses the
- *                      next, "misread_fuzz" the next with fuzzes, "misread_effects" with the delay
+ *                      next, "misread_fuzz" the next with fuzzes, "misread_effects" with effects
  *   cores_now          "cores 1" or "cores 2", then "ok"
  *   core2_failed       "failed FRAME voices|fuzzes|effects": the first frame of the block in which the second core failed,
  *                      in the recording, and at what, then "ok"

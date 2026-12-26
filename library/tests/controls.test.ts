@@ -264,10 +264,11 @@ test('the text of a number is a number, as in Strudel, and anything else is name
 });
 
 test('controls planned for the Device are "not yet", under the name people write; the others are not played', () => {
-  assert.deepEqual(said({ fmi: 2, room: 0.5, size: 2 }), [
+  assert.deepEqual(said({ fmi: 2, duckorbit: 2, duckdepth: 0.5, roomlp: 900 }), [
     'The Device does not play fm yet: the notes play without it.',
-    'The Device does not play room yet: the notes play without it.',
-    'The Device does not play roomsize yet: the notes play without it.',
+    'The Device does not play duckorbit yet: the notes play without it.',
+    'The Device does not play duckdepth yet: the notes play without it.',
+    'The Device does not play roomlp: the notes play without it.',
   ]);
   assert.deepEqual(said({ vowel: 'a', hpenv: 2, phaserrate: 1, n: 3 }), [
     'The Device does not play vowel: the notes play without it.',
@@ -289,7 +290,7 @@ test('every planned control of the protocol says "not yet", and every one played
   const strudels: Record<string, string> = { lpf: 'cutoff', lpq: 'resonance', hpf: 'hcutoff', hpq: 'hresonance', bpf: 'bandf', bpq: 'bandq', fm: 'fmi' };
   const silent = ['gain', 'postgain', 'pan', 'orbit', 'attack', 'decay', 'sustain', 'release', 'unison', 'detune', 'spread', 'pw', 'drift', 'kit',
     'lpf', 'lpq', 'lpenv', 'lpattack', 'lpdecay', 'lpsustain', 'lprelease', 'ftype', 'drive', 'hpf', 'hpq', 'bpf', 'bpq',
-    'penv', 'pattack', 'pdecay', 'vib', 'vibmod', 'distort', 'distortvol', 'shape', 'fuzz', 'delay', 'delaytime', 'delayfeedback'];
+    'penv', 'pattack', 'pdecay', 'vib', 'vibmod', 'distort', 'distortvol', 'shape', 'fuzz', 'delay', 'delaytime', 'delayfeedback', 'room', 'roomsize'];
   for (const name of Object.keys(protocol.CONTROLS)) {
     const messages = name === 'kit' ? said({ bank: 'techno' }) : controls({ [strudels[name] ?? name]: 1 }, undefined, 'supersaw').messages.map((m) => m.message);
     assert.deepEqual(messages, silent.includes(name) ? [] : [`The Device does not play ${name} yet: the notes play without it.`]);
@@ -316,6 +317,15 @@ test('a delay of more than a second plays as 1, with a message', () => {
   const messages = [{ key: 'longest delay', message: "The Device's delay is at most 1 second long: a longer delaytime plays as 1." }];
   assert.deepEqual(controls({ ...NOTE, delay: 0.5, delaytime: 1.5 }), { controls: { delay: 0.5, delaytime: 1 }, messages });
   assert.deepEqual(controls({ ...NOTE, delay: 0.5 }, undefined, 'sawtooth', 0.1), { controls: { delay: 0.5, delaytime: 1 }, messages });
+});
+
+test('a send to the reverb goes with its size, unless it is 2, and the gain curve does not touch it', () => {
+  const sent = (value: Record<string, unknown>) => controls({ ...NOTE, ...value }, (x) => x * x);
+  assert.deepEqual(sent({ room: 0.5 }), { controls: { room: 0.5 }, messages: [] });
+  assert.deepEqual(sent({ room: 0.5, size: 4 }).controls, { room: 0.5, roomsize: 4 });
+  assert.deepEqual(sent({ room: 0.5, roomsize: 2 }).controls, { room: 0.5 });
+  assert.deepEqual(sent({ room: 0, roomsize: 4 }), { controls: {}, messages: [] });
+  assert.deepEqual(sent({ roomsize: 4 }), { controls: {}, messages: [] });
 });
 
 // The values a pattern gives, and the example of protocol/examples.json that they become.
@@ -345,6 +355,7 @@ const EXAMPLES: [string, Record<string, unknown>][] = [
   ['the bass line of the spec: lpf from a slider, fuzz on the Part, two notes', { cutoff: 800, fuzz: 0.5 }],
   ['a fuzz, which has the pan and the postgain of its latest note', { postgain: 0.5, pan: 0.25, fuzz: 0.8 }],
   ['a note into the delay, as delay("0.4:0.3:0.6") of a pattern gives it', { delay: 0.4, delaytime: 0.3, delayfeedback: 0.6 }],
+  ['a note into the reverb, as room("0.5:4") of a pattern gives it', { room: 0.5, size: 4 }],
   ['a fuzz whose Part goes into the delay, with 3/16 of a cycle of 2 s', { fuzz: 0.5, delay: 0.25 }],
 ];
 const { examples } = JSON.parse(readFileSync(new URL('../../protocol/examples.json', import.meta.url), 'utf8'));

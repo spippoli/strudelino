@@ -12,7 +12,7 @@
  *
  * Included by app.c, after lowpass.c, whose clip and halfband filters it shares. */
 
-enum { S_DELAY, SENDS };                 /* what a note or a Part sends to: the effects of the whole Device, also bits of a mask */
+enum { S_DELAY, S_ROOM, SENDS };         /* what a note or a Part sends to: the effects of the whole Device, also bits of a mask */
 #define PARTS 5u                         /* 0 the drums, which have no fuzz, and four synth Parts */
 #define FUZZ_TURN 256u                   /* frames, 6 ms: a change of the Part's fuzz, or of its pan and level */
 #define FUZZ_IN 0.714f                   /* of a sawtooth at gain 1, into the fuzz */

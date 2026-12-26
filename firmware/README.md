@@ -10,7 +10,8 @@ A note with `lpf` goes through a low-pass (`lowpass.c`), at 2x: 12 dB an octave,
 Strudel's (`highband.c`).
 One with `distort` or `shape` is saturated by itself (`distort.c`), at 2x too, and keeps its volume. With `fuzz` all the notes
 of its Part are saturated together (`fuzz.c`), at 2x.
-`delay` sends notes, or a Part after its fuzz, into the Device's one delay (`delay.c`, `space.c`), up to 1 second.
+`delay` sends notes, or a Part after its fuzz, into the Device's one delay (`delay.c`, `space.c`), up to 1 second, and
+`room` into its one reverb (`reverb.c`).
 The pitch slides with `penv`, `pattack` and `pdecay` and wavers with `vib` and `vibmod` (`oscillators.c`).
 Each core looks at the clock before each voice (`late.c`): when the block risks being late, its weakest voice fades out. The simulator's
 processor takes what `costs.c` says, or more with the script command `slow`.

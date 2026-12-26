@@ -160,6 +160,13 @@ const PLAYED: readonly Rule[] = [
       return { delay: send, delaytime: seconds, ...(delayfeedback !== 0.5 && { delayfeedback: Math.min(0.98, delayfeedback) }) };
     },
   },
+  {
+    from: ['room', 'roomsize', 'size'], // (Strudel's room("a:b") sets size. Its gain curve does not touch the send)
+    to: ([room = 0, roomsize, size]) => {
+      const seconds = roomsize ?? size ?? 2;
+      return room > 0 ? { room, ...(seconds !== 2 && { roomsize: seconds }) } : undefined;
+    },
+  },
 ];
 
 /**
@@ -181,7 +188,7 @@ const names = (list: string) => new Map(list.split(/\s+/).map((entry) => {
 /** Controls the Device will play (docs/spec/first-release.md, section 2), but does not yet. */
 const PLANNED = names(
   'fmi:fm fmh fmenv fmattack fmdecay fmsustain ' +
-    'room roomsize size:roomsize duckorbit duckattack duckdepth',
+    'duckorbit duckattack duckdepth',
 );
 
 /** Other controls whose name in a note's value is not the one people write: played, or never. */

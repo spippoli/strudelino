@@ -1118,6 +1118,30 @@
       }
     },
     {
+      "name": "a note into the reverb, as room(\"0.5:4\") of a pattern gives it",
+      "direction": "to device",
+      "bytes": "F0 7D 55 10 24 34 0E 01 00 0E 01 22 30 02 39 00 3D 14 2B 20 00 2E 67 5E 5E F7",
+      "meaning": {
+        "type": "bundle",
+        "session": 4660,
+        "seq": 14,
+        "records": [
+          {
+            "record": "note",
+            "part": 1,
+            "time": 4400,
+            "sound": "supersaw",
+            "pitch": 57,
+            "duration": 0.1,
+            "controls": {
+              "room": 0.5,
+              "roomsize": 4
+            }
+          }
+        ]
+      }
+    },
+    {
       "name": "KNOB 1 moved the slider of Binding 0, which feeds lpf",
       "direction": "to device",
       "bytes": "F0 7D 55 10 24 34 0C 04 00 04 00 09 4F 5D 4F F7",

@@ -41,6 +41,7 @@ struct sound {
     float attack, decay, release;        /* frames */
     float sustain;                       /* level, 0..1 */
     uint32_t hold;                       /* frames from the start to the release */
+    struct fm_note fm;
     struct lowpass_note lowpass;
     struct highband_note highband;
     struct distort_note distort;
@@ -114,6 +115,18 @@ static void slide_note(struct slide *s, const struct controls *c, uint8_t wave)
     s->on = has_pitch(wave) && (s->env != 0.0f || s->depth > 0.0f);
 }
 
+static void fm_note(struct fm_note *n, const struct controls *c, uint32_t hold)
+{
+    n->index = c->fm * (1.0f / (2.0f * FM_PI));
+    n->ratio = c->fmh;
+    n->linear = c->fmenv != 0.0f;
+    n->shaped = c->fmattack >= 0.0f || c->fmdecay >= 0.0f || c->fmsustain >= 0.0f;
+    n->attack = frames_of(c->fmattack);
+    n->decay = frames_of(c->fmdecay);
+    n->sustain = c->fmsustain >= 0.0f ? fm_minf(c->fmsustain, 1.0f) : 1.0f;
+    n->hold = fm_maxf((float)hold, 1.0f);
+}
+
 /* A place in the waiting room for a timed record, or 0 when it is full, and the record is dropped. */
 static struct waiting *wait_place(uint32_t clock, int at_once)
 {
@@ -175,6 +188,8 @@ static int notes_wait(uint32_t clock, int at_once, uint32_t part, uint8_t wave, 
     s->detune = c->detune;
     s->spread = s->saws > 1u ? fm_minf(c->spread, 1.0f) : 0.0f;
     s->hold = (uint32_t)(duration * AUDIO_RATE + 0.5f);
+    if (wave == W_FM)
+        fm_note(&s->fm, c, s->hold);
     s->attack = frames_of(c->attack);
     s->decay = frames_of(c->decay);
     s->sustain = fm_minf(c->sustain, 1.0f);
@@ -656,6 +671,7 @@ static int start_voice(const struct waiting *w, uint32_t at)
     v->osc.width = v->sound.width;
     v->osc.pw = v->sound.pw;
     v->osc.slide = v->sound.slide;
+    v->osc.fm = v->sound.fm;
     v->osc.drift = v->sound.drift;
     v->osc.saws = v->sound.saws;
     v->osc.detune = v->sound.detune;

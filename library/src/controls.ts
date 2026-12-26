@@ -143,6 +143,19 @@ const PLAYED: readonly Rule[] = [
     only: 'supersaw',
   },
   {
+    // (applyFM in helpers.mjs. A negative fm is the same sine the other way round)
+    from: ['fmi', 'fmh', 'fmenv', 'fmattack', 'fmdecay', 'fmsustain'],
+    to: ([fmi, fmh = 1, fmenv, ...envelope]) => {
+      if (!fmi) return undefined; // the others alone do nothing
+      const values = adsr(envelope);
+      return {
+        fm: Math.abs(fmi), ...(fmh !== 1 && { fmh: Math.abs(fmh) }),
+        ...(values && { ...(fmenv && { fmenv: 1 }), fmattack: values[0], fmdecay: values[1], fmsustain: Math.max(0, values[2]) }),
+      };
+    },
+    words: { fmenv: ['exp', 'lin'] },
+  },
+  {
     from: ['drift'], // ours: see OURS
     to: ([drift]) => (drift === undefined ? undefined : { drift: Math.max(0, drift) }),
   },
@@ -186,13 +199,10 @@ const names = (list: string) => new Map(list.split(/\s+/).map((entry) => {
 }));
 
 /** Controls the Device will play (docs/spec/first-release.md, section 2), but does not yet. */
-const PLANNED = names(
-  'fmi:fm fmh fmenv fmattack fmdecay fmsustain ' +
-    'duckorbit duckattack duckdepth',
-);
+const PLANNED = names('duckorbit duckattack duckdepth');
 
 /** Other controls whose name in a note's value is not the one people write: played, or never. */
-const RENAMED = names('cutoff:lpf resonance:lpq hcutoff:hpf hresonance:hpq bandf:bpf bandq:bpq phaserrate:phaser');
+const RENAMED = names('fmi:fm cutoff:lpf resonance:lpq hcutoff:hpf hresonance:hpq bandf:bpf bandq:bpq phaserrate:phaser');
 
 /**
  * What a note's value holds besides controls of its sound: what the rest of the Library reads (note, s, gain, clip...),
@@ -247,6 +257,10 @@ export function controls(value: Record<string, unknown>, curve: Curve = linear, 
     const v = taken ? word(value[name], taken) : number(value[name]);
     const written = RENAMED.get(name) ?? name;
     if (v === undefined) return v;
+    if (name === 'fmi' && v && sound && sound !== 'fm') {
+      messages.push({ key: 'no fm', message: 'The Device does not play fm on noises and drums: those notes play without it.' });
+      return undefined;
+    }
     if (only && only !== sound) {
       messages.push({ key: `only ${name}`, message: `The Device plays ${name} on ${only} only: the notes of other sounds play without it.` });
       return undefined;
@@ -263,6 +277,10 @@ export function controls(value: Record<string, unknown>, curve: Curve = linear, 
   if (played.delaytime! > LONGEST) {
     messages.push({ key: 'longest delay', message: `The Device's delay is at most ${LONGEST} second long: a longer delaytime plays as ${LONGEST}.` });
     played.delaytime = LONGEST;
+  }
+  const carrier = String(value.s ?? 'triangle').toLowerCase(); // (Strudel's default)
+  if (sound === 'fm' && !['sine', 'sin'].includes(carrier)) {
+    messages.push({ key: 'fm sine', message: `The Device plays fm with sines: notes with fm and another sound, as "${carrier}", play with a sine.` });
   }
   for (const [key, v] of Object.entries(value)) {
     if (v === undefined || v === null || RULED.has(key) || NOT_SOUND.has(key) || /^[_^]/.test(key)) continue;

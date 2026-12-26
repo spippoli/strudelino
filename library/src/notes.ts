@@ -22,6 +22,7 @@ const SOUNDS = new Map<string, SoundName>(Object.entries({
 }));
 /** Sounds the Device will play (docs/spec/first-release.md, section 1), but does not yet. */
 const PLANNED = new Set('bd sd hh oh cp rim lt mt ht cr rd'.split(' '));
+const NOISES = new Set<SoundName>(['white', 'pink', 'brown']); // without a pitch that fm could move, as in Strudel
 const DEFAULT_SOUND = 'triangle'; // Strudel's, when a note has no s
 const DEFAULT_NOTE = 36; // Strudel's synths, when a note has neither note nor freq
 const HIGHEST = 127.99; // a pitch travels as a small: 0 to 127.99
@@ -41,8 +42,9 @@ const number = (v: unknown, otherwise: number) => (v === undefined ? otherwise :
 export function sound(value: Record<string, unknown>, curve: Curve = linear): Sound | Left {
   const s = String(value.s ?? DEFAULT_SOUND);
   const name = s.toLowerCase(); // Strudel finds a sound in capitals too
-  const kind = SOUNDS.get(name);
+  let kind = SOUNDS.get(name);
   if (!kind) return { missing: s, planned: PLANNED.has(name) };
+  if (Number(value.fmi) && !NOISES.has(kind)) kind = 'fm'; // (whatever its sound: controls.ts says so)
   let pitch: number | undefined;
   const { note, freq } = value;
   if (typeof note === 'string') pitch = midi(note);

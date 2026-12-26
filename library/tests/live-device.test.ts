@@ -227,6 +227,9 @@ const CONTROLS: [string, Record<string, number>, string[]?][] = [
   [`${A2}.delay(".5:.2:.7").lino()`, { delay: 0.5, delaytime: 0.2, delayfeedback: 0.7 }],
   [`${A2}.delay(.5).delaysync(1/8).delayfb(.3).lino()`, { delay: 0.5, delaytime: 0.25, delayfeedback: 0.3 }],
   [`${A2}.delay(.5).delayt(2).lino()`, { delay: 0.5, delaytime: 1 }, ["[lino] The Device's delay is at most 1 second long: a longer delaytime plays as 1."]],
+  [`note("a2*8").s("sine").fm("4:2").lino()`, { fm: 4, fmh: 2 }],
+  [`note("a2*8").s("sine").fm(4).fmenv("lin").fmdec(.1).fmsus(.5).lino()`, { fm: 4, fmenv: 1, fmattack: 0.001, fmdecay: 0.1, fmsustain: 0.5 }],
+  [`${A2}.fmi(4).lino()`, { fm: 4 }, ['[lino] The Device plays fm with sines: notes with fm and another sound, as "sawtooth", play with a sine.']],
   [`${A2}.room(.5).lino()`, { room: 0.5 }],
   [`${A2}.room(".5:4").roomlp(900).lino()`, { room: 0.5, roomsize: 4 }, ['[lino] The Device does not play roomlp: the notes play without it.']],
   [`${A2}.room(.5).rsize(3).lino()`, { room: 0.5, roomsize: 3 }],
@@ -537,6 +540,38 @@ test("the guide's examples of the reverb reach the Device with it", async () => 
   }
 });
 
+test("the guide's examples of FM play on the FM Engine", async () => {
+  const guide = readFileSync(new URL('../../docs/usage.md', import.meta.url), 'utf8');
+  const section = guide.split('### FM')[1]!.split('\n### ')[0]!;
+  const examples = [...section.matchAll(/```js\n([^]*?)```/g)].flatMap(([, code]) => code!.trim().split('\n'));
+  assert.ok(examples.length >= 2, `${examples.length} examples`);
+  const device = new Simulator();
+  const file = scratch();
+  try {
+    const s = await strudel(device);
+    await s.evaluate(`${LOAD}${A2}.lino()`);
+    await s.connected();
+    for (const code of examples) {
+      await s.evaluate(LOAD + code);
+      await wait(1000); // (notes already sent before the evaluation)
+      const from = device.time;
+      await device.record(file);
+      await wait(2300); // (more than a cycle, of 2 s)
+      await device.stopRecording();
+      const notes = sent(device, s.index, from);
+      assert.ok(notes.length >= 1, `${code}: ${notes.length} notes`);
+      const fms = notes.filter((n) => n.controls.some((b, i) => i % 3 === 0 && b === CONTROL_IDS.fm!.id));
+      assert.equal(fms.length, notes.length, code);
+      assert.ok(recording.rms(recording.read(file).x) > 0.003, `${code}: it sounds`);
+      assert.equal(await s.evalError(), undefined, code);
+    }
+    assert.deepEqual(await s.problems(), []);
+    assert.deepEqual(s.errors, []);
+  } finally {
+    await device.stop();
+  }
+});
+
 test("the guide's gate by hand strikes the whole chord again at each open step, and the Device takes only its tails", async () => {
   const guide = readFileSync(new URL('../../docs/usage.md', import.meta.url), 'utf8');
   const section = guide.split('### How many notes at once')[1]!.split('\n## ')[0]!;
@@ -574,10 +609,10 @@ test("each sound is as loud on the Device as in Strudel, against the sawtooth", 
   try {
     const s = await strudel(device);
     const levels: Record<string, [strudel: number, device: number]> = {};
-    for (const name of ['sawtooth', 'supersaw', 'triangle', 'square', 'sine', 'pulse', 'white', 'pink', 'brown']) {
+    for (const name of ['sawtooth', 'supersaw', 'triangle', 'square', 'sine', 'pulse', 'white', 'pink', 'brown', 'fm']) {
       // (a supersaw with fast beats, or its level would depend on the moment, and in the centre, as the page is heard in mono)
       const own = name === 'supersaw' ? '.octave(2).detune(2).spread(0)' : '';
-      const code = `note("a2 ~").s("${name}")${own}.sustain(1).gain(.5)`;
+      const code = `note("a2 ~").s("${name === 'fm' ? 'sine' : name}")${name === 'fm' ? '.fm(3).fmh(2)' : own}.sustain(1).gain(.5)`;
       await s.evaluate(LOAD + code);
       await wait(1500); // (the sound before ends)
       const strudels = await s.page.evaluate(() => (globalThis as any).test.level() as Promise<number>);

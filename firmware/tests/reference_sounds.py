@@ -38,6 +38,7 @@ class Reference(NamedTuple):
     # Every note is as loud. Not after a high-pass or a band-pass, which take a part away from each one that depends on its
     # pitch: how much is measured in test_highband.py.
     even: bool = True
+    root: float = 0                                # semitones from the note to the pitch whose harmonics its partials are
 
 
 LOW_TO_HIGH = ((0, 33, 0.2, 0.8), (0.25, 45, 0.2, 0.8), (0.5, 57, 0.2, 0.8), (0.75, 69, 0.2, 0.8), (1, 88, 0.2, 0.8))
@@ -204,6 +205,29 @@ FUZZED = [
             "decay": 0.6, "sustain": 0.8, "release": 0.05, "fuzz": 0.45}),
 ]
 
+# ------------------------------------------------------------------------ FM ---
+# The Organ stab and the FM lead of https://github.com/spippoli/strudelino/issues/31, without their delay and reverb. In the
+# prototype the fm falls towards its own value with an exponential of 80 ms, from 1 + fmenv times as much: Strudel's envelope, which falls
+# by the same ratio in the same time, stays closest to it when it is about twice as long. Measured where it starts, the strongest.
+ORGAN = ((2, (53, 56, 60, 63)), (5, (53, 56, 60, 63)), (10, (53, 56, 60, 63)), (13, (51, 55, 58, 62)),
+         (18, (49, 53, 56, 60)), (21, (49, 53, 56, 60)), (26, (51, 55, 58, 62)), (29, (51, 55, 58, 62)))
+STRONGEST = {**STILL_FILTER, "fmattack": 0.001, "fmdecay": 0.001, "fmsustain": 1}
+
+FM = [
+    # note(...).fm(2.88).fmh(2).fmdecay(.17).fmsustain(.31).lpf(2600).lpenv(1.4).lpd(.154).hpf(150).decay(.35).sustain(.12).release(.08).distort(.6)
+    Reference("organ_stab", "FM", 45, steps(132, [(at, p, 1.2, 0.24 if k % 2 else 0.3, {}) for k, (at, chord) in enumerate(ORGAN) for p in chord]),
+              {"sound": "fm", "fm": 2.88, "fmh": 2, "fmenv": 0, "fmattack": 0.001, "fmdecay": 0.17, "fmsustain": 0.31,
+               "lpf": 2600, "lpq": 0, "lpenv": 1.4, "lpattack": 0.001, "lpdecay": 0.154, "lpsustain": 0, "lprelease": 0.08, "hpf": 150,
+               "attack": 0.001, "decay": 0.35, "sustain": 0.12, "release": 0.08, "distort": 0.6, **STILL},
+              held={**STRONGEST, "lpf": 6861}, even=False),
+    # note(...).fm(4.84).fmh(.5).fmdecay(.15).fmsustain(.45).lpf(3800).lpenv(.8).lpd(.44).decay(.5).sustain(.8).release(.05).distort(1)
+    Reference("fm_lead", "FM", 45, steps(134, [(at, p + 5, length, 0.8 * (0.45 + 0.55 * accent), {}) for at, length, p, accent in RIFF_STEPS]),
+              {"sound": "fm", "fm": 4.84, "fmh": 0.5, "fmenv": 0, "fmattack": 0.001, "fmdecay": 0.15, "fmsustain": 0.45,
+               "lpf": 3800, "lpq": 1, "lpenv": 0.8, "lpattack": 0.001, "lpdecay": 0.44, "lpsustain": 0, "lprelease": 0.05,
+               "attack": 0.001, "decay": 0.5, "sustain": 0.8, "release": 0.05, "distort": 1, **STILL},
+              held={**STRONGEST, "lpf": 6616}, even=False, root=-12),
+]
+
 REFERENCES = [
     *(Reference(name, "without fuzz", 33, LOW_TO_HIGH, {"sound": name, **STILL})
       for name in ("sawtooth", "triangle", "square", "pulse", "sine")),
@@ -214,6 +238,7 @@ REFERENCES = [
     *HIGH_BAND,
     *DISTORTED,
     *FUZZED,
+    *FM,
 ]
 
 
@@ -264,7 +289,7 @@ def measure_held(reference, pitch, noise=False):
     """measure() of a held note, for a pool of processes. noise: at a noise_pitch(), so with every oscillator on it."""
     if reference.detuned and noise:
         reference = reference._replace(controls={**reference.controls, "detune": 0}, detuned=())
-    return measure(*held(reference, pitch), pitch, reference.detuned or (0,))
+    return measure(*held(reference, pitch), pitch + reference.root, reference.detuned or (0,))
 
 
 def measure_noise(reference):

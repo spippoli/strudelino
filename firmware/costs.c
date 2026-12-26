@@ -21,6 +21,7 @@
     X(TRIANGLE, 190, MEASURED) \
     X(PULSE, 270, MEASURED)       /* two sawtooths; the square too */ \
     X(SINE, 100, MEASURED) \
+    X(FM, 240, ESTIMATED)         /* two sines, and the envelope of the one that moves the other (2.4 in issue 9) */ \
     X(WHITE, 30, MEASURED) \
     X(PINK, 200, MEASURED) \
     X(BROWN, 40, MEASURED) \
@@ -83,7 +84,7 @@ static uint32_t effects_cost(uint32_t mask, int two)
 
 static const uint16_t wave_cost[WAVES] = {
     [W_SAWTOOTH] = COST_SAWTOOTH, [W_SUPERSAW] = COST_SAWTOOTH, [W_TRIANGLE] = COST_TRIANGLE, [W_SQUARE] = COST_PULSE,
-    [W_PULSE] = COST_PULSE, [W_SINE] = COST_SINE, [W_WHITE] = COST_WHITE, [W_PINK] = COST_PINK, [W_BROWN] = COST_BROWN,
+    [W_PULSE] = COST_PULSE, [W_SINE] = COST_SINE, [W_FM] = COST_FM, [W_WHITE] = COST_WHITE, [W_PINK] = COST_PINK, [W_BROWN] = COST_BROWN,
 };
 
 /* A voice's cost without its way into the mix or the fuzz, which it may share. wide: in stereo. For the main loop. */

@@ -4,7 +4,7 @@ How to play an M-VAVE FM-1 from [strudel.cc](https://strudel.cc) with Strudelino
 Each example in this guide was run on the live strudel.cc, with the firmware in the simulator standing in for the FM-1.
 
 > **Status: early, not released.** The firmware is not published: it is built from this repository and installed with
-> the developers' tools. The Device plays Strudel's basic synth sounds and supersaws, with their own pitch, length, level,
+> the developers' tools. The Device plays Strudel's basic synth sounds, supersaws and FM, with their own pitch, length, level,
 > envelope, pan, filters, distortion, fuzz, delay, reverb and Part. What was checked on a real FM-1 is said where it matters; the rest was
 > tested in the simulator only. What is planned is in the [spec of the first release](spec/first-release.md), not here.
 
@@ -168,6 +168,31 @@ On any other sound these three do nothing, as in Strudel. The notes play, and th
 note("a1*8").s("pulse").pw("<0 .25 .5 .75 .9>").lino()
 ```
 
+### FM
+
+A note with `fm` plays on the FM Engine: a sine whose frequency is moved by another sine. It makes bells, organs, growls and
+metal, from few controls:
+
+```js
+note("a3 e4 a4 ~").s("sine").fm(3).fmh(2).fmdecay(.2).fmsustain(.1).decay(.5).sustain(0).lino()         // a plucked bell
+note("<[f3,ab3,c4,eb4] [eb3,g3,bb3,d4]>*4").s("sine").fm("2.9:2").fmdecay(.17).fmsustain(.3).lpf(2600).decay(.35).sustain(.1).gain(.3).lino()
+note("a2 ~ a2 c3 ~ a2 g2 ~").s("sine").fm(4.8).fmh(.5).fmdecay(.15).fmsustain(.45).lpf(3800).distort(1).lino()  // a growl
+```
+
+| Control | What it sets | Without it |
+|---|---|--:|
+| `fm` or `fmi` | how strong it is: 0 is a sine, 1 warm, 5 and more harsh | no FM |
+| `fmh` | the second sine's frequency, as a multiple of the note's. Whole numbers are in tune, others are like metal | 1 |
+| `fmattack`, `fmdecay`, `fmsustain` | an envelope for `fm`, in seconds and from 0 to 1 | `fm` stays still |
+| `fmenv` | the envelope's kind, `exp` or `lin` | `exp` |
+
+- `fm("3:2")` is `fm(3).fmh(2)`. The numbers and the envelope are Strudel's.
+- All the other controls of a note work on it: envelope, filters, slides, `distort`, `fuzz`, `drift` and the effects.
+- Only sines: a note with `fm` and another sound plays with a sine, also without `s()`, and the log says so. On a noise `fm` does
+  nothing.
+- A strong `fm` on notes above a4 gets rougher, as its highest tones do not fit any more.
+- `fmwave` and more than one moving sine, as `fm2` or `fmh2`, are not played.
+
 ### Drift
 
 The Device's oscillators are never quite still: each note starts a little out of tune and at another point of its cycle,
@@ -187,7 +212,6 @@ names. None of them plays today: a Block that uses one is silent.
 
 | Kind | Planned sounds |
 |---|---|
-| FM | two sines: any note with `fm` |
 | Drums | `bd`, `sd`, `hh`, `oh`, `cp`, `rim`, `lt`, `mt`, `ht`, `cr`, `rd`, in four Kits: `techno` (default), `trance`, `garage`, `punk` |
 
 ## 6. Pitch, length, level, envelope, pan and filter
@@ -501,7 +525,7 @@ note("a3 ~ ~ e4 ~ ~ c4 ~").s("square").decay(.1).sustain(0).delay(.5).room(.4).r
 
 ### Other controls
 
-The Device plays no other control yet, such as `fm` or `duckorbit`. The note plays without it, and the log says so
+The Device plays no other control yet, such as `duckorbit`. The note plays without it, and the log says so
 once for each name at each evaluation:
 
 ```js
@@ -753,8 +777,8 @@ If the check fails, nothing is said.
 
 ## 16. Limits today
 
-- The basic synth sounds and supersaws only, with level, envelope, pan, the filters, distortion, fuzz, delay, reverb
-  and the controls of [sounds](#5-sounds): no drums, FM or ducking yet.
+- The basic synth sounds, supersaws and FM only, with level, envelope, pan, the filters, distortion, fuzz, delay, reverb
+  and the controls of [sounds](#5-sounds): no drums or ducking yet.
 - From about 4 to 44 notes at once, by [what each one uses](#how-many-notes-at-once).
 - The FM-1's knobs, buttons and screen do not act on the code yet, and its keys play only their own sawtooth.
 - No release: the firmware is installed with the developers' tools, and the only published Library is a trial.

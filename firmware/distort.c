@@ -31,7 +31,7 @@ struct distort_side {                    /* a voice's, one for each side of its 
 /* How loud each wave is by itself (rms), and a supersaw each side of it. The square's and the pulse's follow from their
  * width. */
 static const float wave_rms[WAVES] = {
-    [W_SAWTOOTH] = 0.577f, [W_SUPERSAW] = 0.408f, [W_TRIANGLE] = 0.577f, [W_SINE] = 0.707f, [W_WHITE] = 0.577f,
+    [W_SAWTOOTH] = 0.577f, [W_SUPERSAW] = 0.408f, [W_TRIANGLE] = 0.577f, [W_SINE] = 0.707f, [W_FM] = 0.707f, [W_WHITE] = 0.577f,
     [W_PINK] = 0.197f, [W_BROWN] = 0.057f,
 };
 

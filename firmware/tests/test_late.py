@@ -55,6 +55,18 @@ class InTime(unittest.TestCase):
                         self.assertEqual(late, 0)
                         self.assertGreater(longest, 6500, "and no more go than need to")
 
+    def test_what_takes_what_was_planned_does_not_pass_for_slow_work(self):
+        # (the drum Part's own work had a time and no cost: each core thought itself a quarter slower, and voices went for nothing)
+        hits = [note(125 * t + 2 * k, 0, 0, 0.5, sound=s, part=0) for t in range(16) for k, s in enumerate(("bd", "hh"))]
+        fuzzed = [note(125 * t, 45, 0.1, 0.2, sound="square", fuzz=0.5) for t in range(16)]
+        sent = [note(125 * t, 45, 0.1, 0.2, sound="sawtooth", room=0.3, delay=0.3) for t in range(16)]
+        for cores, how in BOTH:
+            for name, notes in (("drums", hits), ("fuzz", fuzzed), ("effects", sent), ("all", hits + fuzzed + sent)):
+                with self.subTest(name, cores=cores):
+                    _, out = record(f"late_pace_{name}_{cores}", notes, 2200, how, end=("pace",))
+                    for pace in re.findall(r"^pace (\S+) (\S+)$", out, re.M)[-1][:cores]:
+                        self.assertAlmostEqual(float(pace), 1, delta=0.05)
+
     def test_an_interrupt_does_not_pass_for_slow_work(self):
         # (on the FM-1 four fuzzes lost voices although no block came near its end: spippoli/strudelino#80)
         notes = [note(120 * t, 40 + 7 * t % 24 + 4 * n, 0.2, 0.1, part=p, sound="square", fuzz=0.6, lpf=1500, release=0.3)

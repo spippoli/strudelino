@@ -1622,6 +1622,7 @@ static void render_drums(void)
         ;                                /* (it is counted from the first sound on) */
     spend_last(&desks[0], LAST_DRUMS, i, block.frames - i, COST_DRUMS);
     work(0, block.frames, COST_DRUMS);
+    shares[0].cost += (float)COST_DRUMS;   /* (its time counts too: without this the core would pass for slow, learn_pace) */
     for (side = 0; side < 2u; side++)
         drums_out(side, desks[0].drums[side], two ? desks[1].drums[side] : 0, side ? desks[0].right : desks[0].left, block.frames);
     drum_part.runs = part_sounds(0) || fm_fabsf(drum_part.lows[0]) > DRUM_PART_RESTS || fm_fabsf(drum_part.lows[1]) > DRUM_PART_RESTS;
@@ -1936,6 +1937,8 @@ static int notes_host_cmd(const char *what, const char *value, const char *more)
         stall = (uint32_t)strtoul(value, 0, 10);
     } else if (!strcmp(what, "guard")) {
         guarded = *value != '0';
+    } else if (!strcmp(what, "pace")) {
+        printf("pace %.3f %.3f\n", (double)pace[0], (double)pace[1]);
     } else if (!strcmp(what, "work")) {
         printf("work %u %u %u\n", work_worst, took_too_long, voices_dropped());
         work_worst = 0;

@@ -15,7 +15,7 @@
 #define PACE_LEAST 0.25f                 /* a core's pace is never thought faster than this, */
 #define PACE_SPAN 15000.0f               /* and it is learnt over about this much cost: 2 full blocks, or many of a few notes, in */
                                          /* which one interrupt would weigh more than the voices */
-#define PACE_TRUST 4000.0f               /* a block tells its own pace, if slower, as far as it has done this much cost: sooner, one */
+#define PACE_TRUST 6000.0f               /* a block tells its own pace, if slower, as far as it has done this much cost: sooner, one */
                                          /* interrupt would pass for slow work, and voices would go for nothing */
 
 static struct {

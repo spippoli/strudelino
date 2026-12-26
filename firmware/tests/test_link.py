@@ -148,6 +148,24 @@ class Session(unittest.TestCase):
         self.assertEqual([s for after, s in sessions if after < 4900], [SESSION] * 4)
         self.assertEqual({s for after, s in sessions if after > 5100}, {0})
 
+    def test_a_page_that_is_let_go_is_told_at_once(self):
+        """What the hands do from then on is the Device's: a page that slept, and reads it all later, must see where that begins."""
+        self.connect()
+        question = [q for _ in range(110) for q in of(self.device.run(10), "question")][-1]
+        self.device.run(400)                           # (so that the five seconds end between two questions)
+        self.device.send(answer(SESSION, question["question"], 0))
+        self.device.send(protocol.page(SESSION, True))
+        self.device.run(100)
+        start, told, alone = self.device.ms, None, None
+        while alone is None or told is None:
+            asked = [q["session"] for q in of(self.device.run(5), "question")]
+            told = self.device.ms if told is None and 0 in asked else told
+            lights = self.device.command("expect lights", lambda line: line == "ok")[0]
+            alone = self.device.ms if alone is None and "PLAY-green" not in lights[0] else alone
+            self.assertLess(self.device.ms - start, 6500)
+        self.assertLess(abs(told - start - 4900), 15)
+        self.assertLessEqual(told, alone)
+
     def test_a_millisecond_that_passes_while_a_frame_is_read_does_not_end_the_session(self):
         """On the FM-1 the timer interrupt may move plat_ms at any point of the main loop's pass, also between the
         moment link_poll reads it and the moment an answer counts."""

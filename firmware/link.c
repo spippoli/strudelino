@@ -613,8 +613,11 @@ static void link_poll(void)
             notes_release();             /* (with a page, it stops there, and the page sends the release. For stock.c any press is one) */
     }
     now = link_ms();                     /* (after the frames: a time set by one is never later than now) */
-    if (session && now - answered_ms >= GONE_MS)
+    if (session && now - answered_ms >= GONE_MS) {
         session_end();
+        if (usb)
+            ask(T_QUESTION, session);    /* (at once: what the hands do from now on is not for that page, if it only slept) */
+    }
     if (usb && now - asked_ms >= QUESTION_MS)
         ask(T_QUESTION, session);
     if (usb && status_due())

@@ -123,3 +123,18 @@ test('another protocol version: nothing is done', async () => {
   fake.deliver(write.question({ session: 4660, question: 3, time: 0, roundtrip: null, encoders: ENCODERS.map(() => 9) }));
   assert.deepEqual(h.done, []);
 });
+
+test('a page that slept takes what the hands did until the Device let it go, and nothing of what came after', async () => {
+  const fake = new FakeDevice({ encoders: [...NOWHERE] });
+  const h = hands();
+  connect({ midi: async () => fake.access(), log: () => {}, version: '1', session: 4660, now: () => 9000, hands: h });
+  await settle();
+  fake.answers = false; // (its welcome comes after all that waited)
+  fake.deliver(Uint8Array.of(0xbf, 20, 2));
+  fake.encoders[0] = 2;
+  fake.ask(0);
+  fake.deliver(Uint8Array.of(0xbf, 20, 30));
+  fake.deliver(Uint8Array.of(0xbf, 102, 127));
+  fake.deliver(Uint8Array.of(0xbf, 102, 0));
+  assert.deepEqual(h.done, ['KNOB 1 2']);
+});

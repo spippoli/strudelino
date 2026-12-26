@@ -16,11 +16,13 @@
 //   song     a dense song on four Parts and drums, with everything on and more than the Device has room for: to listen to while bench/tell.py moves a switch
 //   hands    six Blocks, eight sliders and a .keys(), quiet: to play with the hands on the FM-1, at the check of stage 4. Every ten seconds
 //            in which a knob turns, how long it took from the message of a click to the new value, and to the message back
+//   stock    Strudel's own .midi(), without the Library: a bass, chords and drums, quiet, whose filter and reverb move by control changes
 //   feel     no page: changes how the knobs feel in the `hands` that plays with the same OUT, at once, as in
 //            node bench/strudel.ts feel OUT sweep=128 fastest=6 (FEEL in library/src/knobs.ts). Without values it tells what they are
 //   levels   acid, then gate, in the browser and on the Device together, S seconds each: the FM-1's USB audio goes into
 //            OUT/levels-*-device.wav and what the computer plays into OUT/levels-*-browser.wav
 //   stops    the bass line, stopped and played again for S seconds, with stops of 1, 5 and 7 s and of random lengths
+// --ask      with play: Chrome asks for MIDI, as it does the first time. Say no, to see what the page says.
 // --secs S   how long clicks and delay record, and stops goes on (default 60). --heavy adds a heavy pattern, quiet, with visuals.
 // --dense    with clicks: the dense song under them, on the right side only and very quiet, so that the left one has only the clicks.
 //            Without its lead: with a Part of their own, the clicks never make way for its notes.
@@ -28,8 +30,8 @@
 // --latency  adds lino.latencyMs(MS) to the code.
 // --tabs 2   with play or hang: a second tab plays the same code 15 s after the first, and takes the Device from it.
 //            Each line of the log says which tab it comes from.
-// --sim      with play, song, clicks and hands: the simulator instead of the FM-1 (`make simulator` in firmware/), and Chrome without its window,
-//            to try this script. What the Device plays goes into OUT, and play and song end after S seconds.
+// --sim      with play, song, clicks, hands and stock: the simulator instead of the FM-1 (`make simulator` in firmware/), and Chrome without its window,
+//            to try this script. What the Device plays goes into OUT, and play, song and stock end after S seconds.
 import { spawn } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -45,11 +47,11 @@ const { chromium } = createRequire(new URL('package.json', library))('playwright
 const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: {
-    secs: { type: 'string', default: '60' }, heavy: { type: 'boolean' }, dense: { type: 'boolean' }, latency: { type: 'string' }, block: { type: 'string' }, tabs: { type: 'string', default: '1' }, sim: { type: 'boolean' },
+    secs: { type: 'string', default: '60' }, heavy: { type: 'boolean' }, dense: { type: 'boolean' }, latency: { type: 'string' }, block: { type: 'string' }, tabs: { type: 'string', default: '1' }, sim: { type: 'boolean' }, ask: { type: 'boolean' },
   },
 });
 const [mode, out, ...feels] = positionals;
-const MODES = ['play', 'clicks', 'delay', 'hang', 'stops', 'acid', 'gate', 'song', 'hands', 'feel', 'levels'];
+const MODES = ['play', 'clicks', 'delay', 'hang', 'stops', 'acid', 'gate', 'song', 'hands', 'stock', 'feel', 'levels'];
 if (!mode || !MODES.includes(mode) || !out) {
   console.error(`usage: node bench/strudel.ts ${MODES.join('|')} OUT [--secs S] [--heavy] [--dense] [--latency MS] [--tabs 2]`);
   process.exit(2);
@@ -64,8 +66,8 @@ if (tabs !== 1 && !(tabs === 2 && (mode === 'play' || mode === 'hang'))) {
   console.error(`--tabs takes 1, or 2 with play or hang: ${values.tabs} is not one`);
   process.exit(2);
 }
-if (values.sim && (!['play', 'song', 'clicks', 'hands'].includes(mode) || tabs === 2)) {
-  console.error('--sim takes play, song, clicks or hands, with one tab');
+if (values.sim && (!['play', 'song', 'clicks', 'hands', 'stock'].includes(mode) || tabs === 2)) {
+  console.error('--sim takes play, song, clicks, hands or stock, with one tab');
   process.exit(2);
 }
 mkdirSync(out, { recursive: true });
@@ -115,6 +117,13 @@ bells: note("a4 c5 e5 g5").s("sine").fm(slider(2, 0, 6)).gain(.2).pan(.7).lino()
 stab: note("a2 ~ ~ a2 ~ ~ a2 ~").s("square").lpf(900).gain(.08)
 browser: note("a3*2").s("triangle").gain(.1)
 lead: s("supersaw").lpf(slider(1500, 200, 8000)).gain(.25).release(.3).room(.3).keys()`;
+/** Quiet too. No sound of the FM-1 is chosen here: it plays the last ones of its Parts, sawtooths after it is switched on. */
+PATTERNS.stock = `setcpm(124/4)
+const fm1 = 'Strudelino FM-1'
+midimaps({ lino: { lpf: { ccn: 74, min: 0, max: 20000, exp: 0.25 }, room: { ccn: 91, min: 0, max: 1 } } })
+bass: note("<a1 f1 c2 g1>*8").clip(.6).velocity(.3).lpf(sine.range(200, 3000).slow(8)).midimap('lino').midichan(1).midi(fm1)
+chords: note("<[a3,c4,e4] [f3,a3,c4]>*2").clip(.5).velocity(.12).lpf(1200).room(.4).midimap('lino').midichan(2).midi(fm1)
+drums: note("36*4, [~ 39]*2, 42*8").velocity(.3).midichan(10).midi(fm1)`;
 PATTERNS.stops = PATTERNS.play!;
 /** four Parts and drums, with FM, both effects, fuzz and ducking, and more notes than fit: the released ones make way all the time.
  * to: more controls for each */
@@ -144,7 +153,7 @@ if (mode in PREBAKED || mode === 'levels') {
   prebake = await response.text();
 }
 const code =
-  `await import('${ADDRESS}')\n` +
+  (mode === 'stock' ? '' : `await import('${ADDRESS}')\n`) +
   (values.latency !== undefined ? `lino.latencyMs(${Number(values.latency)})\n` : '') +
   PATTERNS[mode] +
   (values.heavy ? HEAVY : '');
@@ -213,7 +222,7 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const browser = await chromium.launch({ channel: 'chrome', headless: !!simulated, args: ['--autoplay-policy=no-user-gesture-required', ...(simulated ? ['--mute-audio'] : [])] });
 const context = await browser.newContext({ serviceWorkers: 'block', viewport: null });
-await context.grantPermissions(['midi', 'midi-sysex'], { origin: 'https://strudel.cc' });
+if (!values.ask) await context.grantPermissions(['midi', 'midi-sysex'], { origin: 'https://strudel.cc' });
 await context.route(`${ADDRESS}**`, (route) =>
   route.fulfill({ path: served, contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' } }),
 );
@@ -249,8 +258,9 @@ async function open(tab: number) {
   return page;
 }
 
-if (mode === 'hands' && !simulated) {
-  console.log('MASTER at zero now. The song starts in about ten seconds, in the FM-1 and, very quiet, in the computer: then turn MASTER up slowly.');
+if (['hands', 'stock'].includes(mode) && !simulated) {
+  console.log('MASTER at zero now. The song starts in about ten seconds, in the FM-1' +
+    (mode === 'hands' ? ' and, very quiet, in the computer' : '') + ': then turn MASTER up slowly.');
   await wait(10_000);
 }
 const page = await open(1);
@@ -311,7 +321,7 @@ if (simulated) {
   process.exit(0);
 }
 
-if (['play', 'hang', 'song', 'acid', 'gate'].includes(mode)) {
+if (['play', 'hang', 'song', 'stock', 'acid', 'gate'].includes(mode)) {
   if (tabs === 2) {
     await wait(15_000);
     await open(2);

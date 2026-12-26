@@ -37,6 +37,7 @@ static int duck_wait(uint32_t clock, int at_once, uint32_t orbit, float attack, 
 static void notes_release(void);
 static int row_read(const uint8_t *p, const uint8_t *end);   /* screen.c's */
 static int page_read(const uint8_t *p, const uint8_t *end);  /* lights.c's */
+static int keys_read(const uint8_t *p, const uint8_t *end);  /* keys.c's */
 static void knob_moves(uint32_t binding, uint32_t control, uint32_t value), knobs_update(void);   /* knobs.c's */
 static uint32_t cores_working(void);     /* cores.c's */
 static uint32_t voices_dropped(void), late_blocks(void);   /* late.c's */
@@ -519,7 +520,7 @@ static void act(const struct frame *f)
     const uint8_t *p = f->b + 3;         /* the type, then the fields */
     uint32_t n = f->n - FRAME_EDGES;     /* the type and the fields */
     static const uint8_t least[] = {[T_HELLO] = 5, [T_GOODBYE] = 3, [T_ANSWER] = 6, [T_BUNDLE] = 4,
-                                    [T_SLIDER_ROW] = 3, [T_PAGE_STATE] = 3, [T_KEYS_SOUND] = 3};
+                                    [T_SLIDER_ROW] = 3, [T_PAGE_STATE] = 3, [T_KEYS_SOUND] = 4};
     uint32_t type = p[0];
     if (type >= sizeof least || !least[type]) {
         counters[C_SKIPPED]++;           /* a newer Library's, or a frame towards the page */
@@ -551,7 +552,9 @@ static void act(const struct frame *f)
             counters[C_DAMAGED] += (uint32_t)!row_read(p + 3, p + n);
         else if (type == T_PAGE_STATE)
             counters[C_DAMAGED] += (uint32_t)!page_read(p + 3, p + n);
-        break;                           /* (keys sounds: later) */
+        else if (type == T_KEYS_SOUND)
+            counters[C_DAMAGED] += (uint32_t)!keys_read(p + 3, p + n);
+        break;
     }
 }
 

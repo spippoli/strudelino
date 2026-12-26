@@ -14,6 +14,8 @@ export interface Line {
   sent?: true;
   /** The Part chosen by hand. */
   part?: number;
+  /** It went through .keys(): it only gives the Device's keys a sound. */
+  keys?: true;
 }
 
 /** What .lino(n) takes: a Part, or nothing. Throws, which stops the evaluation with the message in Strudel's log. */
@@ -49,6 +51,8 @@ export class Parts {
   #now = new Map<string, Place>();
   /** The Parts chosen by hand in this evaluation. */
   #hand = new Set<number>();
+  /** The lines that end with .keys(). */
+  #keys = new Map<string, Place>();
   /** The last Part of every line there has been, the most recent last. */
   #last = new Map<string, number>();
 
@@ -80,6 +84,43 @@ export class Parts {
     return this.#now.get(key) ?? this.#find(key, who);
   }
 
+  /**
+   * Parts for the lines that end with .keys(), after `plan`: one that no line of the patterns has, or one to share. A line of the patterns
+   * never moves for them.
+   */
+  planKeys(lines: { line: Line; sound: string }[]): Place[] {
+    const before = this.#keys;
+    const all = lines.map(({ line, sound }) => ({ line, name: name(line, sound) }));
+    const free = () => {
+      const taken = [...this.#keys.values()].map((place) => place.part);
+      return this.#byRest(this.#free().filter((part) => !taken.includes(part)));
+    };
+    this.#keys = new Map();
+    for (const { line, name: [key] } of all) {
+      const part = before.get(key)?.part;
+      if (!line.part && part && free().includes(part)) this.#keys.set(key, { part });
+    }
+    return all.map(({ line, name: [key, who] }) => {
+      if (line.part) return { part: line.part };
+      const [part] = free();
+      const place = this.#keys.get(key) ?? (part ? { part } : { part: before.get(key)?.part ?? this.#lightest(), sharing: who });
+      this.#keys.set(key, place);
+      return place;
+    });
+  }
+
+  /** These Parts, the one unused for longest first, so that a muted Block is likely to find its Part again. */
+  #byRest(parts: number[]) {
+    const recent = [...this.#last.values()];
+    return parts.sort((a, b) => recent.lastIndexOf(a) - recent.lastIndexOf(b) || a - b);
+  }
+
+  #lightest() {
+    const lines = [...this.#hand, ...[...this.#now.values()].map((place) => place.part)];
+    const load = (p: number) => lines.filter((other) => other === p).length;
+    return [...ALL].sort((a, b) => load(a) - load(b) || a - b)[0]!;
+  }
+
   #free() {
     const used = new Set([...this.#hand, ...[...this.#now.values()].map((place) => place.part)]);
     return ALL.filter((part) => !used.has(part));
@@ -94,14 +135,11 @@ export class Parts {
 
   /** A Part for a line that cannot keep its own. */
   #find(key: string, who: string) {
-    // The free one unused for longest, so that a muted Block is likely to find its Part again.
-    const recent = [...this.#last.values()];
-    const [part] = this.#free().sort((a, b) => recent.lastIndexOf(a) - recent.lastIndexOf(b) || a - b);
+    const ofKeys = new Set([...this.#keys.values()].map((place) => place.part));
+    const free = this.#byRest(this.#free());
+    const part = free.find((p) => !ofKeys.has(p)) ?? free[0];
     if (part) return this.#give(key, { part });
-    const lines = [...this.#hand, ...[...this.#now.values()].map((place) => place.part)];
-    const load = (p: number) => lines.filter((other) => other === p).length;
-    const [lightest] = [...ALL].sort((a, b) => load(a) - load(b) || a - b);
-    return this.#give(key, { part: this.#last.get(key) ?? lightest!, sharing: who });
+    return this.#give(key, { part: this.#last.get(key) ?? this.#lightest(), sharing: who });
   }
 }
 

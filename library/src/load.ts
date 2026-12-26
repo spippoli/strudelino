@@ -1,19 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { keepAwake } from './awake.ts';
 import { type Binding, Bindings, KNOBS } from './bindings.ts';
-import { type Curve, controls, movedBy, OURS } from './controls.ts';
+import { type Curve, controls, type Message, movedBy, OURS } from './controls.ts';
 import { connect, type Device } from './device.ts';
 import { type Duck, ducks } from './ducks.ts';
 import { Effects, SYNC } from './effects.ts';
 import { type Button, ENCODERS, type Hands } from './front.ts';
 import { type Fed, Held } from './held.ts';
+import { Keys, names, type Source, SOUNDS } from './keys.ts';
 import { Knobs } from './knobs.ts';
 import { MUTE_NEEDS, Mutes, type MutesPage } from './mutes.ts';
-import { isDrum, levels, sound } from './notes.ts';
+import { isDrum, levels, type Sound, sound } from './notes.ts';
 import { Output } from './output.ts';
 import { byHand, type Line, name, Parts, PARTS, type Place } from './parts.ts';
 import { LOOK_EVERY as LOOK_AT_PAGE_EVERY, Player, PLAYER_NEEDS, type PlayerPage, undo } from './player.ts';
-import type { BlockState, Knob, PageState, Row } from './protocol.ts';
+import type { BlockState, KeysSound, Knob, PageState, Row } from './protocol.ts';
 import { Rows } from './rows.ts';
 import { SLIDER_NEEDS, type SliderPage, Sliders } from './sliders.ts';
 
@@ -78,6 +79,7 @@ interface Pattern {
   /** The notes from one cycle to another. Without Strudel's scheduler, asking has no effect on what plays. */
   queryArc(begin: number, end: number): Hap[];
   lino?: Lino;
+  keys?: (this: Pattern) => Pattern;
 }
 
 /** A note of a pattern. `duration` is in cycles, `clip` included: a Fraction, which is a number through valueOf. */
@@ -169,6 +171,9 @@ export function load(
   if (page.lino !== undefined) {
     throw new Error(`[lino] Strudelino ${version} cannot start: something else on this page already uses the name lino`);
   }
+  if ('keys' in patterns) {
+    throw new Error(`[lino] Strudelino ${version} cannot start: something else on this page already uses the name .keys()`);
+  }
   const taken = OURS.find((name) => name in patterns || (page as unknown as Record<string, unknown>)[name] !== undefined);
   if (taken) {
     throw new Error(`[lino] Strudelino ${version} cannot start: something else on this page already uses the name ${taken}`);
@@ -206,7 +211,7 @@ export function load(
   for (const name of OURS) Object.assign(page, page.registerControl(name)); // (Strudel's own controls are functions of the page too)
 
   const knobs = turnSliders(global as SliderPage, version, (message) => page.logger(`[lino] ${message}`),
-    { row: (row) => found.row(row), knob: (all) => found.knob(all) });
+    { row: (row) => found.row(row), knob: (all) => found.knob(all) }, () => keys.look());
   const found: Device = device(page, warn, {
     turned(encoder, clicks, at) {
       const k = ENCODERS.indexOf(encoder);
@@ -225,6 +230,7 @@ export function load(
     connected() {
       knobs.connected();
       buttons.connected();
+      keys.connected();
     },
   });
 
@@ -243,15 +249,24 @@ export function load(
       return changed;
     }).withHap((hap) => (typeof block === 'string' ? note(hap, { block }) : hap));
   };
-  /** The lines on the Device in what is about to play, in the order of their Blocks. */
-  function* ahead(pattern: unknown) {
-    const { queryArc } = pattern as Partial<Pattern>;
+  /**
+   * The lines on the Device in what is about to play, in the order of their Blocks. The first note of each line that ends with .keys()
+   * goes to `forKeys`, by its Block.
+   */
+  function* ahead(pattern: unknown, forKeys: Map<string, Source>) {
+    const { queryArc } = (pattern ?? {}) as Partial<Pattern>;
     if (!queryArc) return;
     const cycle = Math.floor(page.strudelMirror.repl.scheduler.now());
     const start = performance.now();
     for (let i = 0; i < AHEAD.cycles && (!i || performance.now() - start < AHEAD.ms); i++) {
       for (const { value, context } of queryArc.call(pattern as Pattern, cycle + i, cycle + i + 1)) {
-        if (!context?.lino?.sent || typeof value !== 'object' || !value) continue;
+        if (typeof value !== 'object' || !value) continue;
+        if (context?.lino?.keys) {
+          const block = context.lino.block ?? '';
+          if (!forKeys.has(block)) forKeys.set(block, { value, context });
+          continue;
+        }
+        if (!context?.lino?.sent) continue;
         const s = sound(value as Record<string, unknown>);
         if ('sound' in s && !isDrum(s.sound)) yield { line: context.lino, sound: s.sound };
       }
@@ -313,13 +328,18 @@ export function load(
       knobs.evaluating(code);
       buttons.evaluating(starts);
     },
-    ended: () => buttons.ended(),
+    ended: () => {
+      buttons.ended();
+      keys.look();
+    },
     mayStart: () => buttons.mayStart(),
     playing: (pattern) => {
       stayAwake();
       latency = asked;
       effects.evaluated();
-      parts.plan(ahead(pattern));
+      const forKeys = new Map<string, Source>();
+      parts.plan(ahead(pattern, forKeys));
+      keys.evaluated([...forKeys.values()]);
       const { onSchedule } = (pattern ?? {}) as Partial<Pattern>;
       return onSchedule ? onSchedule.call(pattern as Pattern, listen, false) : pattern;
     },
@@ -337,16 +357,42 @@ export function load(
     return at === undefined || !Number.isFinite(at) ? undefined : at + latency;
   };
   const turnDown = (at: number, all: Duck[]) => all.forEach((duck) => found.duck(at, duck));
+  const shared = (who: string, part: number) => `No Part is left for ${who}: the Device has ${PARTS} synth Parts. It shares Part ${part}.`;
+  /** A note's value with its sliders where they are now, and those whose turns it goes along with on the Device. */
+  const withSliders = (hap: Source) => {
+    const value = hap.value as Record<string, unknown>;
+    const feeding = knobs.feeding(value, hap.context);
+    return { value: feeding.size ? { ...value, ...Object.fromEntries([...feeding].map(([key, { slider }]) => [key, slider!.value])) } : value, feeding };
+  };
+  /** The level and the controls of a sound, and what the log says of them. */
+  const dressed = (
+    hap: Source, value: Record<string, unknown>, feeding: ReturnType<typeof withSliders>['feeding'], s: Sound, cps: number, messages: Message[] = [],
+  ) => {
+    const c = controls(value, curve, s.sound, cps, feeding);
+    const sync = value.delaytime == null ? (Number.isFinite(Number(value.delaysync ?? SYNC)) ? Number(value.delaysync ?? SYNC) : SYNC) : undefined;
+    const [, block] = name(hap.context?.lino ?? {}, s.sound);
+    c.messages.push(...effects.note(block, c.controls, sync), ...messages);
+    for (const { key, message } of c.messages) warn(key, message);
+    // The two factors of the level go apart if one of them can move, so that the other stays the note's own.
+    const level = (v: Record<string, unknown>) => (feeding.has('gain') || feeding.has('velocity') ? levels(v, curve) : { gain: s.gain });
+    const all = (v: Record<string, unknown>): Record<string, number> => ({ ...controls(v, curve, s.sound, cps, feeding).controls, ...level(v) });
+    const fed = [...feeding].flatMap(([key, { number }]): Fed[] => {
+      const control = movedBy(key, value);
+      if (!control || !(control in c.controls || control in level(value))) return [];
+      return [{ key, control, binding: number, at: (v) => all({ ...value, [key]: v })[control] }];
+    });
+    const follow = fed.length ? { follow: knobs.follow(fed) } : {};
+    const { gain, ...velocity } = level(value);
+    return { gain, controls: { ...c.controls, ...velocity }, ...follow };
+  };
   const play = (hap: Hap, seconds: number, cps: number) => {
-    if (last?.hap === hap && last.seconds === seconds) return;
+    if (hap.context?.lino?.keys || (last?.hap === hap && last.seconds === seconds)) return;
     last = { hap, seconds };
     const notice = found.notice(); // why the notes stay silent
     if (notice) return warn('notice', notice);
     said.delete('notice'); // (the Device is back: if it goes again, the log says so again)
     if (found.state !== 'connected' || typeof hap.value !== 'object' || !hap.value) return;
-    let value = hap.value as Record<string, unknown>;
-    const feeding = knobs.feeding(value, hap.context); // (the sliders whose turns this note goes along with)
-    if (feeding.size) value = { ...value, ...Object.fromEntries([...feeding].map(([key, { slider }]) => [key, slider!.value])) };
+    const { value, feeding } = withSliders(hap);
     const at = timeOf(seconds);
     const down = ducks(value);
     if (at !== undefined) turnDown(at, down.ducks); // (as in Strudel, also if the note itself is silent)
@@ -358,32 +404,45 @@ export function load(
     const long = Number(hap.duration) / cps, duration = !drum ? long : value.clip == null ? 0 : Math.max(long, 0.001);
     const { part, sharing }: Place = drum ? { part: 0 } : parts.place(hap.context?.lino ?? {}, s.sound);
     if (sharing) {
-      warn(`part ${sharing}`, `No Part is left for ${sharing}: the Device has ${PARTS} synth Parts. It shares Part ${part}.`);
+      warn(`part ${sharing}`, shared(sharing, part));
     }
-    const c = controls(value, curve, s.sound, cps, feeding);
-    const sync = value.delaytime == null ? (Number.isFinite(Number(value.delaysync ?? SYNC)) ? Number(value.delaysync ?? SYNC) : SYNC) : undefined;
-    const [, block] = name(hap.context?.lino ?? {}, s.sound);
-    c.messages.push(...effects.note(block, c.controls, sync), ...down.messages);
-    for (const { key, message } of c.messages) warn(key, message);
+    const { gain, ...made } = dressed(hap, value, feeding, s, cps, down.messages);
     lastAt = Math.max(lastAt, at);
-    // The two factors of the level go apart if one of them can move, so that the other stays the note's own.
-    const level = (v: Record<string, unknown>) => (feeding.has('gain') || feeding.has('velocity') ? levels(v, curve) : { gain: s.gain });
-    const all = (v: Record<string, unknown>): Record<string, number> => ({ ...controls(v, curve, s.sound, cps, feeding).controls, ...level(v) });
-    const fed = [...feeding].flatMap(([key, { number }]): Fed[] => {
-      const control = movedBy(key, value);
-      if (!control || !(control in c.controls || control in level(value))) return [];
-      return [{ key, control, binding: number, at: (v) => all({ ...value, [key]: v })[control] }];
-    });
-    const follow = fed.length ? { follow: knobs.follow(fed) } : {};
-    const { gain, ...velocity } = level(value);
-    found.play({ at, part, sound: s.sound, pitch: s.pitch, duration, gain, controls: { ...c.controls, ...velocity }, ...follow });
+    found.play({ at, part, sound: s.sound, pitch: s.pitch, duration, gain, ...made });
     tempo(cps);
   };
+
+
+  /** The sounds that the lines with .keys() give to the Device's keys. */
+  const keys: Keys = new Keys((sources) => {
+    const cps = Number(page.strudelMirror.repl.scheduler.cps);
+    const all = sources.flatMap((source) => {
+      const { value, feeding } = withSliders(source);
+      const s = sound({ ...value, note: undefined, freq: undefined, octave: undefined }, curve, feeding.has('fmi'));
+      if ('missing' in s) warn(`sound ${s.missing}`, `The Device has no sound "${s.missing}": the keys do not get it.`);
+      if ('invalid' in s) warn(`invalid ${s.invalid}`, `"${s.invalid}" is not a level: the keys do not get that sound.`);
+      return 'sound' in s ? [{ source, line: source.context?.lino ?? {}, s, sound: s.sound, value, feeding }] : [];
+    });
+    const called = names(all);
+    if (all.length > SOUNDS) {
+      const out = called.slice(SOUNDS).map((name) => `"${name}"`).join(', ');
+      warn('keys', `The Device keeps ${SOUNDS} sounds of .keys(): ${out} is left out.`);
+    }
+    const kept = all.slice(0, SOUNDS);
+    const synths = kept.filter(({ sound }) => !isDrum(sound));
+    const places = parts.planKeys(synths);
+    return kept.map((one, k): KeysSound => {
+      const { part, sharing }: Place = places[synths.indexOf(one)] ?? { part: 0 };
+      if (sharing) warn(`part ${sharing}`, shared(sharing, part));
+      const { gain, ...made } = dressed(one.source, one.value, one.feeding, one.s, cps > 0 ? cps : 0.5);
+      return { part, name: called[k]!, sound: one.sound, ...made, controls: { gain, ...made.controls } };
+    });
+  }, (all) => found.keys(all));
 
   // The notes that play in the browser turn the Device's down too: every pattern that plays is listened to, whole.
   const listen = (hap: Hap, seconds: number) => {
     const value = hap.value as Record<string, unknown> | undefined;
-    if (typeof value !== 'object' || value?.duckorbit == null || hap.context?.lino?.sent || found.state !== 'connected') return;
+    if (typeof value !== 'object' || value?.duckorbit == null || hap.context?.lino?.sent || hap.context?.lino?.keys || found.state !== 'connected') return;
     const at = timeOf(seconds);
     if (at !== undefined) turnDown(at, ducks(value).ducks); // (what the Device does not play of it, the browser plays)
   };
@@ -393,6 +452,10 @@ export function load(
     const chosen = byHand(part);
     const line: Line = chosen ? { sent: true, part: chosen } : { sent: true };
     return this.withHap((hap) => note(hap, line)).onSchedule(play, true);
+  };
+  // Silent in the browser too: Strudel leaves a note to what onSchedule asks for.
+  patterns.keys = function () {
+    return this.withHap((hap) => note(hap, { keys: true })).onSchedule(() => {}, true);
   };
   lino[VERSION] = version;
   patterns.lino = lino;
@@ -418,7 +481,7 @@ export function load(
  */
 function turnSliders(
   page: SliderPage & Pick<Page, 'getControlName' | 'addEventListener'>, version: string, log: (message: string) => void,
-  send: { row(row: Row): boolean; knob(knobs: Knob[]): boolean },
+  send: { row(row: Row): boolean; knob(knobs: Knob[]): boolean }, evaluated: () => void,
 ) {
   let sliders: Sliders | undefined;
   let bindings: Bindings | undefined;
@@ -449,6 +512,7 @@ function turnSliders(
           knobs?.evaluated(started);
           held?.evaluated();
           rows?.evaluated();
+          evaluated();
         }),
         edited: (ours) => guarded(() => {
           bindings?.edited(ours);

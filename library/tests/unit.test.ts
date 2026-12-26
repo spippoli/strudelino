@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { isolateHistory } from '@codemirror/commands';
 import type { Device, State, Timed } from '../src/device.ts';
 import type { Duck } from '../src/ducks.ts';
-import type { Knob, PageState } from '../src/protocol.ts';
+import type { KeysSound, Knob, PageState } from '../src/protocol.ts';
 import type { Button, Hands } from '../src/front.ts';
 import { load as loadOn } from '../src/load.ts';
 import { editorPage } from './editor.ts';
@@ -13,7 +13,7 @@ import { editorPage } from './editor.ts';
 /** A Device in a fixed state, with the notice that state has. `played` keeps the notes it gets, and 'release' on stop. */
 const device = (state: State, notice?: string, played: (Timed | 'release')[] = [], set: [number, Record<string, number>][] = [], down: [number, Duck][] = [], turns: Knob[][] = []): Device => ({
   state, notice: () => notice, goodbye() {}, play: (note) => played.push(note), release: () => played.push('release'),
-  settings: (at, controls) => set.push([at, controls]), duck: (at, duck) => down.push([at, duck]), row: () => true, page: () => true, knob: (all) => (turns.push(all), true),
+  settings: (at, controls) => set.push([at, controls]), duck: (at, duck) => down.push([at, duck]), row: () => true, page: () => true, knob: (all) => (turns.push(all), true), keys: () => true,
 });
 const absent = device('absent', 'No Device is connected: lines with .lino() are silent.');
 const load = (page: object, version: string) => loadOn(page, version, () => absent);
@@ -722,7 +722,7 @@ test('a connected Device leaves the log alone', () => {
 test('the notice follows the Device: nothing while the Library looks, then why the lines are silent', () => {
   const { page, Pattern, log, evaluate, note } = fakePage();
   let now = device('looking');
-  loadOn(page, '1.0.0', () => ({ get state() { return now.state; }, notice: () => now.notice(), goodbye() {}, play() {}, settings() {}, duck() {}, row: () => true, page: () => true, knob: () => true, release() {} }));
+  loadOn(page, '1.0.0', () => ({ get state() { return now.state; }, notice: () => now.notice(), goodbye() {}, play() {}, settings() {}, duck() {}, row: () => true, page: () => true, knob: () => true, keys: () => true, release() {} }));
   const lino = line(Pattern);
   evaluate();
   note(lino);
@@ -740,7 +740,7 @@ test('a Device that goes is told once, also when the Blocks play on, and again i
   let warn!: (key: string, message: string) => void;
   loadOn(page, '1.0.0', (_page, w) => {
     warn = w;
-    return { get state() { return now.state; }, notice: () => now.notice(), goodbye() {}, play() {}, settings() {}, duck() {}, row: () => true, page: () => true, knob: () => true, release() {} };
+    return { get state() { return now.state; }, notice: () => now.notice(), goodbye() {}, play() {}, settings() {}, duck() {}, row: () => true, page: () => true, knob: () => true, keys: () => true, release() {} };
   });
   const lino = line(Pattern);
   evaluate();
@@ -1153,6 +1153,109 @@ test('a fifth line is named with its Part, once per evaluation', async () => {
     assert.equal(s.log.length, evaluation);
   }
   assert.equal(s.log[0], '[lino] No Part is left for "pad": the Device has 4 synth Parts. It shares Part 1.');
+});
+
+// --- .keys() ----------------------------------------------------------------------------------------------------
+
+/** A page whose code plays `blocks`: each with its name, the value of its note, and whether it ends with .keys(). */
+function forKeys(state: State = 'connected') {
+  const p = fakePage();
+  const played: Timed[] = [], given: KeysSound[][] = [];
+  let hands: Hands = {}, room = true;
+  loadOn(p.page, '1.0.0', (_page, _warn, h) => {
+    hands = h;
+    return { ...device(state, undefined, played), keys: (all) => (room && given.push(all), room) };
+  });
+  let joined: InstanceType<typeof p.Pattern>[] = [];
+  return {
+    ...p, played, given,
+    connected: () => hands.connected!(),
+    full: (is: boolean) => (room = !is),
+    async evaluate(...blocks: [name: string, value: object, how?: 'keys' | 'lino' | 'both'][]) {
+      p.programs.song = () => {
+        joined = blocks.map(([name, value, how = 'keys']) => {
+          const block = new p.Pattern();
+          block.haps = [{ value, duration: 1 }];
+          const made = how === 'keys' ? (block as any).keys() : how === 'lino' ? block.lino!() : (block as any).lino().keys().lino();
+          return made.withState((state: any) => ({ ...state, controls: { ...state.controls, id: name } }));
+        });
+        const stack = new p.Pattern();
+        stack.queryArc = () => joined.flatMap((block) => block.queryArc());
+        return stack;
+      };
+      await p.repl.evaluate('song');
+      await later();
+    },
+    /** plays a note of each Block, and says which of them the browser plays too */
+    play: () => joined.map((block) => (p.note(block), !block.dominant)),
+  };
+}
+const LEAD = { s: 'supersaw', cutoff: 2000, room: 0.4, gain: 0.5, note: 'c2' };
+
+test('a Block that ends with .keys() is silent, and is a sound for the keys', async () => {
+  const s = forKeys();
+  await s.evaluate(['bass', { s: 'sawtooth', note: 'a1' }, 'lino'], ['lead', LEAD], ['both', { s: 'sine' }, 'both']);
+  assert.deepEqual(s.given, [[
+    { part: 2, name: 'lead', sound: 'supersaw', controls: { gain: 0.5, lpf: 2000, room: 0.4 } },
+    { part: 3, name: 'both', sound: 'sine', controls: { gain: 0.8 } },
+  ]]);
+  assert.deepEqual(s.play(), [false, false, false]);
+  assert.deepEqual(s.played.map(({ part }) => part), [1]);
+  assert.deepEqual(s.log, []);
+});
+
+test('the sounds for the keys go when one changes, after each welcome, and when there is room', async () => {
+  const s = forKeys();
+  await s.evaluate(['lead', LEAD]);
+  await s.evaluate(['lead', LEAD]);
+  assert.equal(s.given.length, 1);
+  await s.evaluate(['lead', { ...LEAD, cutoff: 900 }]);
+  assert.equal(s.given.at(-1)![0]!.controls.lpf, 900);
+  s.connected();
+  assert.equal(s.given.length, 3);
+  s.full(true);
+  await s.evaluate();
+  assert.equal(s.given.length, 3);
+  s.full(false);
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  assert.deepEqual(s.given.slice(3), [[]], 'none is left, said once');
+});
+
+test('a mistake leaves the sounds of the keys as they are', async () => {
+  const s = forKeys();
+  await s.evaluate(['lead', LEAD]);
+  s.programs.wrong = () => { throw new Error('no'); };
+  await s.repl.evaluate('wrong');
+  await later();
+  assert.equal(s.given.length, 1);
+});
+
+test('drums for the keys play on the drum Part, and what the Device lacks is named', async () => {
+  const s = forKeys();
+  await s.evaluate(['kit', { s: 'bd', gain: 0.5 }], ['odd', { s: 'piano' }], ['loud', { s: 'sine', gain: 'x' }], ['lead', { s: 'sine', note: 'not a note' }]);
+  assert.deepEqual(s.given.at(-1)!.map(({ part, name, sound }) => [part, name, sound]), [[0, 'kit', 'bd'], [1, 'lead', 'sine']]);
+  assert.deepEqual(s.log, [
+    '[lino] The Device has no sound "piano": the keys do not get it.',
+    '[lino] "x" is not a level: the keys do not get that sound.',
+  ]);
+});
+
+test('the Device keeps four sounds for the keys: a fifth is named, and so is one that shares a Part', async () => {
+  const s = forKeys();
+  const sine = { s: 'sine' };
+  await s.evaluate(['bass', sine, 'lino'], ['a', sine], ['b', sine], ['c', sine], ['d', sine], ['e', sine]);
+  assert.deepEqual(s.given.at(-1)!.map(({ part, name }) => [part, name]), [[2, 'a'], [3, 'b'], [4, 'c'], [2, 'd']]);
+  assert.deepEqual([...s.log].sort(), [
+    '[lino] No Part is left for "d": the Device has 4 synth Parts. It shares Part 2.',
+    '[lino] The Device keeps 4 sounds of .keys(): "e" is left out.',
+  ]);
+});
+
+test('something else on the page that is called keys stops the Library, with a message', () => {
+  const { page, Pattern } = fakePage();
+  Object.assign(Pattern.prototype, { keys() {} });
+  assert.throws(() => load(page, '1.0.0'), /already uses the name \.keys\(\)/);
+  assert.equal(Pattern.prototype.lino, undefined);
 });
 
 test('.lino() with a Part that is not one stops the evaluation with a message', () => {

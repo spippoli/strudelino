@@ -885,6 +885,22 @@ No pattern receives them, and they never change your code.
   Before any code has played, they are a `sawtooth`.
 - They share the [notes that fit at once](#how-many-notes-at-once) with your patterns.
 
+**`.keys()` gives them a sound of their own**, that no pattern plays:
+
+```js
+bass: note("a1*4").s("sawtooth").lpf(600).lino()
+lead: s("supersaw").lpf(slider(2000, 100, 8000)).room(.4).keys()
+```
+
+- A Block that ends with `.keys()` is silent, on the FM-1 and in the browser. Its notes and rhythm do not count: the keys take the sound of
+  its first note, with all its controls.
+- The keys play it as soon as you evaluate, and the screen shows its label, such as `lead`. A `$:` Block shows its sound.
+- PRESETS has it after the Parts and the drums. If you choose something else, that stays when you evaluate again.
+- Its `slider()`s have knobs too, and a key that you are holding follows them.
+- Delete the Block, or mute it by hand with `_`, and the keys go back to what they played before.
+- With a drum in it, as in `kit: s("bd").bank("trance").keys()`, the keys play the drums of that Kit, all with those controls.
+- There can be up to four, on the Parts that your patterns leave free. When none is free, it shares one, and the log says so.
+
 ## 14. Messages in Strudel's log
 
 Each message appears once. The ones about notes, and about why the Device cannot play them, appear again at each
@@ -916,6 +932,8 @@ evaluation, while a Block with `.lino()` plays.
 | `The function given to setGainCurve() does not give a number ...` | Your gain curve fails: the levels are played without it. | Fix the function. |
 | `Strudel's gain curve cannot be read on this page ...` | strudel.cc changed, and `setGainCurve()` has no effect on the Device. The rest works. | Look for a newer version of Strudelino. |
 | `"x" is not a note: it is left out.` | A pitch, octave, gain or velocity that is not a number or a note name. | Fix the value. |
+| `The Device keeps 4 sounds of .keys(): "pad" is left out.` | More than four Blocks end with `.keys()`. | Remove or mute one. |
+| `The Device has no sound "gm_piano": the keys do not get it.` | A Block with `.keys()` uses a sound that the Device does not have. | Choose one of [these](#5-sounds). |
 | `No Part is left for "pad": the Device has 4 synth Parts. It shares Part 1.` | More than four lines play on the Device: see [Parts](#8-parts-a-place-for-each-block). | Nothing, or give two Blocks the same number, as in `.lino(2)`, to choose which ones share. |
 | `.lino() takes a Part from 1 to 4 ...` | The value is not one. | Give a number from 1 to 4, or nothing. |
 | `Too many notes at once for the Device: some are left out.` | More than 100 frames of notes in one second. | Play fewer notes at once. |

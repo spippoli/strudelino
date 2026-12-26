@@ -2,6 +2,7 @@
 // Which Part each line gets, evaluation after evaluation.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { names } from '../src/keys.ts';
 import { byHand, type Line, Parts } from '../src/parts.ts';
 
 /** A line from a short form: 'bass' or '$0' is its Block, ':' and a sound may follow, and '@2' a Part by hand. */
@@ -65,4 +66,31 @@ test('.lino() takes 1 to 4 or nothing', () => {
     assert.throws(() => byHand(wrong), (e: Error) =>
       e.message === `[lino] .lino() takes a Part from 1 to 4, such as .lino(2), or nothing: ${named} is not one.`);
   }
+});
+
+/** Evaluates `song`, and gives the Parts of its lines for the keys, written after '|'. */
+function withKeys(parts: Parts, song: string) {
+  const [lines, keys] = song.split('|').map((half) => half.trim().split(' ').filter(Boolean).map(read)) as [ReturnType<typeof read>[], ReturnType<typeof read>[]];
+  parts.plan(lines);
+  const own = parts.planKeys(keys).map(({ part, sharing }) => (sharing ? `${part} shared by ${sharing}` : part));
+  return [lines.map(({ line, sound }) => parts.place(line, sound).part), own];
+}
+
+for (const [what, ...songs] of [
+  ['take a Part that is free', ['bass lead | pad', [[1, 2], [3]]], ['bass lead | pad other', [[1, 2], [3, 4]]]],
+  ['share one when none is, and get one when it is', ['a b c d | pad', [[1, 2, 3, 4], ['1 shared by "pad"']]], ['a b d | pad', [[1, 2, 4], [3]]]],
+  ['give way to a new line of the patterns', ['a b | x y', [[1, 2], [3, 4]]], ['a b c | x y', [[1, 2, 3], ['3 shared by "x"', 4]]]],
+  ['leave a muted Block its Part, if they can', ['a b | x', [[1, 2], [3]]], ['b | x', [[2], [3]]], ['a b | x', [[1, 2], [3]]]],
+  ['play where the hand says', ['a b | pad@2', [[1, 2], [2]]]],
+] as [string, ...[string, unknown[]][]][]) {
+  test(`the lines for the keys ${what}`, () => {
+    const parts = new Parts();
+    for (const [song, expected] of songs) assert.deepEqual(withKeys(parts, song), expected, song);
+  });
+}
+
+test('the names of the sounds for the keys are the labels, or the sounds, and never the same twice', () => {
+  const named = (...all: string[]) => names(all.map(read));
+  assert.deepEqual(named('lead', 'Spad', '$0:supersaw', '$1:supersaw', '$2:supersaw'), ['lead', 'pad', 'supersaw', 'supersaw 2', 'supersaw 3']);
+  assert.deepEqual(named('averyveryverylongname', 'averyveryverylongother'), ['averyveryver', 'averyveryv 2']);
 });

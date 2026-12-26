@@ -5,8 +5,8 @@ import unittest
 
 import protocol
 import sound
-from protocol import bundle, goodbye, knob, release
-from test_link import Device, HELLO, SESSION
+from protocol import bundle, goodbye, keys_sounds, knob, release
+from test_link import Device, HELLO, of, SESSION
 from test_notes import a, ends, onsets, RATE, run, START_MS
 from test_simulator import BUILD, HERE
 
@@ -164,6 +164,40 @@ class Sound(unittest.TestCase):
         self.assertLessEqual(max(waits), 2 * BLOCK + 128, waits)   # (and the limiter's look ahead)
 
 
+class Own(unittest.TestCase):
+    """The sounds that the code gives to the keys alone, with .keys()."""
+
+    def heard(self, name, slots, keys=None, records=None, sent=()):
+        frames = [(START_MS + 50, f) for f in keys_sounds(SESSION, *slots)]
+        return play(name, records or [note(57, 0.1, gain=0.1)], keys or held(), sent=[*frames, *sent])
+
+    def test_a_key_plays_it_with_its_controls(self):
+        sounds = {"sound": "supersaw", "unison": 3, "spread": 0, "lpf": 900, "lpq": 5}
+        x = self.heard("own", [dict(name="lead", part=2, **{**STEADY, **sounds})])
+        y = play("own_pattern", [note(57, 0.5, at=KEY_MS, **sounds)], [])
+        self.assertAlmostEqual(loud(x, KEY_MS + 100), loud(y, KEY_MS + 100), delta=0.3)
+
+    def test_a_knob_moves_it_while_a_key_is_held_and_for_the_next(self):
+        lead = dict(name="lead", part=2, follow={"gain": 3}, **{**STEADY, "gain": 0.1})
+        keys = [*held(stop=KEY_MS + 400), *held(start=KEY_MS + 600, stop=KEY_MS + 900)]
+        x = self.heard("own_knob", [lead], keys, sent=[(KEY_MS + 150, bundle(SESSION, 1, knob(3, "gain", 0.4)))])
+        before, after, again = (loud(x, KEY_MS + at, 0.1) for at in (40, 250, 750))
+        self.assertAlmostEqual(after - before, 12.04, delta=0.3)
+        self.assertAlmostEqual(again - before, 12.04, delta=0.3)
+
+    def test_a_held_key_ends_its_note_after_the_sound_has_gone(self):
+        lead = dict(name="lead", part=2, **STEADY)
+        x = self.heard("own_goes", [lead], sent=[(KEY_MS + 200, f) for f in keys_sounds(SESSION)])
+        self.assertAlmostEqual(loud(x, KEY_MS + 100, 0.09), loud(x, KEY_MS + 350, 0.09), delta=0.1)
+        self.assertEqual(sound.peak(x[0][RATE * (KEY_MS + 560) // 1000:]), 0)
+
+    def test_with_drums_in_it_the_keys_play_the_drums_of_that_kit_with_those_controls(self):
+        x = self.heard("own_drums", [dict(name="kit", part=0, sound="bd", kit=3, gain=0.4, hpf=300)], held(WHITE[1], stop=KEY_MS + 20))
+        hit = protocol.note(4 * KEY_MS, 60, 0.0, part=0, sound="sd", kit=3, gain=0.4, hpf=300)
+        y = play("own_drums_pattern", [note(57, 0.1, gain=0.1), hit], [])
+        self.assertAlmostEqual(loud(x, KEY_MS, 0.3), loud(y, KEY_MS, 0.3), delta=0.3)
+
+
 class Goes(unittest.TestCase):
     """What ends the notes of a pattern does not end those under a finger."""
 
@@ -264,6 +298,63 @@ class Panel(unittest.TestCase):
         self.assertEqual(self.presets(1), "Part 3, pink")
         self.used(p1="square", p2="sine", p3="pulse")
         self.assertEqual(self.says(), "Part 3, pulse")
+
+    def own(self, *names, **more):
+        for frame in keys_sounds(SESSION, *(dict(name=name, **more) for name in names)):
+            self.device.send(frame)
+        self.device.run(20)
+        return self.says()
+
+    def test_a_sound_of_the_codes_own_is_chosen_when_it_appears_and_then_only_by_hand(self):
+        self.used(p0="bd", p2="fm")
+        self.assertEqual(self.own("lead"), "lead")
+        self.assertEqual(self.presets(-1), "Drums")
+        self.assertEqual(self.own("lead", lpf=500), "Drums", "evaluated again")
+        self.assertEqual(self.own("lead", "pad"), "pad", "a new one")
+        self.assertEqual([self.presets(-1) for _ in range(4)], ["lead", "Drums", "Part 2, fm", "Part 2, fm"])
+        self.assertEqual(self.presets(9), "pad")
+
+    def test_without_it_the_keys_go_back_to_what_they_played(self):
+        self.used(p1="square", p3="pink", p4="sine")
+        self.presets(1)
+        self.assertEqual(self.own("lead", "pad"), "lead")
+        self.assertEqual(self.own("pad"), "Part 3, pink")
+        self.assertEqual(self.own(), "Part 3, pink")
+        self.assertEqual(self.own("lead"), "lead")
+
+    def test_the_choice_follows_its_sound_when_others_come_and_go(self):
+        self.own("a", "b", "c")
+        self.assertEqual(self.presets(2), "c")
+        self.assertEqual(self.own("c", "a"), "c")
+        self.assertEqual(self.own("a", "c"), "c")
+        self.assertEqual(self.own("a"), "Part 1, sawtooth")
+
+    def test_the_sounds_of_the_examples_and_damaged_ones(self):
+        for name, frame, meaning in protocol.examples("to device", "keys"):
+            with self.subTest(name):
+                self.device.send(protocol.hello(0, 1, meaning["session"]))
+                self.device.run(20)
+                self.device.send(frame)
+                self.device.run(20)
+                self.assertEqual(self.says(), meaning["name"] if meaning["total"] else "Part 1, sawtooth")
+        fields = list(keys_sounds(SESSION, dict(name="lead", gain=0.5))[0][4:-2])
+        for short in fields[:4], fields[:7], fields[:9], fields[:10], fields[:-1]:   # (within the name, after it, within a control)
+            self.device.send(protocol.frame(protocol.KEYS, *short))
+        counters = of(self.device.run(1100), "status")[-1]["counters"]
+        self.assertEqual(counters["damaged"], 5)
+        self.assertEqual(self.says(), "Part 1, sawtooth")
+
+    def test_they_stay_without_a_page_and_do_not_move_the_choice_when_it_is_back(self):
+        self.used(p2="fm")
+        self.own("lead")
+        self.presets(-1)
+        self.device.send(goodbye(SESSION))
+        self.device.run(20)
+        self.assertEqual(self.presets(1), "lead")
+        self.presets(-1)
+        self.device.send(HELLO)
+        self.device.run(20)
+        self.assertEqual(self.own("lead"), "Part 2, fm")
 
     def test_the_octave_moves_and_comes_back(self):
         self.assertEqual(self.notes(), [57, 57])

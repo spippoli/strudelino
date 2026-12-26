@@ -29,6 +29,7 @@ const ANSWER = 0x03;
 const BUNDLE = 0x10;
 const SLIDER_ROW = 0x20;
 const PAGE_STATE = 0x21;
+const KEYS_SOUND = 0x22;
 const NOTE = 0x01;
 const DUCK = 0x02;
 const SETTINGS = 0x03;
@@ -158,13 +159,14 @@ const entries = (controls: Record<string, number>) => Object.entries(controls).f
   return [c.id, ...u14(KINDS[c.kind](value))];
 });
 
+const follows = (all: Follow[] = []) => all.flatMap((f) => [FOLLOW, CONTROLS[f.control]!.id, f.binding]);
+
 /** A note record: kind, length·2, payload. */
 export function note(n: Note): number[] {
   const controls = entries(n.controls ?? {});
-  const follow = (n.follow ?? []).flatMap((f) => [FOLLOW, CONTROLS[f.control]!.id, f.binding]);
   const payload = [
     n.part, ...u14(Math.round(n.time) & 16383), SOUNDS[n.sound], ...u14(KINDS.small(n.pitch)), ...u14(KINDS.time(n.duration)),
-    ...controls, ...follow,
+    ...controls, ...follows(n.follow),
   ];
   return [NOTE, ...u14(payload.length), ...payload];
 }
@@ -235,6 +237,24 @@ export const row = (session: number, r: Row) =>
     ...u14(session), r.row, Number(r.empty) + 2 * Number(r.soundOnly), r.group, r.groups, ...u14(r.position),
     ...text(r.name, ROW_TEXT), ...text(r.block, ROW_TEXT), ...text(r.value, ROW_VALUE),
   ]);
+
+/** A sound for the Device's keys (section 7). */
+export interface KeysSound {
+  /** The Part that plays it, 0 for the drums. */
+  part: number;
+  /** Shown on the screen, at most ROW_TEXT characters. */
+  name: string;
+  sound: SoundName;
+  controls: Record<string, number>;
+  /** The controls that a slider's Binding moves. */
+  follow?: Follow[];
+}
+
+/** One frame for each of the sounds, in their order, or one that says that there is none. */
+export const keysSounds = (session: number, all: KeysSound[]) =>
+  all.length ? all.map((s, slot) => frame(KEYS_SOUND, [
+    ...u14(session), all.length, slot, s.part, ...text(s.name, ROW_TEXT), SOUNDS[s.sound], ...entries(s.controls), ...follows(s.follow),
+  ])) : [frame(KEYS_SOUND, [...u14(session), 0])];
 
 /** How the page is (section 7), for the Device's lights. */
 export interface PageState {

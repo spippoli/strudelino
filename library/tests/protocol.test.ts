@@ -26,7 +26,7 @@ const noteBundles = () =>
   of('to device', 'bundle').filter((e) => e.meaning.records.every((r: any) => r.record === 'note' && !r.skipped));
 
 test('the examples hold every frame the Library uses', () => {
-  for (const type of ['hello', 'goodbye', 'answer', 'bundle', 'slider']) assert.ok(of('to device', type).length, type);
+  for (const type of ['hello', 'goodbye', 'answer', 'bundle', 'slider', 'page', 'keys']) assert.ok(of('to device', type).length, type);
   assert.ok(noteBundles().length >= 5, 'bundles of notes');
   for (const type of ['welcome', 'question', 'status', 'damaged']) assert.ok(of('to page', type).length, type);
 });
@@ -73,6 +73,22 @@ for (const e of of('to device', 'page')) {
     assert.deepEqual(protocol.pageState(session, state as protocol.PageState), bytes(e.bytes));
   });
 }
+
+for (const e of of('to device', 'keys')) {
+  test(`the Library writes: ${e.name}`, () => {
+    const { session, total, slot, ...own } = e.meaning;
+    const frames = protocol.keysSounds(session, total ? [own as protocol.KeysSound] : []);
+    assert.deepEqual(frames, [bytes(e.bytes)]);
+    assert.equal(slot ?? 0, 0);
+  });
+}
+
+test('each sound for the keys has a frame, which says how many there are', () => {
+  const own = { part: 1, sound: 'sine' as const, controls: {} };
+  const frames = protocol.keysSounds(1, [{ ...own, name: 'one' }, { ...own, name: 'a very long name' }]);
+  assert.deepEqual(frames.map((f) => [f[6], f[7]]), [[2, 0], [2, 1]]);
+  assert.equal(String.fromCharCode(...frames[1]!.slice(9, -3)), 'a very long \0');
+});
 
 test("a row's texts are cut to their places, and odd characters become ?", () => {
   const row = { row: 0, empty: false, soundOnly: false, group: 0, groups: 1, position: 16383, name: 'è\u{1F941}delayfeedback', block: '', value: '123456789' };

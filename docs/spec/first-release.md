@@ -204,6 +204,7 @@ errors in [its ticket](https://github.com/spippoli/strudelino/issues/23), and th
   gets from a shared pattern; lines without `.lino()` play in the browser as usual.
 - The notice is a bar above the code, in a place of its own: it never covers the code nor takes the keyboard, and it can be closed until the
   reason changes. If the page has no place for it, the log says it.
+- When the FM-1 that is connected runs another firmware, the notice names it, and links to how Strudelino is installed.
 - With more than one Device, the first is used, until it goes.
 
 ### 7. Installing and publishing
@@ -352,7 +353,8 @@ more, and no block was late in the densest songs, on one core and on two: the wo
 - One late block is counted at each start, before any sound. The cause is not known.
 
 **Stage 5**
-- Recognising an FM-1 that runs another firmware.
+- Recognising an FM-1 that runs another firmware: [settled](../research/telling-an-fm1-with-another-firmware.md) by the identity that each gives to
+  the update protocol. Not yet tried on an FM-1 with another firmware.
 - A suspended computer, and a tab that Chrome freezes or discards.
 
 **Stage 6**

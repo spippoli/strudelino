@@ -3,13 +3,15 @@
 // takes a place of its own in the page, so it covers nothing, and never the keyboard. A page where it finds no place has the log only.
 
 /** Why the Device is silent. The first are states of the session (device.ts). */
-export type Cause = 'unsupported' | 'refused' | 'failed' | 'absent' | 'silent' | 'mismatch' | 'replaced' | 'lost' | 'quiet' | 'strudel';
+export type Cause = 'unsupported' | 'refused' | 'failed' | 'absent' | 'silent' | 'mismatch' | 'replaced' | 'lost' | 'other' | 'quiet' | 'strudel';
 
 /** A cause, with what completes its text. */
 export interface Why {
   cause: Cause;
   /** for 'mismatch': what is to be updated */
   update?: 'firmware' | 'Library';
+  /** for 'other': what the FM-1 runs. undefined: an update that did not end */
+  firmware?: string;
 }
 
 /** Until there is a page that installs the firmware. */
@@ -21,7 +23,7 @@ interface Text {
 }
 const install = { text: 'How to install it', to: INSTALL };
 
-const TEXTS: Record<Exclude<Cause, 'mismatch'>, Text> = {
+const TEXTS: Record<Exclude<Cause, 'mismatch' | 'other'>, Text> = {
   unsupported: { text: 'This browser cannot reach the FM-1, as it has no Web MIDI. Use Chrome or Edge.' },
   refused: { text: "The FM-1 is silent: this site may not use MIDI devices. Allow them in the browser's site settings, then reload the page." },
   failed: { text: 'The FM-1 is silent: MIDI could not be opened. Close other programs that use the FM-1, then plug it in again or reload the page.' },
@@ -37,6 +39,11 @@ const TEXTS: Record<Exclude<Cause, 'mismatch'>, Text> = {
 };
 
 export function text(why: Why): Text {
+  if (why.cause === 'other') {
+    return why.firmware
+      ? { text: `The FM-1 runs ${why.firmware}, not Strudelino, so what plays on it is silent.`, link: install }
+      : { text: 'The FM-1 is silent: an update of its firmware did not end. Start the installation again.', link: install };
+  }
   if (why.cause !== 'mismatch') return TEXTS[why.cause];
   return why.update === 'firmware'
     ? { text: 'The FM-1 is silent: its firmware is too old for this version of Strudelino. Update the firmware.', link: { ...install, text: 'How to update it' } }

@@ -783,7 +783,8 @@ The Library follows the FM-1 for as long as the page is open. No reload is neede
 
 **The notice.** Whenever what your code sends to the FM-1 cannot be heard, a yellow bar above the code says why and what to do. It goes by itself when the
 FM-1 is back, or when your code no longer has anything for it. Its `×` closes it until there is another reason. Strudel's log
-[says the same](#14-messages-in-strudels-log), with more details.
+[says the same](#14-messages-in-strudels-log), with more details. An FM-1 with another firmware is recognised, if it says who it is, and the notice names what it
+runs. To find out, the Library asks MIDI devices that are named as an FM-1, once, and only when there is no Strudelino FM-1.
 
 **Two FM-1s:** only the first one plays, and the log says so. If you unplug it, the other takes over.
 
@@ -991,6 +992,8 @@ evaluation, while a Block with `.lino()` plays.
 | `Connected to the Device: ...` | The page has the Device. | Play. |
 | `The Device renders sound on one core: a reduced mode, with fewer notes at once and supersaws in mono.` | The FM-1's second core did not start, or failed while playing: see [one core](#one-core). | Nothing: it plays. Switching the FM-1 off and on tries both cores again. |
 | `No Device is connected: patterns with .lino() are silent. The Device is an FM-1 running Strudelino, on USB.` | No Strudelino FM-1 among the MIDI devices, or the cable was pulled. | Plug it in: the Library finds it by itself. |
+| `An FM-1 is connected, but it runs the official firmware (V16), not Strudelino.` / `... "J6" ...` / `... another firmware ...` | What the FM-1 answered when the Library asked. | [Install Strudelino](#2-the-firmware-on-the-fm-1). |
+| `An FM-1 is connected, but an update of its firmware did not end.` | The FM-1 is waiting for the rest of an installation. | Start the installation again, with the tool you used. |
 | `No Device is connected: an FM-1 was found but did not answer ... Is it running Strudelino?` | The MIDI device is there, but four hellos got no answer. | Check that the FM-1 runs Strudelino. It connects by itself once it answers. |
 | `No Device is connected: MIDI access was refused ...` | The MIDI permission was refused. | Allow MIDI devices for strudel.cc in Chrome's site settings, then reload. |
 | `No Device is connected: this browser has no Web MIDI ...` | The browser has no Web MIDI. | Use Chrome or Edge. |

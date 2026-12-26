@@ -49,8 +49,9 @@ F0 7D 55 type  fields...  check F7
 
 - `7D` is the non-commercial manufacturer id, and `55` is ours. `fm1-base` at the pinned commit `d79031f` uses
   `F0 7D 4C` (logs and remote control), `F0 7D 46 4C` (debugging), `F0 7D 53 52` (screen reader), `F0 00 32 45`
-  (the update loader's identity handshake), `F0 22 24 35` and frames that decode to `00 59` (update and backup). We
-  never send any of them, and the Device leaves them to the platform.
+  (the update loader's identity handshake), `F0 22 24 35` and frames that decode to `00 59` (update and backup). Our
+  frames are none of them, and the Device leaves them to the platform. While there is no Device, the Library sends the handshake's question, once, to ports that are
+  named as an FM-1, to say in the page [which firmware it runs](../docs/research/telling-an-fm1-with-another-firmware.md). It never sends the others.
 - `type` says what the frame is. Types `01` to `3F` go to the Device, `40` to `7F` go to the page.
 - `check` makes the sum of every byte from `type` to `check` a multiple of 128: `check = (128 - sum % 128) % 128`.
 - A frame is at most **240 bytes** from `F0` to `F7`, which fits in one 256-byte chunk of Chrome on Linux and well

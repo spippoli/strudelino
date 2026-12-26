@@ -3,12 +3,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Device, State, Timed } from '../src/device.ts';
+import type { Duck } from '../src/ducks.ts';
 import { load as loadOn } from '../src/load.ts';
 
 /** A Device in a fixed state, with the notice that state has. `played` keeps the notes it gets, and 'release' on stop. */
-const device = (state: State, notice?: string, played: (Timed | 'release')[] = [], set: [number, Record<string, number>][] = []): Device => ({
+const device = (state: State, notice?: string, played: (Timed | 'release')[] = [], set: [number, Record<string, number>][] = [], down: [number, Duck][] = []): Device => ({
   state, notice: () => notice, goodbye() {}, play: (note) => played.push(note), release: () => played.push('release'),
-  settings: (at, controls) => set.push([at, controls]),
+  settings: (at, controls) => set.push([at, controls]), duck: (at, duck) => down.push([at, duck]),
 });
 const absent = device('absent', 'No Device is connected: lines with .lino() are silent.');
 const load = (page: object, version: string) => loadOn(page, version, () => absent);
@@ -323,7 +324,7 @@ test('a connected Device leaves the log alone', () => {
 test('the notice follows the Device: nothing while the Library looks, then why the lines are silent', () => {
   const { page, Pattern, log, evaluate, note } = fakePage();
   let now = device('looking');
-  loadOn(page, '1.0.0', () => ({ get state() { return now.state; }, notice: () => now.notice(), goodbye() {}, play() {}, settings() {}, release() {} }));
+  loadOn(page, '1.0.0', () => ({ get state() { return now.state; }, notice: () => now.notice(), goodbye() {}, play() {}, settings() {}, duck() {}, release() {} }));
   const lino = line(Pattern);
   evaluate();
   note(lino);
@@ -341,7 +342,7 @@ test('a Device that goes is told once, also when the Blocks play on, and again i
   let warn!: (key: string, message: string) => void;
   loadOn(page, '1.0.0', (_page, w) => {
     warn = w;
-    return { get state() { return now.state; }, notice: () => now.notice(), goodbye() {}, play() {}, settings() {}, release() {} };
+    return { get state() { return now.state; }, notice: () => now.notice(), goodbye() {}, play() {}, settings() {}, duck() {}, release() {} };
   });
   const lino = line(Pattern);
   evaluate();
@@ -453,16 +454,57 @@ test('a control the Device does not play gives one message per name at each eval
   for (const evaluation of [1, 2]) {
     evaluate();
     for (let i = 0; i < 3; i++) {
-      note(lines[0]!, { value: { note: 'a2', s: 'sawtooth', duckdepth: 0.1 * i, vowel: 'a' }, duration: 1 });
-      note(lines[1]!, { value: { note: 'a2', s: 'sawtooth', duckdepth: 0.9, attack: 'slow' }, duration: 1 });
+      note(lines[0]!, { value: { note: 'a2', s: 'sawtooth', phaserrate: 0.1 * i, vowel: 'a' }, duration: 1 });
+      note(lines[1]!, { value: { note: 'a2', s: 'sawtooth', phaserrate: 0.9, attack: 'slow' }, duration: 1 });
     }
     assert.deepEqual(log.splice(0), [
-      '[lino] The Device does not play duckdepth yet: the notes play without it.',
+      '[lino] The Device does not play phaser: the notes play without it.',
       '[lino] The Device does not play vowel: the notes play without it.',
       '[lino] attack takes a number, not "slow": the notes play without it.',
     ]);
     assert.equal(played.length, 6 * evaluation);
   }
+});
+
+/** A page with a Device, and what it turns down: the time on the page's clock, and the orbit. */
+function ducking(state: State = 'connected') {
+  const all = fakePage();
+  const down: [number, Duck][] = [];
+  loadOn(all.page, '1.0.0', () => device(state, undefined, [], [], down));
+  return { ...all, down };
+}
+
+test('a kick turns down each orbit that it names, once, even with .lino() twice', () => {
+  const { Pattern, down, log, note } = ducking();
+  const kick = line(Pattern).lino!();
+  note(kick, { value: { s: 'bd', duckorbit: [2, 3], duckattack: 0.2, duckdepth: [1, 0.5] }, duration: 0.25 }, 2);
+  assert.deepEqual(down, [[2007, { orbit: 2, attack: 0.2, depth: 1 }], [2007, { orbit: 3, attack: 0.2, depth: 0.5 }]]);
+  note(kick, { value: { s: 'nothing', duckorbit: 2 }, duration: 0.25 }, 3); // (as in Strudel, also if its sound does not exist)
+  assert.deepEqual(down.slice(2), [[3007, { orbit: 2, attack: 0.1, depth: 1 }]]);
+  assert.equal(log.length, 1);
+});
+
+test('a note that plays in the browser turns the Device down too, at its time, and one with .lino() does it once', async () => {
+  const { Pattern, down, log, note, scheduler } = ducking();
+  const kick = { value: { s: 'bd', duckorbit: 2, duckonset: 0.1 }, duration: 0.25 };
+  await scheduler.setPattern(new Pattern());
+  const plays = scheduler.pattern as InstanceType<typeof Pattern>;
+  assert.equal(plays.dominant, false, 'it still plays in the browser');
+  note(plays, kick, 2);
+  note(plays, { value: { s: 'bd' }, duration: 0.25 }, 3);
+  note(plays, { value: 'bd', duration: 0.25 }, 3);
+  assert.deepEqual(down.splice(0), [[2007, { orbit: 2, attack: 0.1, depth: 1 }]]);
+  assert.deepEqual(log, [], 'what the Device does not play of it, the browser plays');
+  await scheduler.setPattern(line(Pattern));
+  note(scheduler.pattern as typeof plays, kick, 4);
+  assert.deepEqual(down, [[4007, { orbit: 2, attack: 0.1, depth: 1 }]]);
+});
+
+test('without a Device the notes of the browser say and send nothing', async () => {
+  const { Pattern, down, log, note, scheduler } = ducking('absent');
+  await scheduler.setPattern(new Pattern());
+  note(scheduler.pattern as InstanceType<typeof Pattern>, { value: { s: 'bd', duckorbit: 2 }, duration: 0.25 });
+  assert.deepEqual([down, log], [[], []]);
 });
 
 test("the page's gain curve acts on gain, velocity and postgain one by one, also when it changes", () => {

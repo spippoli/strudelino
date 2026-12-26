@@ -21,6 +21,7 @@
 #include "space.c"
 #include "delay.c"
 #include "reverb.c"
+#include "duck.c"
 #include "mix.c"
 #include "cores.c"
 #include "undo.c"

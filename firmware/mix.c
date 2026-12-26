@@ -10,6 +10,7 @@ struct place {
     float send[SENDS];                   /* and what each effect gets, which is mono: pan does not move it */
     float both;                          /* of the two sides of a stereo sound, so that it gets as much as from a mono one */
     uint8_t sends;                       /* a mask: which effects get any */
+    uint8_t orbit;                       /* what turns it down (duck.c) */
 };
 
 struct mix_bus {                         /* the notes of one Part with one place, a value a frame. Zero between them */
@@ -24,6 +25,7 @@ struct desk {
     float sends[SENDS][APP_BLOCK];       /* for the effects that run in this block (block.effects in notes.c) */
     struct mix_bus mix;
     struct fuzz_bus fuzz[PARTS];         /* its notes of the Parts with a fuzz */
+    float duck[APP_BLOCK];               /* how much an orbit is turned down, while it is used */
     float lines[REVERB_LINES][LINE_SPAN];   /* the reverb's, while it works: nobody reads them after */
 #ifdef PLAT_HOST
     uint32_t spent[APP_BLOCK];           /* what each frame of its share really cost by costs.c, counted where the sound is */
@@ -106,9 +108,9 @@ static void pan_sides(struct place *p, float pan, float spread)
 static float both_sides(float spread) { return 1.0f / fm_sqrtf(2.0f + 2.0f * fm_sqrtf(1.0f - spread * spread)); }
 
 /* spread: a stereo sound's. send: how much of the note each effect gets */
-static struct place place_for(float pan, int sides, float spread, const float *send)
+static struct place place_for(float pan, int sides, float spread, const float *send, float orbit)
 {
-    struct place p = {0};
+    struct place p = {.orbit = (uint8_t)fm_minf(orbit, 255.0f)};   /* (a record can only name those up to 127) */
     uint32_t e;
     for (e = 0; e < SENDS; e++)
         p.send[e] = send[e], p.sends |= (uint8_t)((send[e] > 0.0f) << e);
@@ -126,16 +128,19 @@ static int same_place(const struct place *a, const struct place *b)
     for (e = 0; e < SENDS; e++)
         if (a->send[e] != b->send[e])
             return 0;
-    return a->both == b->both && a->left == b->left && a->right == b->right && a->own[0] == b->own[0] && a->own[1] == b->own[1] &&
+    return a->orbit == b->orbit && a->both == b->both && a->left == b->left && a->right == b->right && a->own[0] == b->own[0] && a->own[1] == b->own[1] &&
            a->other[0] == b->other[0] && a->other[1] == b->other[1];
 }
 
 /* --------------------------------------------------------- audio interrupt --- */
-/* what a way into the mix costs: once for the notes that share it */
-static inline uint32_t way_cost(const struct place *p, int wide)
+/* What a way into the mix costs: once for the notes that share it. ducked: its orbit is turned down, or can be. */
+static inline uint32_t way_cost(const struct place *p, int wide, int ducked)
 {
-    return (wide ? COST_MIX_WIDE : COST_MIX) + (p->sends ? sends_cost(p->sends) : 0u);
+    return (wide ? COST_MIX_WIDE : COST_MIX) + (p->sends ? sends_cost(p->sends) : 0u) + (ducked ? COST_DUCK : 0u);
 }
+
+/* and in this block */
+static uint32_t way_costs(const struct place *p, int wide) { return way_cost(p, wide, duck_of(p->orbit) != 0); }
 
 /* n frames of a note into the bus, from frame `at` on: x alone in mono, else its left side and y its right one. wide: how
  * stereo it is at the first, and widen by a frame. On its way between mono and stereo it goes into the mix by itself. */
@@ -146,16 +151,21 @@ static void mix_note(struct desk *d, const struct place *p, const float *x, cons
     uint32_t k, e;
     if (!y) {
         b->has_mono = 1;
-        spend_once(d, at, n, SHARED_MONO, way_cost(p, 0));
+        spend_once(d, at, n, SHARED_MONO, way_costs(p, 0));
         for (k = 0; k < n; k++)
             b->mono[at + k] += x[k] * levels[k];
     } else if (wide == 1.0f && widen == 0.0f) {
         b->has_sides = 1;
-        spend_once(d, at, n, SHARED_SIDES, way_cost(p, 1));
+        spend_once(d, at, n, SHARED_SIDES, way_costs(p, 1));
         for (k = 0; k < n; k++)
             b->sides[0][at + k] += x[k] * levels[k], b->sides[1][at + k] += y[k] * levels[k];
     } else {
-        spend(d, at, n, way_cost(p, 1));
+        spend(d, at, n, way_costs(p, 1));
+        if (duck_levels(p->orbit, at, n, d->duck)) {
+            for (k = 0; k < n; k++)
+                d->duck[k] *= levels[k];
+            levels = d->duck;
+        }
         for (k = 0; k < n; k++) {        /* (also between their levels) */
             float l = x[k] * levels[k], r = y[k] * levels[k], w = wide + widen * (float)k;
             d->left[at + k] += l * (p->left + (p->own[0] - p->left) * w) + r * p->other[0] * w;
@@ -168,11 +178,17 @@ static void mix_note(struct desk *d, const struct place *p, const float *x, cons
     }
 }
 
-/* the bus to its place, in left and right and in what the effects get, and empty again */
+/* the bus to its place, in left and right and in what the effects get, as its orbit is turned down, and empty again */
 static void mix_out(struct desk *d, const struct place *p, float *left, float *right, uint32_t frames)
 {
     struct mix_bus *b = &d->mix;
     uint32_t i, e;
+    if (duck_levels(p->orbit, 0, frames, d->duck)) {
+        for (i = 0; b->has_mono && i < frames; i++)
+            b->mono[i] *= d->duck[i];
+        for (i = 0; b->has_sides && i < frames; i++)
+            b->sides[0][i] *= d->duck[i], b->sides[1][i] *= d->duck[i];
+    }
     for (e = 0; e < SENDS && p->sends; e++) {
         float *to = d->sends[e], send = p->send[e], both = send * p->both;
         if (b->has_mono)

@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 
 from device import device, FIRMWARE
-from protocol import note
+from protocol import duck, note
 
 TABLE = {name: (int(cost), how) for name, cost, how in
          re.findall(r"^    X\((\w+), (\d+), (MEASURED|ESTIMATED)\)", (FIRMWARE / "costs.c").read_text(), re.M)}
@@ -41,14 +41,14 @@ class Bench:
         d.wait(3.5 if "cr" in sounds else 1)   # (the last ones ring on)
         return r
 
-    def measure(self, notes, name="", secs=0.8):
-        """The average load while these notes sound: a list of controls, one for each."""
+    def measure(self, notes, name="", secs=0.8, more=lambda at: []):
+        """The average load while these notes sound: a list of controls, one for each. more: other records, from when they start."""
         d = self.d
         at = d.ticks(0.35)
         long = secs + 0.9
         return self.measured([note(at, c.get("pitch", 45 + k), long, c.get("gain", 0.03), c.get("part", 1), c.get("sound", "sawtooth"),
                      **{**SILENT, "attack": 0.01, "sustain": 1, "release": 0.01,
-                        **{n: v for n, v in c.items() if n not in ("pitch", "gain", "part", "sound")}}) for k, c in enumerate(notes)],
+                        **{n: v for n, v in c.items() if n not in ("pitch", "gain", "part", "sound")}}) for k, c in enumerate(notes)] + more(at),
                              at, name, secs, long)
 
     def measured(self, notes, at, name, secs, long):
@@ -126,6 +126,8 @@ def costs(b):
     together, apart = (b.measure([{"pan": k / 16 if own else 0.3} for k in range(16)], "mix")["avg"] for own in (0, 1))
     mix = (apart - together) / 15
     row("a way into the mix", mix, ("MIX", 1))
+    down = b.measure([{"pan": k / 16, "orbit": 2} for k in range(16)], "duck", more=lambda at: [duck(at + 100, 2, 3)])["avg"]
+    row("an orbit that is turned down, for a way", (down - apart) / 16, ("DUCK", 1))
     d.switch("delay_move", 16383)        # (so that it goes on for as long as the measure)
     sent, all_sent = (b.measure([{"pan": k / 16, "delay": 0.01 if k < n else 0} for k in range(16)], "sends")["avg"] - apart for n in (1, 16))
     send = (all_sent - sent) / 15

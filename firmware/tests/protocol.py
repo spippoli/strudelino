@@ -112,6 +112,12 @@ def settings(time, **controls):
     return [0x03, *u14(len(body)), *body]
 
 
+def duck(time, orbit, attack=0.1, depth=1):
+    """a duck record, timed: section 7"""
+    payload = u14(time & 16383) + [orbit] + u14(KINDS["time"](attack)) + u14(KINDS["level"](depth))
+    return [0x02] + u14(len(payload)) + payload
+
+
 def release():
     return [RELEASE, 0, 0]
 

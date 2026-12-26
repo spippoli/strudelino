@@ -50,6 +50,7 @@
     X(MIX, 60, MEASURED)          /* level and pan into the mix: once for the notes of a Part with the same pan */ \
     X(MIX_WIDE, 70, MEASURED)     /* the same in stereo */ \
     X(SEND, 25, ESTIMATED)        /* what those notes, or a Part's fuzz, send to an effect */ \
+    X(DUCK, 20, ESTIMATED)        /* an orbit that is turned down, for each way into the mix of its notes, and for a fuzz: the budget always counts it */ \
     X(DELAY, 250, ESTIMATED)      /* while it runs */ \
     X(DELAY_MOVE, 80, ESTIMATED)  /* its second place while it goes over to a new time: the budget always counts it */ \
     X(REVERB, 600, ESTIMATED)     /* while it runs (the delay, one of four lines and the limiter: 780 in the prototype of issue 30) */
@@ -89,7 +90,7 @@ static uint32_t effects_cost(uint32_t mask, int two)
 /* the dearest voice, with its own way into the mix */
 #define COST_MOST ((uint32_t)COST_VOICE + SAWS * (COST_SAWTOOTH + COST_SLID_WAVE) + COST_SIDES + COST_SLIDE + COST_VIBRATO + \
                    COST_LOWPASS_ENV + 2u * (COST_LADDER + COST_HIGHPASS + COST_BANDPASS + COST_DISTORT + 2u * COST_TWICE + \
-                   3u * COST_CLIP) + COST_MIX_WIDE + SENDS * COST_SEND)
+                   3u * COST_CLIP) + COST_MIX_WIDE + SENDS * COST_SEND + COST_DUCK)
 
 static const uint16_t wave_cost[WAVES] = {
     [W_SAWTOOTH] = COST_SAWTOOTH, [W_SUPERSAW] = COST_SAWTOOTH, [W_TRIANGLE] = COST_TRIANGLE, [W_SQUARE] = COST_PULSE,

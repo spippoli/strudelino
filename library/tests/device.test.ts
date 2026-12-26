@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { connect, FIXED_LATENCY_MS, type Options } from '../src/device.ts';
-import { COUNTERS, settings } from '../src/protocol.ts';
+import { COUNTERS, KINDS, settings } from '../src/protocol.ts';
 import { FakeDevice, write } from './fake-device.ts';
 
 const SESSION = 4660;
@@ -208,6 +208,19 @@ test('controls of the whole Device go with the notes, at their time', async (t) 
   const [frame] = fake.frames(0x10);
   const record = settings(ticks(600), { delaytime: 0.25 });
   assert.deepEqual([...frame!.subarray(-2 - record.length, -2)], record);
+});
+
+test('what turns an orbit down goes with the notes, at its time, and a stop drops it with them', async (t) => {
+  const { fake, device } = await playing(t);
+  device.play({ at: 500, part: 0, sound: 'bd', pitch: 0, duration: 0, gain: 0.8 });
+  device.duck(500, { orbit: 2, attack: 0.2, depth: 0.5 });
+  await pass();
+  const [frame] = fake.bundles();
+  assert.deepEqual(frame!.ducks, [{ time: frame!.notes[0]!.time, orbit: 2, attack: KINDS.time(0.2), depth: KINDS.level(0.5) }]);
+  device.duck(900, { orbit: 2, attack: 0.2, depth: 0.5 });
+  device.release();
+  await pass();
+  assert.deepEqual(fake.bundles().slice(1).map((b) => [b.ducks.length, b.releases]), [[0, 1]]);
 });
 
 test('notes that do not fit in one frame go in several, each at most 240 bytes', async (t) => {

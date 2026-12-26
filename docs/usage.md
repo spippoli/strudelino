@@ -561,22 +561,55 @@ note("a3 ~ ~ e4 ~ ~ c4 ~").s("square").decay(.1).sustain(0).delay(.5).room(.4).r
 - With `fuzz` the send belongs to the Part, and the reverb goes on after stop, as the delay.
 - `roomlp`, `roomdim`, `roomfade` and `ir` have no effect.
 
-### Other controls
+### Ducking
 
-The Device plays no other control yet, such as `duckorbit`. The note plays without it, and the log says so
-once for each name at each evaluation:
+At each hit of a kick the other Blocks can go down and come back, as with a sidechain compressor. Give those Blocks an
+`orbit`, which is only a number, and name it in the kick's `duckorbit`:
 
 ```js
-note("a1*8").s("sawtooth").duckdepth(.5).vowel("a").lino()
+$: s("bd*4").duckorbit(2).duckattack(.3).lino()
+$: note("[a2,c3,e3]").s("supersaw").lpf(1500).orbit(2).lino()
+```
+
+`"2:3"` names two orbits, and the other controls can then have a number for each. The kick can also play in the browser:
+
+```js
+$: s("bd*4").duckorbit("2:3").duckattack(".4:.2").duckdepth("1:.3")
+$: note("a1*8").s("sawtooth").lpf(600).fuzz(.4).orbit(2).lino()
+$: note("a4 c5 e5 g5").s("square").delay(.4).orbit(3).lino()
+```
+
+| Control | What it sets | Without it |
+|---|---|--:|
+| `orbit` | on the notes that go down: their number, from 0 to 127 | 1 |
+| `duckorbit`, or `duck` | on the kick: the orbits that go down when it plays | none |
+| `duckdepth` | how far down, from 0, not at all, to 1, almost to silence | 1 |
+| `duckattack`, or `duckatt` | the seconds to come back | 0.1 |
+
+- They go down as in Strudel: within the 10 ms before the hit, so that all of it is heard, and back in a straight line of dB.
+  A hit that comes before they are back starts from where they are.
+- **Every note of the orbit goes down**, on any Part, drums too. A note without `orbit` is of orbit 1: `duckorbit(1)` turns down
+  every Block that does not say another one, the kick's own too.
+- What those notes send to the [delay](#delay) and the [reverb](#reverb) goes down with them. Repeats and tails that already sound do
+  not, while in Strudel they do: the Device has one delay and one reverb for all the orbits.
+- With [`fuzz`](#fuzz) the whole Part goes down by the `orbit` of its latest note.
+- **It works one way only**: a Block in the browser turns the Device's notes down, and one with `.lino()` never turns down what plays in the
+  browser. To duck both, let the kick play in the browser.
+- When the kick plays in the browser and only the Device's notes have the orbit that it names, Strudel's log says at each hit `duck target orbit 2
+  does not exist`. It is right about the browser, and the Device's notes go down all the same.
+- At most 8 orbits are down at once. `duckonset` is not played on the Device.
+
+### Other controls
+
+The Device plays no other control. The note plays without it, and the log says so once for each name at each evaluation:
+
+```js
+note("a1*8").s("sawtooth").vowel("a").lino()
 ```
 
 ```text
-[lino] The Device does not play duckdepth yet: the notes play without it.
 [lino] The Device does not play vowel: the notes play without it.
 ```
-
-"Yet" marks what the [first release](spec/first-release.md#2-controls-a-pattern-can-use) will play. `orbit`
-gives no message, although it does nothing yet.
 
 ### How many notes at once
 
@@ -775,7 +808,7 @@ evaluation, while a Block with `.lino()` plays.
 | `Another page has the Device ...` | Another tab took the Device. | Reload this page to take it back. |
 | `The Device speaks protocol X (firmware Y) and Strudelino Z speaks W: update ...` | Firmware and Library do not speak the same protocol. Nothing is sent. | Update the side the message names. |
 | `The Device has no sound "gm_piano": its notes are silent.` | A Block with `.lino()` uses a sound that the Device does not have. | Choose one of [these](#5-sounds). |
-| `The Device does not play duckdepth yet: the notes play without it.` / `... does not play vowel: ...` | A control that the Device does not have, yet or at all. | Nothing: see [other controls](#other-controls). |
+| `The Device does not play vowel: the notes play without it.` | A control that the Device does not have. | Nothing: see [other controls](#other-controls). |
 | `The Device does not play note on drums: the hits play without it.` | A control that other sounds have, on a [drum](#drums). | Nothing, or remove it. For `fuzz`, use `distort`. |
 | `The Device has no Kit "RolandTR909": its drums play with techno.` | A `bank` that is not one of the Device's Kits. | Nothing, or remove it. |
 | `The Device plays at most 7 oscillators: notes with a higher unison play with 7.` | A `unison` above 7. | Nothing, or lower it. |
@@ -817,8 +850,8 @@ If the check fails, nothing is said.
 
 ## 16. Limits today
 
-- The basic synth sounds, supersaws, FM and drums only, with level, envelope, pan, the filters, distortion, fuzz, delay, reverb
-  and the controls of [sounds](#5-sounds): no ducking yet.
+- The basic synth sounds, supersaws, FM and drums only, with level, envelope, pan, the filters, distortion, fuzz, delay, reverb,
+  [ducking](#ducking) and the controls of [sounds](#5-sounds).
 - From about 4 to 44 notes at once, by [what each one uses](#how-many-notes-at-once).
 - The FM-1's knobs, buttons and screen do not act on the code yet, and its keys play only their own sawtooth.
 - No release: the firmware is installed with the developers' tools, and the only published Library is a trial.

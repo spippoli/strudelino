@@ -9,7 +9,7 @@ import unittest
 import protocol
 import sound
 from protocol import bundle, example
-from test_budget import ALWAYS, COSTS, MIX
+from test_budget import ALWAYS, COSTS, WAY
 from test_link import SESSION
 from test_notes import BUILD, LOWEST, RATE, START_MS, a, run
 
@@ -241,7 +241,7 @@ class NoClicks(unittest.TestCase):
                 held = [note(LOWEST, 0.6, 0.1, **controls(taken)) for _ in range(8)]
                 ninth = protocol.note(2000 + 300 * TICKS, LOWEST, 0.2, 0.001, drift=0, **controls(taking))
                 each = COSTS["VOICE"] + COSTS["TRIANGLE"] + (0 if taken is None else COSTS["DISTORT"] + COSTS["TWICE"] + COSTS["CLIP"])
-                full = [(100, f"ceiling {ALWAYS + MIX + 8 * each}")]   # for the eight
+                full = [(100, f"ceiling {ALWAYS + WAY + 8 * each}")]   # for the eight
                 x = play(f"taken_{taken}_{taking}", [*held, ninth], 500, during=full)
                 alone = play(f"not_taken_{taken}", held, 500, during=full)
                 at = RATE * 300 // 1000

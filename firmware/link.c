@@ -31,6 +31,7 @@ enum { R_NOTE = 0x01, R_DUCK = 0x02, R_SETTINGS = 0x03, R_KNOB = 0x04, R_RELEASE
 static int notes_wait(uint32_t clock, int at_once, uint32_t part, uint8_t wave, float pitch, float duration,
                       const struct controls *c);
 static int settings_wait(uint32_t clock, int at_once, const struct controls *c);
+static int duck_wait(uint32_t clock, int at_once, uint32_t orbit, float attack, float depth);
 static void notes_release(void);
 static void lowpass_knob(uint32_t binding, float hz);   /* lowpass.c's */
 static uint32_t cores_working(void);     /* cores.c's */
@@ -450,6 +451,16 @@ static void settings(const uint8_t *p, uint32_t length)
         counters[C_FULL]++;
 }
 
+/* A duck record (section 7): an orbit goes down at its time, and comes back. */
+static void duck(const uint8_t *p)
+{
+    uint32_t clock;
+    int at_once;
+    if (due_at(get14(p), &clock, &at_once) &&
+        !duck_wait(clock, at_once, p[2], from_kind(K_TIME, get14(p + 3)), from_kind(K_LEVEL, get14(p + 5))))
+        counters[C_FULL]++;
+}
+
 /* A knob record (section 7): only lpf follows one yet, and the others play as their notes said. */
 static void knob(const uint8_t *p)
 {
@@ -489,7 +500,8 @@ static void bundle(const uint8_t *p, uint32_t n)
             settings(r, length);
             break;
         case R_DUCK:
-            break;                       /* known, and acted on from later stages */
+            duck(r);
+            break;
         default:
             counters[C_SKIPPED]++;
             break;

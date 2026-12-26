@@ -2,8 +2,9 @@
 // The controls of a note's value, as Strudel's patterns give them, into the ones the Device plays, in the units of
 // protocol/protocol.md (section 8): Strudel's rules for level, pan and envelope (superdough.mjs and getADSRValues in
 // helpers.mjs, superdough). Aliases and colon forms need nothing here: Strudel has turned them into these names.
-// To play one more control: a rule in PLAYED, and its name out of PLANNED.
+// To play one more control: a rule in PLAYED.
 
+import { DUCKING, LAST_ORBIT } from './ducks.ts';
 import { LONGEST, SYNC } from './effects.ts';
 import { isDrum } from './notes.ts';
 import type { SoundName } from './protocol.ts';
@@ -55,6 +56,11 @@ const PLAYED: readonly Rule[] = [
   {
     from: ['pan'], // (0.5 too: the centre is 3 dB below no pan)
     to: ([pan]) => (pan === undefined ? undefined : { pan }),
+    drums: 'too',
+  },
+  {
+    from: ['orbit'], // (it only says what turns the note down: ducks.ts. Strudel's default is 1)
+    to: ([orbit = 1]) => (orbit === 1 ? undefined : { orbit: Math.min(LAST_ORBIT, Math.max(0, Math.round(orbit))) }),
     drums: 'too',
   },
   {
@@ -216,22 +222,19 @@ const names = (list: string) => new Map(list.split(/\s+/).map((entry) => {
   return [key!, name!];
 }));
 
-/** Controls the Device will play (docs/spec/first-release.md, section 2), but does not yet. */
-const PLANNED = names('duckorbit duckattack duckdepth');
-
 /** Other controls whose name in a note's value is not the one people write: played, or never. */
 const RENAMED = names('fmi:fm cutoff:lpf resonance:lpq hcutoff:hpf hresonance:hpq bandf:bpf bandq:bpq phaserrate:phaser');
 
 /**
- * What a note's value holds besides controls of its sound: what the rest of the Library reads (note, s, gain, clip...),
+ * What a note's value holds besides controls of its sound: what the rest of the Library reads (note, s, gain, clip, duckorbit...),
  * where the browser sends the sound, how notes are chosen and drawn, and what is for MIDI and OSC.
  */
 const NOT_SOUND = new Set(
-  ('s note freq octave gain velocity clip duration bank orbit cps ' +
+  ('s note freq octave gain velocity clip duration bank cps ' +
     'channels channel bus analyze fft color label activeLabel markcss id uid value val ' +
     'chord dictionary anchor offset octaves mode degree mtranspose ctranspose harmonic stepsPerOctave ' +
     'midichan midimap midiport midicmd midibend miditouch polyTouch ccn ccv ctlNum nrpnn nrpv progNum sysexid sysexdata ' +
-    'oschost oscport songPtr hours minutes seconds frames frameRate').split(' '),
+    'oschost oscport songPtr hours minutes seconds frames frameRate').split(' ').concat(DUCKING),
 );
 
 /** A message for Strudel's log, once for each key at each evaluation. */
@@ -326,9 +329,8 @@ export function controls(value: Record<string, unknown>, curve: Curve = linear, 
   for (const [key, v] of Object.entries(value)) {
     if (v === undefined || v === null || RULED.has(key) || NOT_SOUND.has(key) || /^[_^]/.test(key)) continue;
     if (key === 'n' && !Number(v)) continue; // (n is a number of harmonics here, and 0 is none: scale() takes its own n away)
-    const planned = PLANNED.get(key);
-    const name = planned ?? RENAMED.get(key) ?? key;
-    messages.push({ key: `control ${name}`, message: `The Device does not play ${name}${planned ? ' yet' : ''}: the notes play without it.` });
+    const name = RENAMED.get(key) ?? key;
+    messages.push({ key: `control ${name}`, message: `The Device does not play ${name}: the notes play without it.` });
   }
   return { controls: played, messages };
 }

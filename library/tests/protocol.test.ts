@@ -58,6 +58,14 @@ test('the Library writes: the delay time without a note, after a change of tempo
   assert.deepEqual(protocol.bundle(session, seq, records.map((r: any) => protocol.settings(r.time, r.controls))), bytes(e.bytes));
 });
 
+test('the Library writes: a kick ducks orbits 2 and 3', () => {
+  const e = examples.find((x) => x.name === 'a kick ducks orbits 2 and 3');
+  assert.ok(e, 'the example exists');
+  const { session, seq, records: [kick, ...down] } = e.meaning;
+  const records = [protocol.note(kick), ...down.map((r: any) => protocol.duck(r.time, r.orbit, r.attack, r.depth))];
+  assert.deepEqual(protocol.bundle(session, seq, records), bytes(e.bytes));
+});
+
 test('the Library writes: the release on stop', () => {
   const e = examples.find((x) => kind(x) === 'bundle' && x.meaning.records.length === 1 && x.meaning.records[0].record === 'release');
   assert.ok(e, 'the examples hold a bundle with only a release');

@@ -42,6 +42,7 @@ export interface BundleNote {
 export function readBundle(d: ArrayLike<number>) {
   let releases = 0;
   const notes: BundleNote[] = [];
+  const ducks: { time: number; orbit: number; attack: number; depth: number }[] = [];
   for (let i = 7; i < d.length - 2;) {
     const length = (d[i + 1]! << 7) | d[i + 2]!;
     const p = Array.from({ length }, (_, k) => d[i + 3 + k]!);
@@ -51,10 +52,11 @@ export function readBundle(d: ArrayLike<number>) {
         controls: p.slice(8),
       });
     }
+    if (d[i] === 0x02) ducks.push({ time: (p[0]! << 7) | p[1]!, orbit: p[2]!, attack: (p[3]! << 7) | p[4]!, depth: (p[5]! << 7) | p[6]! });
     if (d[i] === 0x05) releases++;
     i += 3 + length;
   }
-  return { seq: d[6]!, size: d.length, notes, releases };
+  return { seq: d[6]!, size: d.length, notes, ducks, releases };
 }
 
 export interface FakeOptions {

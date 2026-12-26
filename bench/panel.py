@@ -6,7 +6,7 @@ quiet sine. Close Strudel's tab first.
         asks for every button, encoder and key in turn, and says what came. What does not come in 30 s is told as missing
     ... panel.py clicks OUT [--secs 20]
         with the whole screen drawn at every frame (the switch `redraw`): asks for 20 clicks counted by hand, then for all knobs turned
-        fast. How many clicks came, in how many messages, and whether any was lost on the way
+        fast, and once more without the redraws. How many clicks came, in how many messages, and whether any was lost on the way
     ... panel.py frames OUT [--secs 20]
         nobody is needed: 100 frames a second, the most that a page sends, two at a time, while the whole screen is drawn at every
         frame. How many the Device left out
@@ -124,6 +124,13 @@ class Panel:
             for name, clicks in script:
                 self.d.hand("encoder", name, clicks)
             self.d.wait(0.02)
+        print("stop", flush=True)
+        # Hands go on for a moment. Once they have been still for longer than a question takes to come, it has the counts of the end.
+        seen, still = len(self.d.touched), self.d.now()
+        while self.d.now() < still + 1.5:
+            self.d.wait(0.02)
+            if len(self.d.touched) != seen:
+                seen, still = len(self.d.touched), self.d.now()
         last, found = dict(before), {}
         for m, _ in self.d.touched:
             if m["type"] != "encoder":
@@ -134,7 +141,6 @@ class Panel:
             e["right" if step > 0 else "left"] += abs(step)
             e["messages"] += 1
             e["alone"] += abs(step) == 1
-        self.d.wait(1.5)                 # (and the next question has the counts of the end: nobody turns any more)
         for name, e in found.items():
             e["lost"] = (self.d.counts[name] - last[name] + 64) % 128 - 64
         return found
@@ -146,14 +152,18 @@ class Panel:
             counted = self.turned(15 if not self.sim else 1, [("KNOB 1", 1)] if self.sim else ())
             right = sum(e["right"] - e["left"] for e in counted.values())
             print(f"{right} clicks came")
-            print(f"now turn all the knobs as fast as you can, both ways, for {s:.0f} seconds. Stop when it says so", flush=True)
-            fast = self.turned(s, [("KNOB 1", 1), ("KNOB 3", -1)] if self.sim else ())
-            print("stop", flush=True)
+            fast = self.fast(s, "")
         finally:
             self.d.switch("redraw", 0)
-        for name, e in sorted(fast.items()):
+        still = self.fast(s, " again, with the screen still")
+        return {"counted": right, "fast": fast, "still": still}, bool(fast) and all(e["lost"] == 0 and share(e) >= 95 for e in fast.values())
+
+    def fast(self, s, how):
+        print(f"now turn all the knobs as fast as you can, both ways, for {s:.0f} seconds{how}. Stop when it says so", flush=True)
+        found = self.turned(s, [("KNOB 1", 1), ("KNOB 3", -1)] if self.sim else ())
+        for name, e in sorted(found.items()):
             print(f"{name:9} {e['right'] + e['left']:5} clicks in {e['messages']:5} messages, {share(e):.0f} % of the clicks alone in theirs (95 wanted), {e['lost']} lost")
-        return {"counted": right, "fast": fast}, bool(fast) and all(e["lost"] == 0 and share(e) >= 95 for e in fast.values())
+        return found
 
     def frames(self, s):
         def counts():

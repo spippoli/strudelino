@@ -49,7 +49,7 @@ const rounded = (x: number) => Number(x.toPrecision(5));
 function played(haps: Asked[], cps: number): Row[] {
   const rows: Row[] = [];
   const device: Device = {
-    state: 'connected', notice: () => undefined, goodbye() {}, release() {}, settings() {}, duck() {}, row: () => true, page: () => true, knob: () => true, keys: () => true,
+    state: 'connected', notice: () => undefined, why: () => undefined, goodbye() {}, release() {}, settings() {}, duck() {}, row: () => true, page: () => true, knob: () => true, keys: () => true,
     play: ({ at, part, sound, pitch, duration, gain, controls }: Timed) =>
       rows.push([Math.round(at * 4) / 4000, part, sound, rounded(pitch), rounded(duration),
         Object.fromEntries(Object.entries({ gain, ...controls }).map(([name, x]) => [name, rounded(x)]))]),

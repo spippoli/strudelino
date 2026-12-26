@@ -29,8 +29,9 @@ export async function openStrudel(
   serve?: { address: string; file: string },
   versions: readonly string[] | 'jsDelivr' = [],
   prepare?: (page: Page) => Promise<unknown>,
+  { address: at = 'https://strudel.cc/', viewport }: { address?: string; viewport?: { width: number; height: number } } = {},
 ) {
-  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const context = await browser.newContext({ serviceWorkers: 'block', ...(viewport && { viewport }) });
   const page = await context.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -43,7 +44,7 @@ export async function openStrudel(
   if (versions !== 'jsDelivr') await published(page, versions);
   await page.addInitScript(listen);
   await prepare?.(page);
-  await page.goto('https://strudel.cc/');
+  await page.goto(at);
   await page.waitForFunction(() => {
     const g = globalThis as any;
     return g.strudelMirror && g.Pattern && g.registerSound;

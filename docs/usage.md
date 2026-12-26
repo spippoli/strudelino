@@ -781,6 +781,12 @@ The Library follows the FM-1 for as long as the page is open. No reload is neede
 - **A frozen tab or a sleeping computer:** after five seconds without the page, the Device lets the session go. When
   the page wakes up, it connects again by itself, and the log says why the Device had let it go.
 
+**The notice.** Whenever what your code sends to the FM-1 cannot be heard, a yellow bar above the code says why and what to do. It goes by itself when the
+FM-1 is back, or when your code no longer has anything for it. Its `×` closes it until there is another reason. Strudel's log
+[says the same](#14-messages-in-strudels-log), with more details.
+
+**Two FM-1s:** only the first one plays, and the log says so. If you unplug it, the other takes over.
+
 **Two tabs:** the Device follows one page at a time, the last one that loaded the Library. The other page is told:
 
 ```text
@@ -976,7 +982,8 @@ $: note("a2*4").lpf(sine.range(300, 3000).slow(4)).lpq(8).midimap('lino').midi('
 
 ## 14. Messages in Strudel's log
 
-Each message appears once. The ones about notes, and about why the Device cannot play them, appear again at each
+Whatever leaves the Device silent also shows [a notice](#12-cables-restarts-and-other-tabs) above the code: the log is where the rest is. Each message
+appears once. The ones about notes, and about why the Device cannot play them, appear again at each
 evaluation, while a Block with `.lino()` plays.
 
 | Message | What it means | What to do |
@@ -990,6 +997,7 @@ evaluation, while a Block with `.lino()` plays.
 | `No Device is connected: MIDI could not be opened ...` | MIDI failed otherwise, or the FM-1's port is busy. | Close other programs that use the FM-1, plug it in again or reload. |
 | `The Device let this page go: ... Connecting again.` | The Device had no answer from this page for five seconds, or restarted. The line says what the page saw: messages lost or held up on the way, a page that did not run, a Device that sent nothing. | Nothing: it connects again by itself. If it comes back often, try another cable or port, and report the line. |
 | `Nothing comes from the Device: patterns with .lino() may be silent until it is heard again.` | The FM-1 is there, but has sent nothing for more than five seconds. | Wait a moment. If it stays silent, plug the FM-1 in again. |
+| `2 Devices are connected: only the first one plays.` | Two FM-1s running Strudelino are plugged in. | Nothing, or unplug the one you do not want. |
 | `Another page has the Device ...` | Another tab took the Device. | Reload this page to take it back. |
 | `The Device speaks protocol X (firmware Y) and Strudelino Z speaks W: update ...` | Firmware and Library do not speak the same protocol. Nothing is sent. | Update the side the message names. |
 | `The Device has no sound "gm_piano": its notes are silent.` | A Block with `.lino()` uses a sound that the Device does not have. | Choose one of [these](#5-sounds). |

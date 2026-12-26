@@ -202,6 +202,9 @@ errors in [its ticket](https://github.com/spippoli/strudelino/issues/23), and th
 - The Library connects and reconnects by itself, the pattern never waits, and the code's values win on return.
 - Without a Device, `.lino()` lines are silent and the page shows a notice. This is also what someone without an FM-1
   gets from a shared pattern; lines without `.lino()` play in the browser as usual.
+- The notice is a bar above the code, in a place of its own: it never covers the code nor takes the keyboard, and it can be closed until the
+  reason changes. If the page has no place for it, the log says it.
+- With more than one Device, the first is used, until it goes.
 
 ### 7. Installing and publishing
 

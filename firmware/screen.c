@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* What the screen shows (docs/adr/0006, the slider rows of protocol/protocol.md): the start screen, the four sliders under the
- * knobs, or why this page cannot play. The screen is divided into areas, each drawn whole on the canvas and then sent, so that
- * nothing flickers. A change marks the areas it touches, and each pass of the main loop draws one of them: neither the frames
- * nor the encoders wait for more than that. Included by app.c. */
+/* What the screen shows (docs/adr/0006, the slider rows of protocol/protocol.md): the start screen until a page has said its
+ * sliders, the four under the knobs, or without Strudel the controls that these have then (alone.c), or why this page cannot play. The
+ * screen is divided into areas, each drawn whole on the canvas and then sent, so that nothing flickers. A change marks the areas it
+ * touches, and each pass of the main loop draws one of them: neither the frames nor the encoders wait for more than that. Included by app.c. */
 
 #define ROWS 4u
 #define HEAD_H 24                        /* the header, then four rows of 44 + 10: 240 */
@@ -27,11 +27,12 @@ struct row {
     uint16_t position;
 };
 static struct row rows[ROWS];
-static uint8_t rows_known, group, groups;   /* rows from the page in control */
+static uint8_t group, groups;
+static uint8_t rows_known;               /* they are from the page in control */
 static uint8_t clicks_seen[ROWS], lit[ROWS];
 static uint32_t lit_ms[ROWS];
 
-static enum { S_START, S_ROWS, S_NO_SLIDER, S_UPDATE_FIRMWARE, S_UPDATE_LIBRARY, S_NONE } shown = S_NONE;
+static enum { S_START, S_OWN, S_ROWS, S_NO_SLIDER, S_UPDATE_FIRMWARE, S_UPDATE_LIBRARY, S_NONE } shown = S_NONE;
 /* areas: the header, then the text, the value and the bar of each row; or the five bands of another screen */
 enum { A_HEAD, A_ROW, AREAS = A_ROW + 3 * ROWS, BANDS = 5 };
 #define ROW_AREAS(k) (7u << (A_ROW + 3u * (k)))
@@ -49,6 +50,9 @@ struct text_line {
 
 static void keys_name(char *to, uint32_t size);   /* keys.c's, as whether it is to be shown now: */
 static uint32_t keys_named(void);
+static void own_row(uint32_t k, struct row *r);   /* alone.c's */
+static uint32_t own_groups(uint32_t *now);
+static int shows_rows(void) { return shown == S_ROWS || shown == S_OWN; }
 
 static uint32_t screen_lines(struct text_line *l)   /* a screen without rows: its lines, from the top */
 {
@@ -106,6 +110,7 @@ static char *two(char *at, uint32_t v)   /* a number from 1 to 99 */
     return at;
 }
 
+#define NO_STRUDEL "NO STRUDEL"
 static void head_draw(void)
 {
     char s[40], *at;
@@ -114,7 +119,7 @@ static void head_draw(void)
         keys_name(s, sizeof s);
         fitted(4, 3, 180, &FONT_B, s, C_WHITE, 0);
     } else
-        cv_text(4, 3, &FONT_S, "Strudelino", C_GRAY);
+        cv_text(4, 3, &FONT_S, shown == S_ROWS ? "Strudelino" : NO_STRUDEL, C_GRAY);
     if (groups > 1u) {
         at = two(s, group + 1u);
         *at++ = '/';
@@ -176,7 +181,7 @@ static void band_draw(uint32_t k)
 /* one area that has changed, each in its turn; whether there was one */
 static int draw_one(void)
 {
-    uint32_t n = shown == S_ROWS ? AREAS : BANDS, i;
+    uint32_t n = shows_rows() ? AREAS : BANDS, i;
     if (!dirty)
         return 0;
     for (i = 0; i < n; i++) {
@@ -187,7 +192,7 @@ static int draw_one(void)
     dirty &= ~(1u << area_last);
     if (i == n)                          /* (none of this screen's) */
         return dirty = 0;
-    if (shown != S_ROWS)
+    if (!shows_rows())
         band_draw(area_last);
     else if (area_last == A_HEAD)
         head_draw();
@@ -231,9 +236,12 @@ static void say_screen(uint32_t flags)
     uint32_t k, n;
     if (!ann_on())
         return;
-    if (shown == S_ROWS) {
+    if (shows_rows()) {
+        if (shown == S_OWN)
+            add(s, sizeof s, NO_STRUDEL ". ");
         if (groups > 1u)
-            two(s, group + 1u), two(number, groups), add(s, sizeof s, "/"), add(s, sizeof s, number), add(s, sizeof s, ". ");
+            two(number, group + 1u), add(s, sizeof s, number), add(s, sizeof s, "/"), two(number, groups), add(s, sizeof s, number),
+                add(s, sizeof s, ". ");
         for (k = 0; k < ROWS; k++)
             if (!(rows[k].flags & ROW_EMPTY)) {
                 two(number, k + 1u);
@@ -265,11 +273,42 @@ static const uint8_t *text_read(char *to, uint32_t most, const uint8_t *p, const
     return 0;
 }
 
+/* what row k shows from now on: only what is new is drawn */
+static void row_show(uint32_t k, const struct row *now)
+{
+    struct row *was = &rows[k];
+    if (now->flags != was->flags || !same_text(now->name, was->name) || !same_text(now->block, was->block))
+        dirty |= ROW_AREAS(k);
+    if (!same_text(now->value, was->value)) {
+        dirty |= 2u << (A_ROW + 3u * k);
+        if (lit[k] && ann_on()) {
+            char s[48] = "";
+            struct row old = *was;
+            *was = *now;
+            add_row(s, sizeof s, k);
+            *was = old;
+            ann_later(s, ANN_NOW, SAY_MS, plat_ms());
+        }
+    }
+    if (now->position != was->position)
+        dirty |= 4u << (A_ROW + 3u * k);
+    *was = *now;
+}
+
+static void group_show(uint32_t now, uint32_t of)
+{
+    if (now == group && of == groups)
+        return;
+    dirty |= 1u << A_HEAD;
+    if (now != group)
+        memset(lit, 0, sizeof lit), dirty = ~0u;
+    group = (uint8_t)now, groups = (uint8_t)of;
+}
+
 /* A slider row (section 7): `p` from its row, to `end`. 0: damaged. */
 static int row_read(const uint8_t *p, const uint8_t *end)
 {
     struct row now;
-    struct row *was;
     const uint8_t *t = p + 6;
     uint32_t k = p[0], i;
     if (end - p < 9 || !(t = text_read(now.name, 12, t, end)) || !(t = text_read(now.block, 12, t, end)) ||
@@ -277,35 +316,14 @@ static int row_read(const uint8_t *p, const uint8_t *end)
         return 0;
     if (k >= ROWS)
         return 1;                        /* a newer Library's */
-    was = &rows[k];
     now.flags = p[1] & (ROW_EMPTY | ROW_SOUND_ONLY);
     now.position = (uint16_t)(p[4] << 7 | p[5]);
     if (!rows_known) {
         for (dirty = ~0u, i = 0; i < ROWS; i++)
             rows[i] = (struct row){.flags = ROW_EMPTY};   /* until they come */
     }
-    if (p[2] != group || p[3] != groups) {
-        dirty |= 1u << A_HEAD;
-        if (p[2] != group)
-            memset(lit, 0, sizeof lit), dirty = ~0u;
-        group = p[2], groups = p[3];
-    }
-    if (now.flags != was->flags || !same_text(now.name, was->name) || !same_text(now.block, was->block))
-        dirty |= ROW_AREAS(k);
-    if (!same_text(now.value, was->value)) {
-        dirty |= 2u << (A_ROW + 3u * k);
-        if (lit[k] && ann_on()) {
-            char s[48] = "";
-            struct row old = *was;
-            *was = now;
-            add_row(s, sizeof s, k);
-            *was = old;
-            ann_later(s, ANN_NOW, SAY_MS, plat_ms());
-        }
-    }
-    if (now.position != was->position)
-        dirty |= 4u << (A_ROW + 3u * k);
-    *was = now;
+    group_show(p[2], p[3]);
+    row_show(k, &now);
     rows_known = 1;
     return 1;
 }
@@ -319,21 +337,34 @@ static void screen_update(void)
         rows_known = 0;
     next = !session && mismatch == MISMATCH_UPDATE_FIRMWARE ? S_UPDATE_FIRMWARE
            : !session && mismatch == MISMATCH_UPDATE_LIBRARY ? S_UPDATE_LIBRARY
-           : !rows_known                                     ? S_START
+           : !rows_known                                     ? (session ? S_START : S_OWN)
            : groups                                          ? S_ROWS
                                                              : S_NO_SLIDER;
+    if (next == S_OWN) {
+        struct row now_own[ROWS];
+        uint32_t of, at, other;
+        for (k = 0; k < ROWS; k++)
+            own_row(k, &now_own[k]);
+        of = own_groups(&at);
+        other = shown == S_OWN && at != group;
+        group_show(at, of);
+        for (k = 0; k < ROWS; k++)
+            row_show(k, &now_own[k]);
+        if (other)
+            say_screen(ANN_NOW);
+    }
     for (k = 0; k < ROWS; k++) {
         uint8_t count = encoders[k], on;
         if (count != clicks_seen[k])
             clicks_seen[k] = count, lit_ms[k] = now, lit[k] |= 2;   /* (to be lit) */
         on = lit[k] && now - lit_ms[k] < LIT_MS && !(rows[k].flags & ROW_EMPTY);
-        if (on != lit[k] && (on || lit[k] & 1))
+        if (on != (lit[k] & 1u))
             dirty |= ROW_AREAS(k);
         lit[k] = on;
     }
     if (named_now != named_before) {     /* (for a while, or another) */
         named_before = named_now;
-        dirty |= 1u << (shown == S_ROWS ? (uint32_t)A_HEAD : BANDS - 1u);
+        dirty |= 1u << (shows_rows() ? (uint32_t)A_HEAD : BANDS - 1u);
         if (named_now && ann_on()) {
             char s[48] = "Keys: ";
             keys_name(s + 6, sizeof s - 6u);

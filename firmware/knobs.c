@@ -83,6 +83,18 @@ static void knob_moves(uint32_t binding, uint32_t control, uint32_t value)
     }
 }
 
+/* A knob without Strudel has moved a control of a Part: the notes under its keys do too, if they can (alone.c). Those of a page that has
+ * gone end as they were. */
+static void part_moves(uint32_t part, uint32_t control, uint32_t value)
+{
+    uint8_t used[KEPT];
+    uint32_t k;
+    kept_seen(used);
+    for (k = 0; k < KEPT; k++)
+        if (used[k] && kept[k].key && kept[k].part == part && kept[k].controls.binding[control] != NO_BINDING)
+            kept[k].controls.value[control] = (uint16_t)value, kept[k].moved = 1;
+}
+
 /* Makes note k again, if a knob has moved it. 0: no place is left to hand it over. */
 static int note_again(uint32_t k)
 {

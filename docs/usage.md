@@ -779,7 +779,11 @@ The Library follows the FM-1 for as long as the page is open. No reload is neede
 - **Cable plugged back in:** the Library finds the Device again by itself, and the log says it is connected.
 - **FM-1 plugged in after the page loaded:** it connects by itself.
 - **A frozen tab or a sleeping computer:** after five seconds without the page, the Device lets the session go. When
-  the page wakes up, it connects again by itself, and the log says why the Device had let it go.
+  the page wakes up, it connects again by itself, the log says why the Device had let it go, and the pattern goes on from
+  where it is by then: what was missed is not played afterwards.
+- **A tab that Chrome discarded** to save memory: Chrome loads it again when you go back to it, so it is a new page. It has your code as it was at the
+  last Ctrl+Enter, and it is stopped: press Ctrl+Enter to play. What you typed after the last Ctrl+Enter is lost. To keep Chrome from
+  discarding it, add strudel.cc to "Always keep these sites active" in Chrome's performance settings.
 
 **The notice.** Whenever what your code sends to the FM-1 cannot be heard, a yellow bar above the code says why and what to do. It goes by itself when the
 FM-1 is back, or when your code no longer has anything for it. Its `×` closes it until there is another reason. Strudel's log
@@ -797,7 +801,8 @@ runs. To find out, the Library asks MIDI devices that are named as an FM-1, once
 That page does not take the Device back by itself, not even after the cable is pulled and plugged back in, so two tabs
 never fight over it. Reload it to take the Device back.
 
-Each of these cases was checked on an FM-1, except a sleeping computer: a frozen Chrome stood in for it.
+Each of these cases was checked on an FM-1, except a sleeping computer and a discarded tab: a frozen Chrome, a jump of the clocks and a page loaded
+again stood in for them.
 
 ## 13. The FM-1's knobs and keys
 

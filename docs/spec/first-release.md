@@ -355,7 +355,11 @@ more, and no block was late in the densest songs, on one core and on two: the wo
 **Stage 5**
 - Recognising an FM-1 that runs another firmware: [settled](../research/telling-an-fm1-with-another-firmware.md) by the identity that each gives to
   the update protocol. Not yet tried on an FM-1 with another firmware.
-- A suspended computer, and a tab that Chrome freezes or discards.
+- A suspended computer, and a tab that Chrome freezes or discards: settled in the simulator, with the live strudel.cc (`library/tests/live-away.test.ts`).
+  The page connects again by itself within a few seconds, its notes are on time, and those it missed are not played. A discarded tab is a new page: Chrome
+  loads it with the code of the last evaluation, stopped. Chrome never keeps a page that asked for Web MIDI for its back button, so it is a new page too.
+  Not yet tried with a computer that really sleeps, where these may differ: whether USB keeps its power, whether the port comes back as the same one,
+  whether the page's clock counts the sleep, and when the browser's sound starts again.
 
 **Stage 6**
 - Our own install page, resuming an interrupted install, and whether the Hub resumes ours.

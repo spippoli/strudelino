@@ -72,7 +72,14 @@ function played(haps: Asked[], cps: number): Row[] {
     Pattern, Hap: { prototype: { setContext() {} } }, logger: (message: string) => assert.fail(message),
     applyGainCurve: (level: number) => level, getClockBridge: () => ({ getPerformanceTime: (seconds: number) => seconds * 1000 }),
     registerControl: () => ({}),
-    strudelMirror: { ...editor.strudelMirror, repl: { evaluate() {}, state: {}, scheduler: { setPattern() {}, setStarted() {}, now: () => 0 } } },
+    strudelMirror: {
+      ...editor.strudelMirror, code: '', evaluate: async () => {}, stop() {},
+      repl: {
+        evaluate() {}, state: { activeCode: '', pending: false },
+        scheduler: { started: false, setPattern() {}, setStarted() {}, now: () => 0 },
+      },
+    },
+    InputEvent: Event,
   };
   load(page, '0.0.0', () => device);
   const { repl } = page.strudelMirror as any;

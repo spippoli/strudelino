@@ -31,6 +31,7 @@ export interface Traffic {
   at: number;
 }
 
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const hex = (data: number[]) => data.map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
 
 export class Simulator {
@@ -47,8 +48,8 @@ export class Simulator {
   /** What the Device sends the pages does not arrive: it is lost, or waits (`held`) until the silence ends. */
   private silence?: 'lost' | 'held';
   private readonly held: number[][] = [];
-  private readonly process: ChildProcessWithoutNullStreams;
-  private readonly lines: string[] = [];
+  private process: ChildProcessWithoutNullStreams;
+  private lines: string[] = [];
   private waiting?: () => void;
   private chain = Promise.resolve();
   private readonly pages: Page[] = [];
@@ -58,15 +59,32 @@ export class Simulator {
 
   constructor() {
     if (!existsSync(SIMULATOR)) throw new Error(`No simulator at ${SIMULATOR}: run make setup and make simulator in firmware/`);
-    this.process = spawn(SIMULATOR, ['--serve', mkdtempSync(join(tmpdir(), 'strudelino-'))]);
+    this.process = this.start();
+    this.pumped = this.pump();
+  }
+
+  private start() {
+    const process = spawn(SIMULATOR, ['--serve', mkdtempSync(join(tmpdir(), 'strudelino-'))]);
+    const lines: string[] = (this.lines = []);
     let rest = '';
-    this.process.stdout.setEncoding('utf8').on('data', (chunk: string) => {
-      const lines = (rest + chunk).split('\n');
-      rest = lines.pop()!;
-      this.lines.push(...lines);
+    process.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+      const all = (rest + chunk).split('\n');
+      rest = all.pop()!;
+      lines.push(...all);
       this.waiting?.();
     });
-    this.pumped = this.pump();
+    return process;
+  }
+
+  /** Switched off and on: the pages see their ports go and come back, and the firmware starts again, its clock too. */
+  async restart() {
+    await this.unplug();
+    await this.queue(async () => {
+      this.process.stdin.end('quit\n');
+      this.process = this.start();
+    });
+    await wait(300);
+    await this.plug(true);
   }
 
   /** Gives a page a Web MIDI with the Device on it, and returns its index. Call before the page loads. */

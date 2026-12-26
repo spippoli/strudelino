@@ -25,6 +25,21 @@ static void to_speaker(int32_t *lr, uint32_t n)
     together = to;
 }
 
+#if BENCH
+/* bench.c's switch: each frame says which it is, up to 60,491, as two remainders. Very quiet, for who may be listening */
+static void number_frames(int32_t *usb, uint32_t n)
+{
+    static uint32_t left, right;
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        usb[2 * i] = (int32_t)(left << 8), usb[2 * i + 1] = (int32_t)(right << 8);
+        left = left == 250u ? 0u : left + 1u, right = right == 240u ? 0u : right + 1u;
+    }
+}
+#else
+#define number_frames(usb, n) ((void)0)
+#endif
+
 const int32_t *app_usb_capture(const int32_t *lr, uint32_t n)
 {
     (void)lr, (void)n;

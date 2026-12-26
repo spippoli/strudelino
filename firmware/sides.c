@@ -15,8 +15,10 @@
 /* What sounds at any one frame always has room, so a note never waits for held ones: a supersaw has two of each, also in mono, on
  * both cores. In one block a voice can end and another begin, which takes more. */
 #define MOST_SIDES(cost) (2u * 2u * CEILING / ((uint32_t)COST_VOICE + COST_SAWTOOTH + (cost)))
+#if !BENCH                               /* (there the costs can change) */
 _Static_assert(MOST_SIDES(COST_LOWPASS + COST_TWICE) <= LOWPASSES, "low-passes for all that the budget lets sound");
 _Static_assert(MOST_SIDES(COST_DISTORT + COST_TWICE + COST_CLIP) <= DISTORTS, "and distortions");
+#endif
 
 PLAT_POOL static struct lowpass lowpasses[LOWPASSES];   /* the audio interrupt's own, each its voice's core's */
 PLAT_POOL static struct distort_side distorts[DISTORTS];

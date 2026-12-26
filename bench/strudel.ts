@@ -13,20 +13,24 @@
 //   acid     an acid line with acidenv, and
 //   gate     a supersaw chord with trancegate: to listen to, one cycle in the browser and one on the Device. Both controls are of
 //            Switch Angel's prebake, which each run downloads from its own page
-//   song     a dense song on four Parts, more than the Device has room for: to listen to while bench/tell.py moves a switch
+//   song     a dense song on four Parts and drums, with everything on and more than the Device has room for: to listen to while bench/tell.py moves a switch
 //   levels   acid, then gate, in the browser and on the Device together, S seconds each: the FM-1's USB audio goes into
 //            OUT/levels-*-device.wav and what the computer plays into OUT/levels-*-browser.wav
 //   stops    the bass line, stopped and played again for S seconds, with stops of 1, 5 and 7 s and of random lengths
 // --secs S   how long clicks and delay record, and stops goes on (default 60). --heavy adds a heavy pattern, quiet, with visuals.
-// --dense    with clicks: the dense song under them, on the right side only, so that the left one has only the clicks.
+// --dense    with clicks: the dense song under them, on the right side only and very quiet, so that the left one has only the clicks.
+//            Without its lead: with a Part of their own, the clicks never make way for its notes.
 // --block     with acid and gate: another Block, without .lino(), to hear in the same way.
 // --latency  adds lino.latencyMs(MS) to the code.
 // --tabs 2   with play or hang: a second tab plays the same code 15 s after the first, and takes the Device from it.
 //            Each line of the log says which tab it comes from.
+// --sim      with play, song and clicks: the simulator instead of the FM-1 (`make simulator` in firmware/), and Chrome without its window,
+//            to try this script. What the Device plays goes into OUT, and play and song end after S seconds.
 import { spawn } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import type { Page } from 'playwright-core';
@@ -37,7 +41,7 @@ const { chromium } = createRequire(new URL('package.json', library))('playwright
 const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: {
-    secs: { type: 'string', default: '60' }, heavy: { type: 'boolean' }, dense: { type: 'boolean' }, latency: { type: 'string' }, block: { type: 'string' }, tabs: { type: 'string', default: '1' },
+    secs: { type: 'string', default: '60' }, heavy: { type: 'boolean' }, dense: { type: 'boolean' }, latency: { type: 'string' }, block: { type: 'string' }, tabs: { type: 'string', default: '1' }, sim: { type: 'boolean' },
   },
 });
 const [mode, out] = positionals;
@@ -56,7 +60,13 @@ if (tabs !== 1 && !(tabs === 2 && (mode === 'play' || mode === 'hang'))) {
   console.error(`--tabs takes 1, or 2 with play or hang: ${values.tabs} is not one`);
   process.exit(2);
 }
+if (values.sim && (!['play', 'song', 'clicks'].includes(mode) || tabs === 2)) {
+  console.error('--sim takes play, song or clicks, with one tab');
+  process.exit(2);
+}
 mkdirSync(out, { recursive: true });
+/** the firmware in the simulator, in place of the FM-1 */
+const simulated = values.sim ? new (await import('../library/tests/simulator.ts')).Simulator() : undefined;
 
 const FILE = fileURLToPath(new URL('dist/strudelino.min.js', library));
 const ADDRESS = 'https://cdn.jsdelivr.net/npm/strudelino@0.0.0'; // answered with FILE: nothing is asked to jsDelivr
@@ -68,20 +78,22 @@ const PATTERNS: Record<string, string> = {
   play: `$: note("<a1 a1 c2 g1>*2 [~ a2] e2 a1").s("sawtooth").lino()`,
   // a5 every 125 ms, 62.5 ms long: silence between them, so that each start is plain in the recording. Hardly heard, as it goes on
   // for minutes: the USB recording has no noise, and analyse.py needs little of it
-  clicks: `setcps(1)\n$: note("a5*8").s("sawtooth").clip(.5).drift(0).postgain(.05).lino()`,
+  clicks: `setcps(1)\nclicks: note("a5*8").s("sawtooth").clip(.5).drift(0).postgain(.05).lino()`,
   // one cycle a second: the browser's click on the beat, the Device's c7 a third later, both short and bright
   delay: `setcps(1)\n$: s("white ~ ~").attack(0).decay(.006).sustain(0).hpf(3000)\n$: note("~ c7 ~").s("sawtooth").clip(.05).drift(0).lino()`,
   hang: `$: note("<a2 e2>").slow(4).s("sawtooth").lino()`, // 8 s each: a release on stop is plain
 };
 PATTERNS.stops = PATTERNS.play!;
-/** four Parts, more notes than fit: the released ones make way all the time. to: more controls for each */
+/** four Parts and drums, with FM, both effects, fuzz and ducking, and more notes than fit: the released ones make way all the time.
+ * to: more controls for each */
 const dense = (to = '') => `
-$: note("<[a2,c3,e3,g3] [f2,a2,c3,e3]>*4").s("supersaw").lpf(1800).release(.4).gain(.3)${to}.lino()
-$: note("a1*8 a2*8").s("sawtooth").lpf(sine.range(300,2500).slow(4)).lpq(6).release(.2).gain(.5)${to}.lino()
-$: note("<[a3,e4] [f3,c4]>*8").s("square").hpf(400).release(.6).gain(.2)${to}.lino()
-$: note("a4 c5 e5 g4 a5 e5 c5 e4".fast(2)).s("supersaw").lpf(4000).release(.8).gain(.25)${to}.lino()`;
+chords: note("<[a2,c3,e3,g3] [f2,a2,c3,e3]>*4").s("supersaw").lpf(1800).release(.4).gain(.3).orbit(2).delay(.3).room(.4)${to}.lino()
+bass: note("a1*8 a2*8").s("sawtooth").lpf(sine.range(300,2500).slow(4)).lpq(6).release(.2).gain(.5).fuzz(.6)${to}.lino()
+bells: note("<[a3,e4] [f3,c4]>*8").s("sine").fm(2).fmh(3.5).hpf(400).release(.6).gain(.2).delay(.4).room(.3)${to}.lino()
+lead: note("a4 c5 e5 g4 a5 e5 c5 e4".fast(2)).s("supersaw").lpf(4000).release(.8).gain(.25).distort(.5)${to}.lino()
+drums: s("bd*4, [~ cp]*2, hh*8, [~ oh]*4").room(.1).duckorbit(2).duckattack(.2).duckdepth(.8)${to}.lino()`;
 PATTERNS.song = dense().trim();
-if (values.dense) PATTERNS.clicks = PATTERNS.clicks!.replace('.lino()', '.pan(0).lino()') + dense('.pan(1).postgain(.003)'); // (silent: it costs the same)
+if (values.dense) PATTERNS.clicks = PATTERNS.clicks!.replace('.lino()', '.pan(0).lino()') + dense('.pan(1).postgain(.003)').replace(/\nlead: .*/, ''); // (silent: it costs the same)
 /** with the controls of the prebake. MASTER at its top: the Device's level is then the one of its USB audio */
 const PREBAKED = {
   acid: `n("<0 0 7 0 3 0 0 10>*16").scale("a1:minor").s("sawtooth").acidenv(sine.range(.2, .8).slow(8))`,
@@ -107,7 +119,7 @@ const code =
 const name = `${mode}-${values.heavy ? 'heavy' : 'idle'}${values.dense ? '-dense' : ''}-${new Date().toISOString().replace(/[:.]/g, '-')}`;
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const browser = await chromium.launch({ channel: 'chrome', headless: false, args: ['--autoplay-policy=no-user-gesture-required'] });
+const browser = await chromium.launch({ channel: 'chrome', headless: !!simulated, args: ['--autoplay-policy=no-user-gesture-required', ...(simulated ? ['--mute-audio'] : [])] });
 const context = await browser.newContext({ serviceWorkers: 'block', viewport: null });
 await context.grantPermissions(['midi', 'midi-sysex'], { origin: 'https://strudel.cc' });
 await context.route(`${ADDRESS}**`, (route) =>
@@ -124,6 +136,7 @@ async function play(page: Page, text: string) {
 /** A tab of strudel.cc that plays the code, numbered from 1. */
 async function open(tab: number) {
   const page = await context.newPage();
+  await simulated?.attach(page);
   await page.addInitScript((n) =>
     document.addEventListener('strudel.log', (e) => (globalThis as any).benchLog(n, (e as CustomEvent).detail.message)), tab);
   page.on('pageerror', (e) => console.log(`page error${tabs > 1 ? ` [tab ${tab}]` : ''}:`, e.message));
@@ -145,6 +158,22 @@ async function open(tab: number) {
 
 const page = await open(1);
 console.log(`${mode}: playing\n${code}`);
+
+if (simulated) {
+  await wait(5000);
+  const [file, short] = [join(out, `${name}.wav`), join(mkdtempSync(join(tmpdir(), 'bench-')), 'a.wav')]; // (it takes 63 letters)
+  await simulated.record(short);
+  await wait(secs * 1000);
+  await simulated.stopRecording();
+  await page.keyboard.press('Control+.');
+  await wait(500);
+  await browser.close();
+  await simulated.stop();
+  copyFileSync(short, file);
+  rmSync(dirname(short), { recursive: true });
+  console.log(`done: ${file}`);
+  process.exit(0);
+}
 
 if (['play', 'hang', 'song', 'acid', 'gate'].includes(mode)) {
   if (tabs === 2) {

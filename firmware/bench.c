@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Switches for the checks on the FM-1 (bench/README.md), so that one install compares everything: in the package that `make
- * package-bench` builds and in the simulator. In the package that we release they are constants, and no frame moves them.
+ * package-bench` builds and in the simulator. In the package that we release they are constants, and no frame moves them. It also takes a table of costs (costs_frame() in costs.c), so that the rest of a check runs with what was just measured.
  *
  * F0 7D 42 WHICH HIGH LOW F7, a value of 14 bits: sets a switch, or with WHICH 0 none. The answer is F0 7D 42 and the values of
  * all of them, HIGH LOW each, in the order of the list below: so a script knows that it talks to this package. They go back to what
@@ -17,9 +17,11 @@
     X(fail_second, 0, "the second core stops in the middle of a voice: one core until power-off") \
     X(redraw, 0, "the whole screen is drawn again at every frame") \
     X(limited, 1, "the limiter turns loud peaks down. 0: it does not run, they are cut off, and the sound comes 0.7 ms early") \
-    X(delay_move, 20, "ms in which the delay goes over to a new time")
+    X(delay_move, 20, "ms in which the delay goes over to a new time") \
+    X(numbered, 0, "the USB recording gets the number of each frame instead of the sound, to find those that are lost")
 
 #if BENCH
+static int costs_frame(const uint8_t *p, uint32_t n);      /* costs.c's */
 #define X(name, first, what) static volatile uint32_t name = first;
 SWITCHES(X)
 #undef X
@@ -34,6 +36,8 @@ static int bench_frame(const uint8_t *p, uint32_t n)       /* main loop. p: the 
 #undef X
     uint8_t f[4u + 2u * (sizeof all / sizeof all[0])] = {0xF0u, 0x7Du, 0x42u};
     uint32_t k, length = 3;
+    if (costs_frame(p, n))
+        return 1;
     if (n != 5u || p[0] != 0x7Du || p[1] != 0x42u)
         return 0;
     if (p[2] >= 1u && p[2] <= sizeof all / sizeof all[0])

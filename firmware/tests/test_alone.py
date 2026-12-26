@@ -7,15 +7,16 @@ import limits
 import protocol
 import sound
 import test_budget as budget
-from protocol import bundle, goodbye, slider
-from test_keys import held, KEY_A3, KEY_MS, loud, note, NOTE_MS, STEADY
+from protocol import bundle, goodbye, hello, slider
+from test_keys import DRUMS, held, KEY_A3, KEY_MS, loud, note, NOTE_MS, STEADY, WHITE
 from test_link import SESSION, sysex
 from test_notes import a, counted, RATE, run, START_MS
 from test_screen import rows as page_rows, Shown, SONG
 from test_simulator import BUILD
 
 GROUPS = [["lpf", "lpq", "release", "room"], ["attack", "decay", "delay", "fuzz"]]
-START = [["off", "1", "0.01", "0"], ["0.001", "0.05", "0", "0"]]                     # of a sawtooth that says nothing
+DRUM_GROUP = ["decay", "distort", "delay", "room"]
+START = [["OFF", "1", "0.01", "0"], ["0.001", "0.05", "0", "0"]]                     # of a sawtooth that says nothing
 SWEEP = 256
 
 
@@ -77,7 +78,7 @@ class Panel(Shown):
         self.assertTrue(self.rows()[0].endswith("group 1/2"))
 
     def test_256_slow_clicks_from_one_end_to_the_other_of_each(self):
-        ends = [[("20", "off"), ("0", "50"), ("0.01", "8"), ("0", "1")], [("0.001", "8"), ("0.001", "8"), ("0", "1"), ("0", "1")]]
+        ends = [[("20", "OFF"), ("0", "50"), ("0.01", "8"), ("0", "1")], [("0.001", "8"), ("0.001", "8"), ("0", "1"), ("0", "1")]]
         for group in range(2):
             for k in range(4):
                 with self.subTest(GROUPS[group][k]):
@@ -167,6 +168,108 @@ class Panel(Shown):
         self.turn("ALGORITHM", 5)
         self.assertEqual(self.rows(), before)
 
+    def names(self):
+        return [row.split("|")[1] for row in self.rows()[1]]
+
+    def used(self, *records, session=SESSION):
+        self.device.send(hello(0, 1, session))
+        self.show(bundle(session, 0, *records))
+
+    def test_the_drums_have_one_group_and_presets_goes_from_one_to_the_other_at_once(self):
+        self.used(protocol.note(0, 57, 0.05, 0.1, part=2, sound="fm"), protocol.note(0, 0, 0, 0.1, part=0, sound="hh", decay=0.1, room=0.25))
+        self.show(goodbye(SESSION))
+        self.turn("SELECT")
+        self.turn("PRESETS", 1, 20)
+        screen, rows = self.rows()
+        self.assertTrue(screen.endswith("group 1/1"))
+        self.assertEqual([row.split("|")[1:4] for row in rows],
+                         [[name, "Drums", value] for name, value in zip(DRUM_GROUP, ("0.1", "OFF", "0", "0.25"))])
+        self.device.run(3000)
+        self.assert_approved("alone_drums")
+        self.turn("SELECT")
+        self.assertEqual(self.names(), DRUM_GROUP)
+        self.turn("KNOB 2", 9)
+        self.assertEqual(self.values()[1], "0.109")
+        self.turn("KNOB 2", -9)
+        self.assertEqual(self.values()[1], "OFF")
+        for _ in range(4):
+            self.turn("KNOB 1", 60)
+        self.assertEqual(self.values()[0], "WHOLE")
+        self.turn("KNOB 1", -1)
+        self.assertAlmostEqual(float(self.values()[0]), 2, delta=0.03)
+        self.turn("PRESETS", -1, 20)
+        self.assertEqual(self.names(), GROUPS[1], "the group of the synth sounds is where it was")
+
+    def test_a_sound_of_the_keys_is_moved_as_that_of_a_part(self):
+        self.used(protocol.note(0, 57, 0.05, 0.1, part=1, lpf=500))
+        self.show(*protocol.keys_sounds(SESSION, dict(name="lead", part=2, lpf=900), dict(name="kit", part=0, sound="bd", decay=0.2)), goodbye(SESSION))
+        self.assertEqual(self.rows()[1][0].split("|")[2:4], ["lead", "900"])
+        self.turn("KNOB 1", -20)
+        lead = self.values()[0]
+        self.assertLess(float(lead), 600)
+        self.turn("PRESETS")
+        self.assertEqual((self.names(), self.values()[0]), (DRUM_GROUP, "0.2"))
+        self.turn("PRESETS", -2)
+        self.assertEqual(self.values()[0], "500", "that of the Part is another")
+        self.turn("PRESETS")
+        self.assertEqual(self.values()[0], lead)
+
+    def test_the_code_wins_when_it_is_back_and_what_it_does_not_use_stays(self):
+        said = [protocol.note(0, 57, 0.05, 0.1, part=1, lpf=500), protocol.note(0, 57, 0.05, 0.1, part=3, lpf=500),
+                protocol.note(0, 0, 0, 0.1, part=0, sound="bd")]
+        self.used(*said)
+        self.show(goodbye(SESSION))
+        self.device.hold("OCT+")
+        self.device.run(20)
+        self.device.hold()
+        for clicks in 0, 1, 1:                     # (Part 1, Part 3, the drums)
+            self.turn("PRESETS", clicks)
+            self.turn("KNOB 1", -20)
+        self.turn("PRESETS", -1)
+        changed = self.values()[0]
+        for again in SESSION, SESSION + 1:
+            self.used(said[0], session=again)
+            self.show(*(slider(again, k, name="cut", block="x", value="7", position=9) for k in range(4)))
+            self.assertEqual(self.names(), ["cut"] * 4, "the knobs are the page's")
+            lights, _ = self.device.command("expect lights", lambda line: line == "ok")
+            self.assertIn("OCT+", lights[0])
+            self.show(goodbye(again))
+            self.assertEqual(self.rows()[1][0].split("|")[2:4], ["Part 3", changed], "the chosen Part, and it was not used")
+            self.turn("PRESETS", -1)
+            self.assertEqual(self.values()[0], "500", "the code's")
+            self.turn("PRESETS", 1)
+
+    def test_a_page_without_code_and_one_of_another_version_leave_it_playable(self):
+        self.show(hello(0, 9, SESSION))
+        self.turn("KNOB 4", 60)
+        self.device.plain()
+        self.device.key(KEY_A3, 100)
+        self.device.run(50)
+        self.assertEqual([m["type"] for m in self.device.plain() if m["type"] == "key"], ["key"])
+        self.device.key(KEY_A3, 0)
+        self.connect()
+        self.device.key(KEY_A3, 100)
+        self.device.run(50)
+        self.assertEqual([m["pressed"] for m in self.device.plain() if m["type"] == "key"], [False, True])
+        self.device.key(KEY_A3, 0)
+        self.show(goodbye(SESSION))
+        self.assertGreater(float(self.values()[3]), 0.2, "the knobs moved it under the message too")
+
+    def test_the_bindings_of_another_page_move_nothing_of_the_first(self):
+        first = [protocol.note(0, 57, 0.05, 0.1, part=1, lpf=500, follow={"lpf": 0}), protocol.note(0, 0, 0, 0.1, part=0, sound="bd", room=0.2, follow={"room": 0})]
+        for again, moves in (SESSION, True), (SESSION + 1, False):
+            with self.subTest(same_page=moves):
+                self.used(*first)
+                self.show(*protocol.keys_sounds(SESSION, dict(name="lead", part=2, lpf=500, follow={"lpf": 0})), goodbye(SESSION))
+                self.device.send(hello(0, 1, again))
+                self.show(bundle(again, 1, protocol.knob(0, "lpf", 900), protocol.knob(0, "room", 0.5)), goodbye(again))
+                values = [self.values()[0]]
+                for at in 3, 0:
+                    self.turn("PRESETS", -1)
+                    values.append(self.values()[at])
+                self.assertEqual(values, ["900", "0.5", "900"] if moves else ["500", "0.2", "500"])
+                self.turn("PRESETS", 2)
+
     def test_the_screens(self):
         self.turn("KNOB 1", -60, 100)
         self.assert_approved("alone")
@@ -247,9 +350,29 @@ class Sound(unittest.TestCase):
             for mine, its in zip(window(x, KEY + at, 2048), window(y, KEY + at, 2048)):
                 self.assertAlmostEqual(sound.db(sound.rms(mine) ** 2), sound.db(sound.rms(its) ** 2), delta=0.5, msg=at)
 
-    def test_the_keys_of_a_pattern_that_goes_do_not_cut_its_notes(self):
+    def test_all_the_drums_move_also_those_that_nobody_has_struck(self):
+        for name, clicks in ("decay", -190), ("distort", 200), ("room", 200):
+            knob = f"spin K{1 + DRUM_GROUP.index(name)}"
+            parts = [60 if clicks > 0 else -60] * (abs(clicks) // 60)
+            turned = [(700 + 260 * k, f"{knob} {n}") for k, n in enumerate(parts)]
+            for key, drum in zip(WHITE, DRUMS):
+                if drum in ("hh", "rim") and name == "decay":
+                    continue                       # (shorter than that)
+                with self.subTest(name, drum=drum):
+                    struck = [protocol.note(4 * NOTE_MS, 0, 0, 0.8, part=0, sound="rd", roomsize=1)]
+                    hit = held(key, start=2000, stop=2020)
+                    x, y = (window(play(f"drum_{name}_{drum}_{len(t)}", struck, [*t, *hit], ms=2700), 2000) for t in (turned, []))
+                    self.assertGreater(sound.difference(x, y, RATE), -40)
+
+    def test_what_sounds_when_the_page_goes_or_comes_back_plays_to_its_end(self):
         x = play("leaves", [note(57, 1.0)], [], ms=2200)
         self.assertGreater(loud(x, NOTE_MS + 800, 0.1), -30)
+        self.assertEqual(sound.peak(x[0][RATE * (NOTE_MS + 1100) // 1000:]), 0)
+        back = sysex(hello(0, 1, SESSION + 1))
+        still = self.heard("key_and_nobody", "plain", [])
+        held_on = self.heard("key_and_page", "plain", [(self.KEY + 500, back)])
+        self.assertLess(sound.difference(window(held_on, self.KEY + 1000), window(still, self.KEY + 1000), RATE), -80)
+        self.assertEqual(sound.peak(held_on[0][RATE * 3800 // 1000:]), 0, "its key ends it")
 
     def test_zipper_noise_with_each_control_jumping_every_10_ms(self):
         for base, control, _ in (("plain", "lpf", 0), ("filtered", "lpf", 0), ("filtered", "lpq", 0), ("plain", "room", 0), ("plain", "delay", 0), ("fuzzed", "fuzz", 0)):

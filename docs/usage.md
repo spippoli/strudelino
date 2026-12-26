@@ -912,16 +912,22 @@ sounds is never cut.
 |---|---|---|---|---|
 | at first | `lpf` | `lpq` | `release` | `room` |
 | after a turn of SELECT | `attack` | `decay` | `delay` | `fuzz` |
+| with the drums | `decay` | `distort` | `delay` | `room` |
 
 - **They change the sound that the keys play**: that of the Part you choose with PRESETS, or one of `.keys()`. Each knob starts from the
   value that your code gave. At power-on it is a `sawtooth` without a filter.
 - **The screen** says `NO STRUDEL`, and shows the four controls with their values in Strudel's units, so that you can write them in your code.
   HOME goes back to the first four.
-- **`lpf` at the top is `OFF`**: no filter at all.
+- **The drums** move all together, whatever each had in your code.
+- **`lpf` at the top is `OFF`**: no filter at all. `distort` at the bottom is `OFF` too, and a drum's `decay` at the top is `WHOLE`: the
+  drum rings as long as it does by itself.
 - **A key that you are holding** follows `lpf`, `lpq`, `delay` and `room`, and `fuzz` if it began with some. The rest is heard from the next key.
 - **PLAY** releases all notes. SAVE, ALGORITHM and the top buttons do nothing.
 - About ten notes of a `sawtooth` fit at once, and four of a stereo `supersaw` with a filter.
-- Nothing is saved: a new evaluation brings the sounds of the code back, and so does switching off, to the `sawtooth`.
+- **When the page is back** the knobs move your `slider()`s again, and the code wins: its next notes bring back their own sound, and an
+  evaluation those of `.keys()`. Nothing is written into the code. The Parts that it does not use keep the sound that you made, and the keys
+  their octave and their Part.
+- Nothing is saved: switching off forgets it.
 
 ## 14. Messages in Strudel's log
 

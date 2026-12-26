@@ -233,7 +233,7 @@ class Said(unittest.TestCase):
 
     def test_the_knobs_without_strudel(self):
         said = self.said("alone", "turn K2 1", "turn K2 1", "wait 400", "turn SELECT 1", "wait 100")
-        self.assertEqual(said, ["NO STRUDEL. 1/2. KNOB 1 lpf Part 1 off. KNOB 2 lpq Part 1 1. KNOB 3 release Part 1 0.01. KNOB 4 room Part 1 0.",
+        self.assertEqual(said, ["NO STRUDEL. 1/2. KNOB 1 lpf Part 1 OFF. KNOB 2 lpq Part 1 1. KNOB 3 release Part 1 0.01. KNOB 4 room Part 1 0.",
                                 "lpq Part 1 1.39",
                                 "NO STRUDEL. 2/2. KNOB 1 attack Part 1 0.001. KNOB 2 decay Part 1 0.05. KNOB 3 delay Part 1 0. KNOB 4 fuzz Part 1 0."])
 

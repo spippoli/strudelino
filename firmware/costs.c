@@ -44,6 +44,7 @@
     X(BANDPASS, 60, MEASURED) \
     X(DISTORT, 170, MEASURED) \
     X(FUZZ, 710, MEASURED)        /* on a whole Part, once */ \
+    X(FUZZ_BOTH, 155, MEASURED)   /* and more for each on two cores: both desks go into it, and they slow each other down */ \
     X(TWICE, 160, ESTIMATED)      /* to twice the rate and back, for each low-pass, distortion and fuzz */ \
     X(CLIP, 60, ESTIMATED)        /* what the averaged clip adds to the measured one. A low-pass has two */ \
     X(MIX, 60, MEASURED)          /* level and pan into the mix: once for the notes of a Part with the same pan */ \
@@ -94,7 +95,9 @@ enum {
 
 #define CEILING 7500u                    /* the most that all of it may cost: 75 % of a core, on each core */
 #define COST_ALWAYS ((uint32_t)COST_FIXED + COST_KEYS + COST_LIMITER)
-#define COST_WHOLE_FUZZ ((uint32_t)COST_FUZZ + COST_TWICE + COST_CLIP)
+#define COST_FUZZ_ALONE ((uint32_t)COST_FUZZ + COST_TWICE + COST_CLIP)
+#define COST_WHOLE_FUZZ (COST_FUZZ_ALONE + (cores == 2u ? COST_FUZZ_BOTH : 0u))   /* as it is rendered now */
+static volatile uint8_t cores;           /* (cores.c) */
 
 static uint32_t effect_cost(uint32_t e) { return e == S_DELAY ? (uint32_t)COST_DELAY + COST_DELAY_MOVE : COST_REVERB; }
 #define COST_EFFECTS ((uint32_t)COST_DELAY + COST_DELAY_MOVE + COST_REVERB)   /* all of them, on one core */

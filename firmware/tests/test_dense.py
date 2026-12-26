@@ -15,7 +15,7 @@ from test_late import work
 
 RATE, BLOCK = 44100, 256
 # Notes cut while held, in % of all, at most: what the guide and the issues tell. A better budget lowers them
-LOST = {("techno", 2): 21, ("trance", 2): 22, ("garage", 2): 32, ("punk", 2): 25, ("everything", 2): 60,
+LOST = {("techno", 2): 21, ("trance", 2): 22, ("garage", 2): 32, ("punk", 2): 28, ("everything", 2): 63,
         ("techno", 1): 40, ("trance", 1): 44, ("garage", 1): 53, ("punk", 1): 60, ("everything", 1): 75}
 
 

@@ -626,6 +626,7 @@ static void note_read(uint32_t part, uint32_t time, uint32_t sound, uint32_t pit
  *   guard 0            no voice is dropped to be in time from now on, then "ok". 1: again, as at the start
  *   work               "work WORST LATE DROPPED": the longest block since the last time, in hundredths of a percent of its time,
  *                      and the late blocks and dropped voices since the start, then "ok"
+ *   starts             "starts N": the most notes that came in in one block, since the last time, then "ok"
  *   pace               "pace FIRST SECOND": how slow each core thinks it is, 1 as costs.c says, then "ok"
  *   load_log           app_log's lines, as the FM-1 sends them, then "ok"
  *   taken              the voices taken since the last time, a line "taken PART PITCH LEVEL released|held" each, then "ok"

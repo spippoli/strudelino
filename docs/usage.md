@@ -630,8 +630,8 @@ Each other filter, `distort`, `vib` and `penv` takes a little more, and `fuzz` a
 whole Part: less on two cores, if that Part has no `delay` and no `room`. The numbers come from what each part of a note takes on an
 FM-1, measured on 2026-12-26.
 
-In our densest test songs, with drums, four Parts and every effect, a fifth to a third of the notes make way before their end on two
-cores, and a third to a half on one. The effects never do: an echo or a reverb always goes on to its end.
+In our densest test songs, with drums, four Parts and several effects, a fifth to a third of the notes make way before their end on
+two cores, and two to three fifths on one. With everything at once it is more: three fifths, and three quarters. The effects never do: an echo or a reverb always goes on to its end.
 
 **When there is no room, a new note still plays**, and others make way for it: first those already released, the quietest
 first, then the oldest of the Part that uses most. They fade in 3 ms, without a click. So in a dense

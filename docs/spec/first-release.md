@@ -335,8 +335,15 @@ the dense songs are fine, also on one core and from Strudel. Still open:
 - Strong FM on high notes misses -55 dB. The limit stops at note 69.
 
 **Stage 4**
-- The real screen's readability, and the feel of 256 clicks and 4x acceleration.
-- Turning a knob while typing, and buttons pressed faster than evaluations.
+
+Checked on the user's FM-1 on 2026-12-26 ([results](https://github.com/spippoli/strudelino/issues/134)): every key, button and
+encoder works, the screen is readable, and 256 clicks and 4x acceleration stay. On the live strudel.cc the knobs, turned while
+typing, the mute buttons, PLAY, SAVE and the keys do what the guide says. A click reaches the new value in about 3 ms, 14 at most. No
+click in 2,900 was lost, half of them with the whole screen drawn at every frame. After a pulled cable, a power-off and a reloaded
+page, with a key held, the page connects again by itself and no note hangs. A note that a knob can move costs 0.2 to 0.3 % of a core
+more, and no block was late in the densest songs, on one core and on two: the worst at 93 %. Still open:
+
+- One late block is counted at each start, before any sound. The cause is not known.
 
 **Stage 5**
 - Recognising an FM-1 that runs another firmware.

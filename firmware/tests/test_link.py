@@ -5,16 +5,21 @@ Session tests drive the simulator's --serve mode, as a computer drives an FM-1 o
 Device's questions. Frame tests run scripts, whose "sysex" hands the bytes over one by one as the USB interrupt does.
 The simulator must be built first: `make test` does both.
 """
+import random
 import subprocess
 import unittest
 
 import protocol
-from protocol import answer, example, examples, goodbye, hello, read
+from protocol import answer, BUTTONS, ENCODERS, example, examples, goodbye, hello, read, read_plain
 from test_simulator import BUILD, SIMULATOR
 
 SESSION = 4660
 HELLO = example("hello from a page with session 4660, protocol 0.1")[0]
 TICKS_PER_MS = 4
+BLOCK_MS = 256 / 44.1
+# the simulator's own numbers for them (plat.h's EN_* and B_*)
+TURNED = {"SELECT": 0, "ALGORITHM": 1, "PRESETS": 2, "KNOB 1": 3, "KNOB 2": 4, "KNOB 3": 5, "KNOB 4": 6}
+PRESSED = ["FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE", "ARP", "SEQ", "PLAY", "REC", "OCT-", "OCT+"]
 
 
 class Device:
@@ -52,9 +57,17 @@ class Device:
     def key(self, k, velocity):
         self.command(f"key {k} {velocity}", lambda line: line == "ok")
 
+    def turn(self, encoder, clicks):
+        self.command(f"turn {TURNED[encoder]} {clicks}", lambda line: line == "ok")
+
+    def hold(self, *buttons):
+        """Holds these buttons and lets go of the others."""
+        self.command(f"buttons {sum(1 << PRESSED.index(b) for b in buttons)}", lambda line: line == "ok")
+
     def plain(self):
-        """The plain MIDI messages sent since the last call."""
-        return self.command("expect plain_out", lambda line: line == "ok")[0]
+        """The plain MIDI messages sent since the last call, read."""
+        lines, _ = self.command("expect plain_out", lambda line: line == "ok")
+        return [read_plain(bytes.fromhex(line[3:])) for line in lines]
 
     def close(self):
         self.p.stdin.write("quit\n")
@@ -179,7 +192,80 @@ class Session(unittest.TestCase):
         self.device.run(20)
         self.device.key(4, 0)
         self.device.run(20)
-        self.assertEqual(self.device.plain(), ["mi 9F 39 40", "mi 8F 39 00"])
+        self.assertEqual(self.device.plain(), [{"type": "key", "note": 57, "pressed": pressed} for pressed in (True, False)])
+
+    def test_every_encoder_sends_its_running_count_and_the_questions_repeat_them(self):
+        self.device.plain()
+        for k, encoder in enumerate(ENCODERS):
+            self.device.turn(encoder, k + 1)
+            self.device.run(10)
+            self.device.turn(encoder, -2 * (k + 1))
+            self.device.run(10)
+            self.assertEqual(self.device.plain(), [{"type": "encoder", "encoder": encoder, "count": count}
+                                                   for count in (k + 1, 128 - (k + 1))])
+        question = self.connect()
+        self.assertEqual(question["encoders"], [127 - k for k in range(7)])
+        self.device.send(hello(0, 1, 1111))
+        self.assertEqual(of(self.device.run(2), "welcome")[0]["encoders"], [127 - k for k in range(7)])
+
+    def test_a_count_goes_round_at_128(self):
+        self.device.plain()
+        for _ in range(5):
+            self.device.turn("SELECT", 60)
+            self.device.run(10)
+        self.assertEqual([m["count"] for m in self.device.plain()], [60, 120, 52, 112, 44])
+
+    def test_an_encoder_sends_at_most_one_message_a_block(self):
+        self.device.plain()
+        for _ in range(500):                           # a click a ms, faster than a hand
+            self.device.turn("KNOB 2", 1)
+            self.device.run(1)
+        self.device.run(10)
+        messages = self.device.plain()
+        self.assertLessEqual(len(messages), 500 / BLOCK_MS + 2)
+        self.assertEqual(messages[-1]["count"], 500 % 128)
+
+    def test_a_screen_drawn_at_every_pass_does_not_join_clicks(self):
+        """A whole screen keeps the FM-1's main loop for about 87 ms, in which a hand turns many clicks."""
+        self.device.command("expect pass_every 87", lambda line: line == "ok")
+        self.device.plain()
+        for _ in range(200):                           # 140 clicks a second
+            self.device.turn("KNOB 1", 1)
+            self.device.run(7)
+        counts = [m["count"] for m in self.device.plain()]
+        self.assertGreaterEqual(sum((b - a) % 128 == 1 for a, b in zip(counts, counts[1:])), 0.95 * 199)
+
+    def test_every_button_sends_its_press_and_its_release(self):
+        self.device.plain()
+        for button in BUTTONS:
+            self.device.hold(button)
+            self.device.run(10)
+            self.device.hold()
+            self.device.run(10)
+            self.assertEqual(self.device.plain(), [{"type": "button", "button": button, "pressed": p} for p in (True, False)])
+
+    def test_any_set_of_buttons_sends_its_messages_and_nothing_else_happens(self):
+        """No update, calibration or save: those start only while the FM-1 is switched on."""
+        self.connect()
+        self.device.plain()
+        held, now = set(), random.Random(123)
+        sets = [{"OCT-", "OCT+"}, {"REC"}, {"SEL", "HOME"}, set(BUTTONS), set()]
+        for buttons in sets + [{b for b in BUTTONS if now.random() < 0.5} for _ in range(60)]:
+            self.device.hold(*buttons)
+            frames = self.device.run(50)               # (and held for a while: nothing starts by itself)
+            messages = self.device.plain()
+            self.assertEqual(messages, [{"type": "button", "button": b, "pressed": b in buttons}
+                                        for b in BUTTONS if (b in buttons) != (b in held)])
+            held = buttons
+            for q in of(frames, "question"):
+                self.device.send(answer(SESSION, q["question"], 0))
+        self.device.hold(*BUTTONS)
+        for _ in range(40):
+            for q in of(self.device.run(100), "question"):
+                self.assertEqual(q["session"], SESSION, "it goes on as before")
+                self.device.send(answer(SESSION, q["question"], 0))
+        for what in ("store_tries", "restarts"):
+            self.assertIn("ok", self.device.command(f"expect {what} 0", lambda line: True)[1])
 
 
 def script(name, lines):
@@ -250,6 +336,11 @@ class Examples(unittest.TestCase):
         for name, frame, meaning in examples("to page", "welcome", "question", "status", "damaged"):
             with self.subTest(name):
                 self.assertEqual(read(frame), meaning)
+
+    def test_encoders_buttons_and_keys(self):
+        for name, message, meaning in examples("to page", "encoder", "button", "key"):
+            with self.subTest(name):
+                self.assertEqual(read_plain(message), meaning)
 
     def test_frames_towards_the_device(self):
         for name, frame, meaning in examples("to device", "hello", "goodbye", "answer"):

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* The Device's half of protocol/protocol.md, as far as stage 1 needs it: hello, welcome, the question every second and
- * its answer, goodbye, status, bundles of timed notes and the release, and the keys as plain MIDI. Our SysEx frames are
+ * its answer, goodbye, status, bundles of timed notes and the release. Our SysEx frames are
  * read in the USB interrupt (app_sysex_byte), checked whole and queued with the moment they arrived; the main loop acts
  * on them (link_poll) and leaves the notes in the waiting room (notes.c). Included by app.c. */
 #include "controls.c"
@@ -59,7 +59,7 @@ static uint32_t clock24(void) { return plat_ms() * (PLAT_TICKS_PER_US * 1000u); 
 #ifdef PLAT_HOST
 /* plat_ms stands still during a pass of the simulator's main loop. On the FM-1 the timer interrupt moves it at any
  * moment: pass_ms does it here, a number of ms for each frame acted on. */
-static uint32_t pass_ms, passed_ms;
+static uint32_t pass_ms, passed_ms, pass_every;
 static uint32_t link_ms(void)            /* (never back, when more passed than the simulator's next step) */
 {
     static uint32_t last;
@@ -250,7 +250,7 @@ static void send(void)
 
 /* ----------------------------------------------------------------- session --- */
 static uint8_t firmware[3];              /* APP_VERSION's numbers; 0.0.0 for a development build ("DEV") */
-static uint8_t encoders[ENCODERS];       /* running counts: stay 0 until the encoders are read (stage 4) */
+static volatile uint8_t encoders[ENCODERS];   /* running counts, modulo 128, which the audio interrupt moves (front.c) */
 static uint32_t session;                 /* the page in control, 0 for none */
 static uint32_t usb_seen;                /* plat_usb_session that the session belongs to */
 static uint32_t question;                /* the number of the last question */
@@ -633,6 +633,8 @@ static void note_read(uint32_t part, uint32_t time, uint32_t sound, uint32_t pit
  *   take quietest|oldest   which released voice a note takes first, then "ok"
  *   pass_ms MS         from now on, MS pass each time the main loop acts on a frame of ours, as when the FM-1's timer
  *                      interrupt comes in the middle of a pass, then "ok". 0, as at the start: none
+ *   pass_every MS      from now on the main loop comes round every MS only, as when the screen keeps it that long, then "ok".
+ *                      0, as at the start: always
  *   canvas             fails if a drawing since the start was taller than the canvas, else "ok"
  *   panic              app_panic, as before an update writes the flash, then "ok"
  *   queue HEX          a frame, F0 to F7 in hex without spaces, as the platform's own SysEx queue would hand it to the
@@ -661,6 +663,8 @@ int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, c
         supersaws_wide = value[0] == '1';
     } else if (!strcmp(what, "pass_ms")) {
         pass_ms = (uint32_t)strtoul(value, 0, 10);
+    } else if (!strcmp(what, "pass_every")) {
+        pass_every = (uint32_t)strtoul(value, 0, 10);
     } else if (!strcmp(what, "canvas")) {
         if (cv_cuts) {
             printf("FAIL canvas: %u drawings taller than its %u rows\n", cv_cuts, CV_MAX / 240u);
@@ -692,7 +696,7 @@ int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, c
 }
 #endif
 
-static void plain_out(uint32_t status, uint32_t d1, uint32_t d2)   /* a channel message to the computer */
+static void plain_out(uint32_t status, uint32_t d1, uint32_t d2)   /* a channel message to the computer: any context */
 {
     uint32_t pkt = status >> 4 | status << 8 | d1 << 16 | d2 << 24;   /* a USB-MIDI packet, cable 0 */
     plat_midi_send(pkt, TO_USB);
@@ -700,13 +704,4 @@ static void plain_out(uint32_t status, uint32_t d1, uint32_t d2)   /* a channel 
     if (plain_n < sizeof plain_kept / sizeof plain_kept[0])
         plain_kept[plain_n++] = pkt;
 #endif
-}
-
-/* the keys that went down or up, on channel 16: the page learns of them, no pattern receives them */
-static void keys_out(uint32_t keys, uint32_t before, uint32_t lowest)
-{
-    uint32_t k, changed = keys ^ before;
-    for (k = 0; k < NKEYS; k++)
-        if (changed >> k & 1u)
-            plain_out(keys >> k & 1u ? 0x9Fu : 0x8Fu, lowest + k, keys >> k & 1u ? 64u : 0u);
 }

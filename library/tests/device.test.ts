@@ -150,14 +150,6 @@ test('the page says goodbye when it goes, only while it has the Device', async (
   assert.equal(fake.frames(0x02).length, 1);
 });
 
-test('plain MIDI from the Device reaches the Library', async (t) => {
-  const fake = new FakeDevice();
-  const plain: number[][] = [];
-  await start(t, async () => fake.access(), { plain: (data) => plain.push([...data]) });
-  fake.deliver(Uint8Array.from([0x9f, 57, 64]));
-  assert.deepEqual(plain, [[0x9f, 57, 64]]);
-});
-
 // --- notes ----------------------------------------------------------------------------------------------------
 // The fake Device's time is 1000 ticks (250 ms) at the page's 0. Its question after the welcome comes back in 2 ms,
 // half of which the Library takes as the way there: for it, Device time in ms is the page's plus 251.

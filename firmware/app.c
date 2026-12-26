@@ -9,6 +9,7 @@
 
 #include "oscillators.c"
 #include "link.c"
+#include "front.c"
 #include "lowpass.c"
 #include "bench.c"
 #include "highband.c"
@@ -29,24 +30,43 @@
 #include "notes.c"
 #include "speaker.c"
 
-#define LOWEST_KEY 53                    /* key 0 is F3 */
 #define MIDI_A_BLOCK 64u                 /* the most MIDI messages read in one audio block */
 #define LEVEL (0.25f * 8388607.0f)       /* a quarter of full scale */
 #define FADE_STEP (1.0f / 128.0f)        /* note start and end, 3 ms: no click */
 
 /* ------------------------------------------------------------------ sound --- */
-static volatile int32_t held_note = -1;  /* main loop to audio interrupt: the MIDI note to play, -1 for none */
+static int32_t held_note = -1;           /* the MIDI note to play, -1 for none */
 static float phase, phase_step, fade, gain_now;   /* the audio interrupt's own */
 static float mix_left[APP_BLOCK], mix_right[APP_BLOCK];
+
+/* The last key pressed plays. When it is released, the highest key still down takes over. */
+static void read_keys(void)
+{
+    uint32_t before = keys_down, keys, pressed;
+    int32_t k, now = held_note < 0 ? -1 : held_note - LOWEST_KEY;
+    front_begins();
+    keys = keys_down, pressed = keys & ~before;
+    if (keys == before)
+        return;
+    if (!pressed && now >= 0 && (keys >> now & 1u))
+        pressed = 1u << now;                 /* another key was released: no change */
+    if (!pressed)
+        pressed = keys;
+    for (k = NKEYS - 1; k >= 0 && !(pressed >> k & 1u); k--)
+        ;
+    held_note = k < 0 ? -1 : LOWEST_KEY + k;
+}
 
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
     uint32_t i, packet;
     int port;
-    int32_t note = held_note;
-    float target = note >= 0 ? 1.0f : 0.0f;
-    float gain_step;
+    int32_t note;
+    float target, gain_step;
     block_begins();
+    read_keys();
+    note = held_note;
+    target = note >= 0 ? 1.0f : 0.0f;
     for (i = 0; i < MIDI_A_BLOCK && plat_midi_in(&packet, &port); i++)
         ;                                    /* not used yet, but a full queue would hold up the computer */
     if (n > APP_BLOCK)
@@ -93,26 +113,6 @@ void app_panic(void)
     notes_panic();
 }
 
-/* ------------------------------------------------------------------- keys --- */
-/* The last key pressed plays. When it is released, the highest key still down takes over. */
-static void read_keys(void)
-{
-    static uint32_t before;
-    uint32_t keys = plat_keys(), pressed = keys & ~before;
-    int32_t k, now = held_note < 0 ? -1 : held_note - LOWEST_KEY;
-    if (keys == before)
-        return;
-    keys_out(keys, before, LOWEST_KEY);
-    if (!pressed && now >= 0 && (keys >> now & 1u))
-        pressed = 1u << now;                 /* another key was released: no change */
-    if (!pressed)
-        pressed = keys;
-    for (k = NKEYS - 1; k >= 0 && !(pressed >> k & 1u); k--)
-        ;
-    held_note = k < 0 ? -1 : LOWEST_KEY + k;
-    before = keys;
-}
-
 /* ----------------------------------------------------------------- screen --- */
 /* Drawn in strips no taller than the canvas (APP_CANVAS_PX): one that is taller would lose its foot, which the simulator's
  * "canvas" command finds. */
@@ -137,9 +137,23 @@ void app_ui_init(void)
     cv_blit(0, 132);
 }
 
+#ifdef PLAT_HOST
+static int screen_keeps(void)            /* the simulator's main loop is as slow as "pass_every" says (link.c) */
+{
+    static uint32_t last;
+    if (pass_every && plat_ms() - last < pass_every)
+        return 1;
+    last = plat_ms();
+    return 0;
+}
+#else
+#define screen_keeps() 0
+#endif
+
 void app_frame(void)
 {
-    read_keys();
+    if (screen_keeps())
+        return;
     link_poll();
     ann_tick(plat_ms());
     if (redraw)                          /* (bench.c) */
@@ -148,8 +162,8 @@ void app_frame(void)
 
 void app_input_only(void)
 {
-    read_keys();
-    link_poll();
+    if (!screen_keeps())
+        link_poll();
 }
 
 /* only to a screen reader: the screen has no place for messages yet */

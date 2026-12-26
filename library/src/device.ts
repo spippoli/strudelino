@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The Library's side of the session with the Device (protocol/protocol.md, sections 5 to 7): it finds the Device's MIDI
 // ports and follows them as they come and go, says hello, answers the Device's question every second and keeps the
-// clock it shares with it, sends the notes of each scheduler pass in timed bundles, releases them all on stop, and says
-// goodbye when the page goes.
+// clock it shares with it, sends the notes of each scheduler pass in timed bundles, releases them all on stop, passes on
+// what the hands do on it (front.ts), and says goodbye when the page goes.
 import { Clock } from './clock.ts';
 import type { Duck } from './ducks.ts';
+import { Front, type Hands } from './front.ts';
 import * as protocol from './protocol.ts';
 import { Silence } from './silence.ts';
 
@@ -61,8 +62,8 @@ export interface Options {
   now?: () => number;
   /** 1 to 16383: picked at random when not given. */
   session?: number;
-  /** Plain MIDI from the Device: encoders, buttons and keys. */
-  plain?: (data: Uint8Array) => void;
+  /** Told of the Device's encoders and buttons while this page is in control. */
+  hands?: Hands;
   /**
    * A message for the log once per evaluation, under its key. The log when not given. Why no notes can go to the
    * Device has the key 'notice', as the evaluation gives it.
@@ -132,6 +133,7 @@ export function connect(options: Options): Device {
   let counted: Record<string, number> | undefined; // the Device's counts in the last status
   const clock = new Clock();
   const silence = new Silence();
+  const front = new Front(options.hands ?? {});
   let heard = 0; // when the last message from the Device came
   let quiet: number | undefined; // when a note first found it silent
   let seq = 0;
@@ -180,6 +182,7 @@ export function connect(options: Options): Device {
       clock.reset(); // the clock starts again, and so does the count of bundles
       seq = 0;
       counted = undefined;
+      front.begins(w.encoders);
     }
     clock.question({ ...w, roundtrip: null }, arrived);
     reply(w.question, arrived); // (also the welcome to another page's hello of another protocol: this page keeps the session)
@@ -191,6 +194,7 @@ export function connect(options: Options): Device {
       if (state !== 'connected') return;
       reply(q.question, arrived);
       clock.question(q, arrived);
+      front.repeated(q.encoders, arrived);
       return;
     }
     if (q.session === 0) {
@@ -224,7 +228,7 @@ export function connect(options: Options): Device {
     heard = now();
     quiet = undefined;
     if (data[0] !== 0xf0) {
-      options.plain?.(data);
+      if (state === 'connected') front.message(data, e.timeStamp);
       return;
     }
     if (!protocol.ours(data)) return;

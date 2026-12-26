@@ -157,7 +157,7 @@ test('with two pages, the last hello wins and the other page is told', async () 
   }
 });
 
-test('plain MIDI sent by the Device reaches the Library', async () => {
+test('keys, encoders and buttons of the Device reach the Library', async () => {
   const device = new Simulator();
   try {
     const page = await open(device);
@@ -165,12 +165,15 @@ test('plain MIDI sent by the Device reaches the Library', async () => {
     await device.key(4, 100);
     await new Promise((resolve) => setTimeout(resolve, 100));
     await device.key(4, 0);
-    const delivered = await until('the key messages', async () => {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await device.turn('KNOB 1', 3);
+    await device.hold('PLAY', 'SAVE');
+    const delivered = await until('their messages', async () => {
       const all = await page.evaluate(() => (globalThis as any).strudelinoDelivered as { data: number[]; listeners: number }[]);
       const keys = all.filter((m) => m.data[0] !== 0xf0);
-      return keys.length >= 2 && keys;
+      return keys.length >= 5 && keys;
     });
-    assert.deepEqual(delivered.map((m) => m.data), [[0x9f, 57, 64], [0x8f, 57, 0]]);
+    assert.deepEqual(delivered.map((m) => m.data), [[0x9f, 57, 100], [0x8f, 57, 0], [0xbf, 20, 3], [0xbf, 102, 127], [0xbf, 103, 127]]);
     assert.ok(delivered.every((m) => m.listeners === 1), "the Library's listener had them");
   } finally {
     await device.stop();

@@ -6,7 +6,7 @@
 
 enum { PAGE_EDITED = 1, PAGE_MISTAKE = 2 };              /* flags of the page state */
 enum { BLOCKS = 6, BLOCK_SOUNDS = 1, BLOCK_MUTED = 2 };
-#define GLOW 2                            /* plat_lights' brighter level for the dim ones */
+#define GLOW 2                            /* plat_lights' brighter level, for the dim keys */
 
 static struct { uint8_t known, playing, flags, blocks[BLOCKS]; } page;   /* the last state of the page in control */
 static uint32_t keys_lit(void), keys_dim(void);          /* keys.c's */
@@ -44,7 +44,8 @@ static void lights_update(void)          /* main loop, every pass */
     if (b == lit_buttons && dim == dim_buttons && lit == lit_keys_now && glow == dim_keys_now)
         return;
     lit_buttons = b, dim_buttons = dim, lit_keys_now = lit, dim_keys_now = glow;
-    plat_lights(b, lit, dim, glow, GLOW);
+    plat_lights(b, lit, 0, glow, GLOW);
+    plat_lights_mid(dim, 0);              /* (about 12 % of full: the glow, 3 %, was hard to tell from off on the buttons) */
 }
 
 #ifdef PLAT_HOST

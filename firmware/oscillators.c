@@ -605,14 +605,13 @@ static void supersaw(struct oscillator *o, float *x, float *y, uint32_t n)
         }
         o->turn[k] = p;
     }
-    for (i = 0; i < n; i++) {
+    for (i = 0; !stereo && i < n; i++)
+        x[i] *= o->level;
+    for (i = 0; stereo && i < n; i++) {
         float wide = o->wide + o->widen * (float)i, even = x[i], odd = y[i];
         float near = o->near + o->nearer * (float)i, far = o->far + o->farther * (float)i;
         near = o->level + (near - o->level) * wide, far = o->level + (far - o->level) * wide;
-        if (stereo)
-            x[i] = far * even + near * odd, y[i] = near * even + far * odd;
-        else
-            x[i] = o->level * even;
+        x[i] = far * even + near * odd, y[i] = near * even + far * odd;
     }
     o->wide += o->widen * (float)n;
     o->near += o->nearer * (float)n, o->far += o->farther * (float)n;

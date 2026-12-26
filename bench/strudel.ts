@@ -167,8 +167,13 @@ function timed() {
   Object.defineProperty(navigator, 'requestMIDIAccess', { value: async (options: MIDIOptions) => {
     const access = await ask(options);
     for (const port of access.inputs.values()) {
-      const add = port.addEventListener.bind(port) as (type: string, listener: (e: any) => void) => void;
-      port.addEventListener = ((type: string, listener: (e: any) => void) => add(type, type !== 'midimessage' ? listener : (e) => {
+      type Listener = (e: any) => void;
+      const add = port.addEventListener.bind(port) as (type: string, listener: Listener) => void;
+      const remove = port.removeEventListener.bind(port) as (type: string, listener: Listener) => void;
+      const ours = new Map<Listener, Listener>(); // (so that the Library can take its listener away, as when the cable is pulled)
+      port.removeEventListener = ((type: string, listener: Listener) => remove(type, (type === 'midimessage' && ours.get(listener)) || listener)) as typeof port.removeEventListener;
+      const once = (listener: Listener, timing: Listener) => ours.get(listener) ?? (ours.set(listener, timing), timing);
+      port.addEventListener = ((type: string, listener: Listener) => add(type, type !== 'midimessage' ? listener : once(listener, (e) => {
         const [status, control] = e.data as Uint8Array;
         if (status !== 0xbf || control! < 20 || control! > 23) return listener(e);
         const start = performance.now();
@@ -177,7 +182,7 @@ function timed() {
         listener(e);
         turning.took = performance.now() - start;
         g.benchTimes.push(turning);
-      })) as typeof port.addEventListener;
+      }))) as typeof port.addEventListener;
     }
     for (const port of access.outputs.values()) {
       const send = port.send.bind(port);
@@ -268,7 +273,21 @@ if (mode === 'hands') {
     }
     if (i % 50 === 0) await times(page).catch(() => {});
   }
-  if (simulated) await times(page);
+  if (simulated) {
+    await times(page);
+    // the cable out and in: Chrome gives the same port again, and a button must still count once
+    await simulated.unplug();
+    await wait(1000);
+    await simulated.plug();
+    await wait(1500);
+    await simulated.hold('FX');
+    await wait(50);
+    await simulated.hold();
+    await wait(1000);
+    const code: string = await page.evaluate(() => (globalThis as any).strudelMirror.code);
+    if (!/^_drums:/m.test(code)) throw new Error('after the cable came back, FX did not mute drums');
+    console.log('after the cable came back, FX mutes drums');
+  }
   await wait(1000);
   await browser.close();
   await simulated?.stop();

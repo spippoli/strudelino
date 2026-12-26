@@ -47,7 +47,7 @@ Every SysEx frame of ours has this form:
 F0 7D 55 type  fields...  check F7
 ```
 
-- `7D` is the non-commercial manufacturer id, and `55` is ours. `fm1-base` at the pinned commit `3a13209` uses
+- `7D` is the non-commercial manufacturer id, and `55` is ours. `fm1-base` at the pinned commit `d79031f` uses
   `F0 7D 4C` (logs and remote control), `F0 7D 46 4C` (debugging), `F0 7D 53 52` (screen reader), `F0 00 32 45`
   (the update loader's identity handshake), `F0 22 24 35` and frames that decode to `00 59` (update and backup). We
   never send any of them, and the Device leaves them to the platform.

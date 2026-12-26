@@ -231,10 +231,9 @@ The documentation must state these limits:
 | `protocol/` | the specification and the shared examples | GPL-3.0-or-later |
 | `site/` | documentation, install page, self-test | AGPL-3.0-or-later; example patterns CC0; parts taken from `fm1-base` stay MPL-2.0 |
 
-- `fm1-base` is pinned at `3a13209`, with `ble = false` and `link = false`
-  ([when to update it](https://github.com/spippoli/strudelino/issues/36)). `plat_sysex_take()` is
-  [proposed upstream](https://github.com/charlesvestal/fm1-base/pull/134); until it is accepted, one line in our app does
-  the same, with a check on the FM-1.
+- `fm1-base` is pinned at `d79031f`, with `ble = false` and `link = false`
+  ([when to update it](https://github.com/spippoli/strudelino/issues/36)). It has `plat_sysex_take()`,
+  [which we proposed](https://github.com/charlesvestal/fm1-base/pull/134).
 - Prototypes are references for sound and behaviour. Their code is not merged as it is.
 - Tests, and which of them block a PR, are in
   [Decide how to test without an FM-1](https://github.com/spippoli/strudelino/issues/28), with the limits above.

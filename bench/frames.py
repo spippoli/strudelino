@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Are all our frames read in the FM-1's USB interrupt, and none in the platform's SysEx queue? Run it again after any
-update of fm1-base: its keep_from_platform() in firmware/link.c relies on a private variable of fm1-base's USB code.
+update of fm1-base: the simulator cannot tell what the real USB interrupt does with plat_sysex_take().
 
     uv run --with mido --with python-rtmidi python bench/frames.py [--frames 10000] [--rate 100] [--notes 3]
 

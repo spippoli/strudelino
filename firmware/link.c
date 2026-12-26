@@ -105,17 +105,6 @@ static enum { RX_IDLE, RX_HEAD, RX_OURS } rx_state;
 static uint8_t rx_whole;                 /* a frame went through app_sysex_byte to its F7 (see app_sysex) */
 #endif
 
-/* Leaves a frame of ours out of the platform's own SysEx queue, where it would take the place of the update's. The one
- * place that does it, until plat_sysex_take() (charlesvestal/fm1-base#134) is in the fm1-base we pin: felucca-bsp's
- * usb.c (sysex_byte) then drops the frame it was collecting. sx_collect is private to it and may change: a check on the
- * FM-1 shows when an update of fm1-base breaks this. */
-static void keep_from_platform(void)
-{
-#ifndef PLAT_HOST
-    sx_collect = 0;
-#endif
-}
-
 static int checked(const uint8_t *b, uint32_t n)  /* the sum from the type to the check is a multiple of 128 */
 {
     uint32_t i, sum = 0;
@@ -149,7 +138,7 @@ void app_sysex_byte(uint8_t b)
         else if (rx_n == 3u) {
             rx_state = b == 0x55u ? RX_OURS : RX_IDLE;
             if (rx_state == RX_OURS)
-                keep_from_platform();
+                plat_sysex_take();       /* (in the platform's queue it would take the place of the update's) */
         }
         return;
     }
@@ -181,7 +170,7 @@ void app_sysex_byte(uint8_t b)
 }
 
 /* A frame of ours that the platform queued instead of leaving it to the interrupt, between F0 and F7: dropped, and
- * counted as *queued*. Never on the FM-1, unless an update of fm1-base breaks keep_from_platform. */
+ * counted as *queued*. Never on the FM-1, where plat_sysex_take() leaves it out (bench/frames.py checks it). */
 static int ours(const uint8_t *p, uint32_t n) { return n >= 2u && p[0] == 0x7Du && p[1] == 0x55u; }
 
 static int from_queue(const uint8_t *p, uint32_t n)
@@ -204,7 +193,7 @@ static void log_line_send(const char *t)
 }
 #endif
 
-/* Frames the platform does not take, whole, in the main loop. Ours never come here on the FM-1 (keep_from_platform). */
+/* Frames the platform does not take, whole, in the main loop. Ours never come here on the FM-1 (plat_sysex_take). */
 int app_sysex(const uint8_t *p, uint32_t n)
 {
     if (bench_frame(p, n))

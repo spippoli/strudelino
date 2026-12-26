@@ -39,6 +39,13 @@ export class Simulator {
   readonly traffic: Traffic[] = [];
   /** The simulator's time, in ms since it started. */
   time = 0;
+  /** How far it has ever been behind the wall's clock, in ms: on a computer that is too busy it plays later than the page thinks. */
+  behind = 0;
+  /** The most records and frames that ever waited on the Device at once, one more than there is room for if some were left out. */
+  async fullest() {
+    return (await this.queue(() => this.command('expect fullest', (line) => line === 'ok'))).join();
+  }
+
   /** When the last recording started, on the simulator's time. */
   recordedFrom = 0;
   /** Pages whose messages no longer reach the Device, as if the cable were pulled on their side. */
@@ -203,7 +210,9 @@ export class Simulator {
     let simulated = 0;
     while (this.running) {
       const started = Date.now();
-      const step = Math.max(1, Math.min(MOST_MS, Math.round(performance.now() - start - simulated)));
+      const due = performance.now() - start - simulated;
+      this.behind = Math.max(this.behind, due);
+      const step = Math.max(1, Math.min(MOST_MS, Math.round(due)));
       simulated += step;
       await this.queue(async () => {
         this.time = simulated;

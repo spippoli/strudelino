@@ -196,10 +196,12 @@ test(`${MINUTES} minutes of everything at random leave code, page, lights, scree
       await act();
       await wait(pick() * 60);
     }
+    console.log(`${count} things done, at most ${busiest(s)} frames in a second. The simulator was up to ${s.device.behind.toFixed(0)} ms behind: ${await s.device.fullest()}`);
+    // Behind by more, it gets at once more frames than the Device can hold (16), which the page has sent well apart.
+    assert.ok(s.device.behind < 100, `the computer is too busy for this test: the simulator was ${s.device.behind.toFixed(0)} ms behind`);
     await settle(s);
     await agrees(s);
     complete(s);
-    console.log(`${count} things done, at most ${busiest(s)} frames in a second`);
 
     // and no voice hangs
     await s.press(['PLAY']);

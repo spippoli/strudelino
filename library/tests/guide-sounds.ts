@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { type Browser, chromium } from 'playwright-core';
 import type { Device, Timed } from '../src/device.ts';
 import { load } from '../src/load.ts';
+import { editorPage } from './editor.ts';
 import { openStrudel } from './strudel-page.ts';
 
 const BUILT = fileURLToPath(new URL('../dist/strudelino.min.js', import.meta.url));
@@ -48,7 +49,7 @@ const rounded = (x: number) => Number(x.toPrecision(5));
 function played(haps: Asked[], cps: number): Row[] {
   const rows: Row[] = [];
   const device: Device = {
-    state: 'connected', notice: () => undefined, goodbye() {}, release() {}, settings() {}, duck() {},
+    state: 'connected', notice: () => undefined, goodbye() {}, release() {}, settings() {}, duck() {}, row: () => true,
     play: ({ at, part, sound, pitch, duration, gain, controls }: Timed) =>
       rows.push([Math.round(at * 4) / 4000, part, sound, rounded(pitch), rounded(duration),
         Object.fromEntries(Object.entries({ gain, ...controls }).map(([name, x]) => [name, rounded(x)]))]),
@@ -65,11 +66,13 @@ function played(haps: Asked[], cps: number): Row[] {
     queryArc(begin: number) { return begin ? [] : all; }
     declare lino: () => Pattern;
   }
+  const { page: editor } = editorPage();
   const page = {
+    ...editor,
     Pattern, Hap: { prototype: { setContext() {} } }, logger: (message: string) => assert.fail(message),
     applyGainCurve: (level: number) => level, getClockBridge: () => ({ getPerformanceTime: (seconds: number) => seconds * 1000 }),
     registerControl: () => ({}),
-    strudelMirror: { repl: { evaluate() {}, state: {}, scheduler: { setPattern() {}, setStarted() {}, now: () => 0 } } },
+    strudelMirror: { ...editor.strudelMirror, repl: { evaluate() {}, state: {}, scheduler: { setPattern() {}, setStarted() {}, now: () => 0 } } },
   };
   load(page, '0.0.0', () => device);
   const { repl } = page.strudelMirror as any;

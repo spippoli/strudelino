@@ -109,7 +109,7 @@ Which sounds exist: [sounds](#5-sounds). A dense song keeps playing: see [how ma
 
 ## 5. Sounds
 
-These play today, under Strudel's names:
+To start from a finished sound, copy one from [section 17](#17-sounds-to-start-from). These play today, under Strudel's names:
 
 | Sound | Name in `s` | Notes |
 |---|---|---|
@@ -154,6 +154,8 @@ lead: note("a4 c5 e5 g4").s("supersaw").unison(7).detune("<.1 .3 .6>").gain(.4).
 - **More than 7** play as 7, and the log says so. The level does not depend on how many there are.
 - **It sounds in stereo**, except on an FM-1 with [one working core](#one-core): there it is in mono, the two sides added
   together at the same level, and `spread` changes almost nothing.
+- **`spread(0)` is in mono** everywhere, and costs half: in a wide chord give it to the low notes, and more of them
+  [play at once](#how-many-notes-at-once).
 - `detune` is the only way to set it: Strudel also takes `n` for that, and the Device does not.
 - `drift` moves the whole supersaw, and leaves the distance between its sawtooths as it is.
 
@@ -857,3 +859,208 @@ If the check fails, nothing is said.
 - No release: the firmware is installed with the developers' tools, and the only published Library is a trial.
 
 What comes next, and in which order: the [spec of the first release](spec/first-release.md).
+
+## 17. Sounds to start from
+
+The sounds that Strudelino was tuned on, whole: copy one after the import line, then change it. Each one is a song of its own,
+with its tempo, and the first six have their drums. On an FM-1 with [one working core](#one-core), Techno stab, Trance chords,
+Rave stab, Dub chord, Organ stab and Hoover lose some of the notes of their chords.
+
+### Techno line
+
+```js
+setcpm(134/4)
+const hard = "1 0 1 0 0 0 1 0 0 1 0 0 1 0 0 1"
+bass: note("a1 a1 a2 a1 c2 a1 a1 c3 a1 a2 a1 g1 a1 c2 g2 a2").s("sawtooth").clip(.6)
+  .lpf(sine.rangex(190, 1520).slow(4).late(1)).lpq(14).lpenv(hard.range(1.2, 2.6)).lpd(.2)
+  .decay(.3).sustain(.25).release(.03).gain(hard.range(.56, .8)).fuzz(1).lino()
+drums: stack(
+  s("bd*4").gain(1),
+  s("[~ ~ oh ~]*4, ~ cp ~ cp").gain(.72),
+  s("[hh ~ hh hh]*4, <[~!3 rim ~ ~ rim ~!4 rim ~ ~ rim ~] [~!3 rim ~ ~ rim ~!4 rim ~ rim rim ~]>").gain(.41)
+).lino()
+```
+
+### Techno stab
+
+```js
+setcpm(134/4)
+const hit = "<[1 ~ ~ .86 ~ ~ 1 ~ ~ ~ .86 ~!5] [1 ~ ~ .86 ~ ~ 1 ~!4 .86 ~!4]>"
+stab: stack(
+  note("[e4,a4]".add("<0 [0@6 3@10]>")).s("supersaw").spread(1).lpf(2350),
+  note("[a2,a3,c4]".add("<0 [0@6 3@10]>")).s("supersaw").spread(0).lpf(2350),
+  note("a1".add("<0 [0@6 3@10]>")).s("sine").postgain(.5)
+).struct(hit).velocity(hit).clip(1.1).gain(.35).lpq(0).lpenv(hit.mul(1.3)).lpd(.2)
+  .decay(.5).sustain(.5).release(.05).delay(.35).room(.22).lino()
+drums: stack(
+  s("bd*4").gain(1),
+  s("[~ ~ oh ~]*4, ~ cp ~ cp").gain(.72),
+  s("[hh ~ hh hh]*4, <[~!3 rim ~ ~ rim ~!4 rim ~ ~ rim ~] [~!3 rim ~ ~ rim ~!4 rim ~ rim rim ~]>").gain(.41)
+).lino()
+```
+
+### Trance chords
+
+```js
+setcpm(138/4)
+chords: note("<[a3,c4,e4,a4] [f3,c4,f4,a4] [g3,c4,e4,g4] [g3,b3,d4,g4]>").struct("x ~ x x ~ x x ~ x ~ x x ~ x x x")
+  .s("supersaw").spread(.9).clip(.75).velocity("[1 .84!3]*4").gain(.4)
+  .lpf(saw.rangex(700, 8500).slow(4)).lpq(0).lpenv(.8).lpd(.26).decay(.5).sustain(.6).release(.1).lino()
+drums: stack(
+  s("bd*4, [~ ~ oh ~]*4").gain(1),
+  s("<[~ sd ~ sd]!3 [~ sd ~ [sd ~ sd sd]]>, <cr ~ ~ ~>").gain(.72),
+  s("~ cp ~ cp").gain(.41),
+  s("hh*16").gain("[.41 .41 .72 .41]*4")
+).bank("trance").lino()
+```
+
+### Garage bass
+
+```js
+setcpm(132/4)
+bass: note("<[f2@2 ~ f2 ~ ~ ab2@3 ~ ~ eb2@1.5 ~@1.5 f2@1.5 ~@0.5] [db2@2 ~ db2 ~ ~ f2@2 ~ ab2 ~ eb2@2 ~ c2@1.5 ~@0.5]>")
+  .gain("<[.8@3 .62@8 .8@3 .62@2] [.62@3 .8@3 .62@5 .8@3 .62@2]>")
+  .layer(x => x.s("supersaw").unison(2).detune(.22), x => x.s("sine").octave(-1))
+  .lpf(260).lpq(1).lpenv(2).lpd(.26).decay(.6).sustain(.75).release(.05).fuzz(1).postgain(.7).swingBy(.3, 8).lino()
+drums: stack(
+  s("<[bd ~!9 bd ~!5] [bd ~!9 bd ~!5]>, ~ sd ~ sd").gain(1),
+  s("[~ ~ hh ~ ~ hh ~ ~]*2").gain(.72),
+  s("[hh ~!3 hh ~ ~ hh]*2, <[~!7 rim ~ rim ~!4 oh ~] [~!3 rim ~ ~ oh bd ~ rim ~!5 [rim,sd]]>").gain(.41)
+).bank("garage").swingBy(.3, 8).lino()
+```
+
+### Punk bass
+
+```js
+setcpm(176/4)
+bass: note("<[e1!7 e2] [e1!7 e2] [g1!7 g2] [a1!7 a2]>").s("pulse").pw(.24).clip(.75).gain("[.96 .75]*4").lpenv("[1.6 .96]*4")
+  .superimpose(x => x.s("sawtooth").add(note(.07)).velocity(.42))
+  .lpf(650).lpq(1.8).lpd(.15).decay(.25).sustain(.7).release(.02).fuzz(1).lino()
+drums: stack(
+  s("<[bd ~!5 bd ~ bd ~!7] [bd ~!5 bd ~ bd ~ bd ~!5] [bd ~!5 bd ~ bd ~!7] [bd ~!3 bd ~!11]>").gain(1),
+  s("<[~ sd ~ sd]!3 [~ sd [ht ht mt mt] [lt ~ lt ~]]>").gain(1),
+  s("<hh*8!3 [hh*4 ~]>, <cr ~ ~ ~>").gain(.72)
+).bank("punk").lino()
+```
+
+### Punk lead
+
+```js
+setcpm(176/4)
+lead: note("<[e3 ~ e3 g3 ~ e3 d3@2] [e3 ~ e3 bb3 ~ a3 g3@2] [e3 ~ e3 g3 ~ e3 d3@2] [b2 ~ d3 e3 ~ e4 d4 b3]>").clip(.95)
+  .s("pulse").pw(.24).gain("[.72 .66!3]*2").superimpose(x => x.s("sawtooth").add(note(.07)).velocity(.42))
+  .lpf(3200).lpq(0).lpenv(1).lpd(.44).decay(.6).sustain(.85).release(.05).fuzz(1).delay(".45:.115").room(.22).lino()
+drums: stack(
+  s("<[bd ~!5 bd ~ bd ~!7] [bd ~!5 bd ~ bd ~ bd ~!5] [bd ~!5 bd ~ bd ~!7] [bd ~!3 bd ~!11]>").gain(1),
+  s("<[~ sd ~ sd]!3 [~ sd [ht ht mt mt] [lt ~ lt ~]]>").gain(1),
+  s("<hh*8!3 [hh*4 ~]>, <cr ~ ~ ~>").gain(.72)
+).bank("punk").lino()
+```
+
+### Rave stab
+
+```js
+setcpm(134/4)
+const hit = "<[1 ~ ~ .86 ~ ~ 1 ~ ~ ~ .86 ~!5] [1 ~ ~ .86 ~ ~ 1 ~!4 .86 ~!4]>"
+stab: stack(
+  note("[e4,a4]".add("<0 [0@6 3@10]>")).spread(1),
+  note("[a2,a3,c4]".add("<0 [0@6 3@10]>")).spread(0)
+).struct(hit).velocity(hit).s("supersaw").clip(1.1).gain(.35).lpf(2600).lpq(0).lpenv(hit.mul(1.4)).lpd(.2).hpf(180)
+  .decay(.5).sustain(.5).release(.05).delay(.25).delayfb(.4).room(.25).lino()
+```
+
+### Grinding stab
+
+```js
+setcpm(134/4)
+const hit = "<[~ ~ 1 ~ ~ .86 ~ ~ 1 ~ ~ .86 ~ ~ 1 ~] [~ ~ .86 ~ ~ 1 ~ ~ .86 ~ ~ 1 ~ ~ .86 ~]>"
+stab: note("<[a2,a3,e4,g4] [[a2,a3,e4,g4] [g2,g3,d4,f4]]>").struct(hit).velocity(hit).s("supersaw").unison(3).clip(1.1)
+  .lpf(1700).lpq(0).lpenv(hit.mul(1.8)).lpd(.2).decay(.4).sustain(.2).release(.06).fuzz(.35).delay(.2).delayfb(.35).room(".2:1.8").lino()
+```
+
+### Wrecked stab
+
+```js
+setcpm(176/4)
+const hit = "<[1 ~ ~ .86 ~ ~ 1 ~ .86 ~!3 1 ~!3] [.86 ~ ~ 1 ~ ~ .86 ~!3 1 ~ .86 ~!3]>"
+stab: note("[e2,b2,e3]".add("<0 [3@8 5@4 -2@4]>")).struct(hit).velocity(hit).s("supersaw").unison(3).clip(1.8)
+  .lpf(2400).lpq(.7).lpenv(hit.mul(1.2)).lpd(.26).decay(.5).sustain(.6).release(.05).fuzz(.85).room(".15:1.4").lino()
+```
+
+### Dub chord
+
+```js
+setcpm(134/4)
+const hit = "<[~!3 1 ~!7 .86 ~ ~ 1 ~] [~!3 .86 ~!7 1 ~!4]>"
+chord: note("a3,e4,g4,b4,c5").struct(hit).velocity(hit).s("supersaw").unison(3).spread(0).clip(1.6).gain(.4)
+  .lpf(480).lpq(2.7).lpenv(hit.mul(2.1)).lpd(.29).hpf(180).decay(.5).sustain(0).release(.25)
+  .delay(.75).delayfb(.62).room(".45:2.9").lino()
+```
+
+### Organ stab
+
+```js
+setcpm(132/4)
+const hit = "~ ~ 1 ~ ~ .89 ~!4 1 ~ ~ .89 ~ ~"
+stab: note("<[[f3,ab3,c4,eb4]@13 [eb3,g3,bb3,d4]@3] [[db3,f3,ab3,c4]@8 [eb3,g3,bb3,d4]@8]>").struct(hit).velocity(hit)
+  .s("sine").fm("2.9:2").fmdecay(.22).fmsustain(.31).clip(1.2).gain(.3).lpf(3000).lpq(0).hpf(150)
+  .attack(.003).decay(.35).sustain(.12).release(.08).distort(.6).delay(.3).delayfb(.45).room(.35).swingBy(.3, 8).lino()
+```
+
+### Hoover
+
+```js
+setcpm(134/4)
+const hit = "<[1 ~!5 .86 ~!3 1 ~!5] [.86 ~!5 1 ~!4 .86 ~!4]>"
+stab: stack(
+  note("e4".add("<0 [0@6 -2@10]>")).spread(1),
+  note("[a2,a3]".add("<0 [0@6 -2@10]>")).spread(0)
+).struct(hit).velocity(hit).s("supersaw").clip(2.6).gain(.4).penv(-7).pdecay(.1).lpf(2200).lpq(1).lpenv(1).lpd(.66)
+  .decay(.6).sustain(.8).release(.12).distort(1).delay(.2).delayfb(.4).room(".3:2.4").lino()
+```
+
+### Fuzz saw
+
+```js
+setcpm(176/4)
+lead: note("<[e3 ~ e3 g3 ~ e3 d3@2] [e3 ~ e3 bb3 ~ a3 g3@2] [e3 ~ e3 g3 ~ e3 d3@2] [b2 ~ d3 e3 ~ e4 d4 b3]>").clip(.95)
+  .s("sawtooth").lpf(3200).lpq(0).lpenv(1).lpd(.44).decay(.6).sustain(.85).release(.05).gain("[.8 .73!3]*2")
+  .fuzz(.8).delay(".35:.115:.4").room(".2:1.8").lino()
+```
+
+### Fuzz pulse
+
+```js
+setcpm(176/4)
+lead: note("<[e3 ~ e3 g3 ~ e3 d3@2] [e3 ~ e3 bb3 ~ a3 g3@2] [e3 ~ e3 g3 ~ e3 d3@2] [b2 ~ d3 e3 ~ e4 d4 b3]>").clip(.95)
+  .s("pulse").pw(.24).gain("[.96 .88!3]*2").superimpose(x => x.s("sawtooth").add(note(.07)).velocity(.42))
+  .lpf(2600).lpq(3).lpenv(1.4).lpd(.35).decay(.6).sustain(.8).release(.05).fuzz(.45).delay(".35:.115:.4").room(".2:1.8").lino()
+```
+
+### Screaming ladder
+
+```js
+setcpm(134/4)
+const hard = "<[1 0 0 1 0!4 1 0 0 1 0 0 1 0] [0 0 0 1 0!4 1 0 0 1 0!4]>"
+lead: note("a3 a3 a4 a3 c4 a3 a3 g4 a3 a4 a3 g3 a3 c4 g4 a4").s("sawtooth").clip("1.7 .8 .8".fast(16/3))
+  .ftype("ladder").drive(.7).lpf(900).lpq(28).lpenv(hard.range(1.5, 2.5)).lpd(.29)
+  .decay(.5).sustain(.7).release(.05).gain(hard.range(.62, .8)).distort(1.6).delay(.3).delayfb(.45).room(".2:1.9").lino()
+```
+
+### Trance lead
+
+```js
+setcpm(138/4)
+lead: note("<[a4 c5 e5 a5 e5 c5 a4 e5] [a4 c5 f5 a5 f5 c5 a4 f5] [g4 c5 e5 g5 e5 c5 g4 e5] [g4 b4 d5 g5 d5 b4 g4 d5]>")
+  .s("supersaw").spread(.9).clip(.85).gain("[.8 .73!3]*2").lpf(4200).lpq(0).lpenv(.8).lpd(.44).hpf("300:0")
+  .decay(.5).sustain(.6).release(.1).delay(.45).room(".4:2.7").lino()
+```
+
+### FM lead
+
+```js
+setcpm(134/4)
+lead: note("<[a3 ~ a3 c4 ~ a3 g3@2] [a3 ~ a3 eb4 ~ d4 c4@2] [a3 ~ a3 c4 ~ a3 g3@2] [e3 ~ g3 a3 ~ a4 g4 e4]>").clip(.95)
+  .s("sine").fm("5.5:.5").fmdecay(.12).fmsustain(.3).gain("[.8 .73!3]*2").lpf(3800).lpq(1).lpenv(.8).lpd(.44)
+  .decay(.5).sustain(.8).release(.05).distort(2).delay(.3).delayfb(.45).room(".25:1.9").lino()
+```

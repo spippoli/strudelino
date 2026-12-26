@@ -123,6 +123,11 @@ class Costs(unittest.TestCase):
                 self.assertGreater(cost(**controls), cost(**without))
         self.assertGreater(cost(("stereo 1",), sound="supersaw", lpf=800), cost(sound="supersaw", lpf=800) + LOW)
 
+    def test_a_supersaw_without_spread_costs_on_two_cores_what_it_costs_in_mono(self):
+        narrow = {"sound": "supersaw", "lpf": 800, "distort": 1, "spread": 0}
+        self.assertEqual(cost(("stereo 1",), **narrow), cost(**narrow))
+        self.assertGreater(cost(("stereo 1",), **{**narrow, "spread": 0.1}), cost(**narrow) + LOW)
+
     def test_notes_of_a_part_with_the_same_pan_go_into_the_mix_once(self):
         two = lambda name, one, other: play(name, [note(0, 57, 0.1, **one), note(0, 64, 0.1, **other)], 200)[1]
         apart = two("pans", {"pan": 0.2}, {"pan": 0.3})

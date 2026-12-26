@@ -275,7 +275,7 @@ struct oscillator {
     float shape;                         /* and now */
     /* a supersaw's: */
     uint32_t saws;
-    uint8_t mono;                        /* in mono also where supersaws are wide: its Part has a fuzz, which is mono */
+    uint8_t mono;                        /* in mono also where supersaws are wide: without spread, or in a Part with a fuzz, which is mono */
     float detune, spread;                /* semitones from the lowest sawtooth to the highest; 0..1 */
     float ratio[SAWS], turn[SAWS];       /* each one's pitch against the note's, and its phase */
     float level, near, far;              /* how loud each one is: in mono, on the side it is near to, on the other one */

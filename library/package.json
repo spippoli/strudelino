@@ -42,6 +42,7 @@
     "test:live": "node --test tests/live.test.ts",
     "test:device": "node --test --test-concurrency=1 tests/stops.test.ts tests/simulated.test.ts",
     "test:live-device": "node --test --test-concurrency=1 tests/live-device.test.ts tests/live-parts.test.ts",
+    "guide-sounds": "node tests/guide-sounds.ts",
     "test:published": "node --test tests/published.test.ts"
   },
   "devDependencies": {

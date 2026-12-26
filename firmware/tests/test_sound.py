@@ -17,7 +17,7 @@ from itertools import repeat
 
 import limits
 import sound
-from reference_sounds import (APPROVED, OUT, REFERENCES, change, held, measure, measure_held, measure_noise, misses,
+from reference_sounds import (APPROVED, OUT, REFERENCES, WHOLE_VOICES, change, held, measure, measure_held, measure_noise, misses,
                               noise_misses)
 
 SPEC = APPROVED.parents[2] / "docs" / "spec" / "first-release.md"
@@ -36,11 +36,11 @@ class References(unittest.TestCase):
     def test_are_within_the_limits(self):
         report = ["| Sound | Worst aliasing | Worst noise | Level | Samples at full scale |", "|---|--:|--:|--:|--:|"]
         with ProcessPoolExecutor() as pool:        # (every note of every sound: a minute and more, one by one)
-            for reference in (r for r in REFERENCES if r.aliasing):
+            for reference in [*(r for r in REFERENCES if r.aliasing), *WHOLE_VOICES]:
                 with self.subTest(reference.name):
                     highest = min(reference.highest, limits.ALIASING[reference.aliasing][1])
                     notes = range(reference.lowest, highest + 1)
-                    pitches = [sound.noise_pitch(p, RATE) for p in range(reference.lowest + 2, highest - 1, 10)]
+                    pitches = [sound.noise_pitch(p, RATE) for p in range(reference.lowest + 2, max(highest - 1, reference.lowest + 3), 10)]
                     measured = list(pool.map(measure_held, repeat(reference), [*notes, *pitches],
                                              [False] * len(notes) + [True] * len(pitches)))
                     aliasing, noise = dict(zip(notes, measured)), dict(zip(pitches, measured[len(notes):]))

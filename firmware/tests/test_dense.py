@@ -136,11 +136,11 @@ FILTER_FX = {**FILTERED, **SENT, "hpf": 200}
 # first six rows are the guide's ("How many notes at once"), the others the table of spippoli/strudelino#30
 MOST = {
     "sawtooth": ({"sound": "sawtooth"}, (44, 30), (39, 13)),
-    "supersaw": ({"sound": "supersaw"}, (15, 8), (10, 3)),
-    "fm": ({"sound": "fm", "fm": 2}, (39, 20), (26, 9)),
+    "supersaw": ({"sound": "supersaw"}, (14, 8), (10, 3)),
+    "fm": ({"sound": "fm", "fm": 2}, (36, 18), (24, 8)),
     "sawtooth, lpf": ({"sound": "sawtooth", **FILTERED}, (14, 7), (9, 3)),
-    "supersaw, lpf": ({"sound": "supersaw", **FILTERED}, (6, 4), (4, 2)),
-    "fm, lpf": ({"sound": "fm", "fm": 2, **FILTERED}, (12, 6), (8, 3)),
+    "supersaw, lpf": ({"sound": "supersaw", **FILTERED}, (5, 4), (4, 2)),
+    "fm, lpf": ({"sound": "fm", "fm": 2, **FILTERED}, (12, 6), (8, 2)),
     "saws, sends and hpf": ({"sound": "sawtooth", **FILTER_FX}, None, (9, 3)),
     "saws, every effect": ({"sound": "sawtooth", **FILTER_FX, "bpf": 900, "distort": 0.8}, None, (6, 2)),
     "supersaw mono, sends and hpf": ({"sound": "supersaw", "spread": 0, **FILTER_FX}, None, (5, 1)),

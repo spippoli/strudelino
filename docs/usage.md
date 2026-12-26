@@ -621,11 +621,11 @@ There is no fixed number. All Parts share the Device's processor, and a rich not
 | Notes of one Block | About how many at once | With `delay`, `room` and five drums at once | On [one core](#one-core) | On one core, with all that |
 |---|--:|--:|--:|--:|
 | `sawtooth` | 44, the most | 39 | 30 | 13 |
-| FM | 39 | 26 | 20 | 9 |
-| `supersaw` | 15 | 10 | 8, in mono | 3 |
+| FM | 36 | 24 | 18 | 8 |
+| `supersaw` | 14 | 10 | 8, in mono | 3 |
 | `sawtooth` with `lpf` | 14 | 9 | 7 | 3 |
-| FM with `lpf` | 12 | 8 | 6 | 3 |
-| `supersaw` with `lpf` | 6 | 4 | 4, in mono | 2 |
+| FM with `lpf` | 12 | 8 | 6 | 2 |
+| `supersaw` with `lpf` | 5 | 4 | 4, in mono | 2 |
 
 Each other filter, `distort`, `vib` and `penv` takes a little more, and `fuzz` as much as a few plain notes, once for its
 whole Part: less on two cores, if that Part has no `delay` and no `room`. The numbers come from what each part of a note takes on an

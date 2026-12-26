@@ -2,17 +2,18 @@
 /* What everything that sounds costs the processor, for the one budget that all the Parts share (docs/adr/0002).
  *
  * In hundredths of a percent of one core, for as long as a block lasts. MEASURED: by bench/load.py on an FM-1 with this
- * firmware, on 2026-12-26 (https://github.com/spippoli/strudelino/issues/122), rounded. It measures the low-passes, the
+ * firmware, on 2026-12-26 (https://github.com/spippoli/strudelino/issues/134), rounded. It measures the low-passes, the
  * distortion, the fuzz and the drums whole, with TWICE, CLIP, HIT and ONCE in them: only those sums are certain, and how they are
- * shared out is ESTIMATED. A second measure, with the next package, gave the same within 0.4: SECOND 235, SNARE 545, HIT_DISTORT 95,
- * SLID_WAVE 60. They stay as they are: with that SECOND the guide's techno stab would lose held notes, and no block needs it.
+ * shared out is ESTIMATED. Some rows stay above what the last measure gave: REVERB 860, FUZZ 700, DISTORT 155, HIT_DISTORT 95,
+ * FOLLOW 20. One stays below: SECOND 220 to 270. With that the guide's techno stab would lose held notes, and no block of the dense
+ * songs needs it.
  *
  * What the budget itself takes to make room for new notes is not here: it comes in bursts, when many start together.
  *
  * Included by app.c, after fuzz.c. */
 
 #define COSTS(X) \
-    X(FIXED, 110, MEASURED)       /* on the first core, after the voices, with what interrupts it: the screen and USB */ \
+    X(FIXED, 95, MEASURED)        /* on the first core, after the voices, with what interrupts it: the screen and USB */ \
     X(SECOND, 195, ESTIMATED)     /* on each core while both render: the hand-over, the copies kept, the adding up, and what they slow each other down: what was left over with 13 filtered voices */ \
     X(BEFORE, 150, ESTIMATED)     /* before the voices, and the second core waits for it: the front panel, the budget at rest. It was 250, MEASURED, with a sawtooth of the keys' own that is gone: a cautious guess of what that took */ \
     X(LIMITER, 45, MEASURED)      /* on the first core, after all the rest */ \
@@ -21,23 +22,23 @@
     X(TRIANGLE, 190, MEASURED) \
     X(PULSE, 270, MEASURED)       /* two sawtooths; the square too */ \
     X(SINE, 100, MEASURED) \
-    X(FM, 265, MEASURED)          /* two sines, and the envelope of the one that moves the other */ \
+    X(FM, 295, MEASURED)          /* two sines, and the envelope of the one that moves the other */ \
     X(WHITE, 30, MEASURED) \
     X(PINK, 200, MEASURED) \
     X(BROWN, 40, MEASURED) \
     X(KICK, 360, MEASURED)        /* bd and the toms: a whole voice, as each drum */ \
-    X(SNARE, 525, MEASURED)       /* sd and rim */ \
+    X(SNARE, 545, MEASURED)       /* sd and rim */ \
     X(CLAP, 310, MEASURED)        /* cp */ \
     X(METAL, 280, MEASURED)       /* hh, oh, cr and rd */ \
     X(HIT, 40, ESTIMATED)         /* and of every one, the envelope of decay and clip */ \
     X(ONCE, 80, ESTIMATED)        /* back from twice the rate: not the metal ones */ \
     X(HIT_HIGHPASS, 65, MEASURED) /* hpf on a drum, at its own rate: twice this for those at 2x, as the next */ \
     X(HIT_DISTORT, 110, MEASURED) /* and distort */ \
-    X(DRUMS, 180, MEASURED)       /* the drum Part's saturation, on both sides */ \
-    X(SIDES, 40, MEASURED)        /* a supersaw's second side, without its filters: the same for any unison */ \
+    X(DRUMS, 200, MEASURED)       /* the drum Part's saturation, on both sides */ \
+    X(SIDES, 65, MEASURED)        /* a supersaw's second side, without its filters: the same for any unison */ \
     X(SLIDE, 45, MEASURED)        /* penv: the pitch's shorter lines */ \
     X(VIBRATO, 10, MEASURED)      /* vib: the same, and a sine */ \
-    X(SLID_WAVE, 70, MEASURED)    /* and with either, each sawtooth's own */ \
+    X(SLID_WAVE, 60, MEASURED)    /* and with either, each sawtooth's own */ \
     X(LOWPASS, 425, MEASURED)     /* on each side, as all the filters and the distortion */ \
     X(LADDER, 435, MEASURED) \
     X(LOWPASS_ENV, 10, MEASURED)  /* lpenv */ \
@@ -45,15 +46,15 @@
     X(BANDPASS, 60, MEASURED) \
     X(DISTORT, 170, MEASURED) \
     X(FUZZ, 710, MEASURED)        /* on a whole Part, once */ \
-    X(FUZZ_BOTH, 155, MEASURED)   /* and more for each on two cores: both desks go into it, and they slow each other down */ \
+    X(FUZZ_BOTH, 165, MEASURED)   /* and more for each on two cores: both desks go into it, and they slow each other down */ \
     X(TWICE, 160, ESTIMATED)      /* to twice the rate and back, for each low-pass, distortion and fuzz */ \
     X(CLIP, 60, ESTIMATED)        /* what the averaged clip adds to the measured one. A low-pass has two */ \
     X(MIX, 60, MEASURED)          /* level and pan into the mix: once for the notes of a Part with the same pan */ \
-    X(MIX_WIDE, 70, MEASURED)     /* the same in stereo */ \
+    X(MIX_WIDE, 80, MEASURED)     /* the same in stereo */ \
     X(SEND, 45, MEASURED)         /* what those notes, or a Part's fuzz, send to an effect */ \
-    X(FOLLOW, 50, ESTIMATED)      /* a note that a knob can move, whether it moves or not: what goes from one sound to the other while it does */ \
+    X(FOLLOW, 30, MEASURED)       /* a note that a knob can move, whether it moves or not: what goes from one sound to the other while it does */ \
     X(DUCK, 35, MEASURED)         /* an orbit that is turned down, for each way into the mix of its notes, and for a fuzz: the budget always counts it */ \
-    X(DELAY, 260, MEASURED)       /* while it runs */ \
+    X(DELAY, 275, MEASURED)       /* while it runs */ \
     X(DELAY_MOVE, 130, MEASURED)  /* its second place while it goes over to a new time: the budget always counts it */ \
     X(REVERB, 910, MEASURED)      /* while it runs */
 

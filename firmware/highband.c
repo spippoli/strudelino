@@ -94,7 +94,7 @@ static inline struct two_poles poles_at(const struct poles_way *w, int band, uin
 }
 
 /* way: how much of the way from one note to the other it is, at each of the n frames and after them */
-static void highband_moves(struct highband *f, const struct highband_note *from, const struct highband_note *to, const float *way,
+__attribute__((noinline, cold)) static void highband_moves(struct highband *f, const struct highband_note *from, const struct highband_note *to, const float *way,
                            float *wave, uint32_t n)
 {
     uint32_t i;

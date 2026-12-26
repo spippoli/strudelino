@@ -1233,19 +1233,37 @@ static float envelope(struct voice *v)
 /* While a knob moves a voice: from which sound, and how much of the way it is at each of the next frames, and after them. */
 struct move { const struct sound *from; const float *way; };
 
+/* What only a knob on the move needs is apart: most blocks go without, and the less code a voice goes through, the more of it stays in
+ * the FM-1's cache. */
+#define SELDOM __attribute__((noinline, cold)) static
+
 /* A level at the k-th of those frames. m: 0 if nothing moves */
 static inline float moving(const struct move *m, float from, float to, uint32_t k)
 {
     return m ? blend(from, to, m->way[k]) : to;
 }
 
-static void change_level(float *x, float *y, const struct move *m, float from, float to, uint32_t n)   /* y: 0 in mono */
+SELDOM void moving_level(float *x, const struct move *m, float from, float to, uint32_t n)
 {
     uint32_t k;
     for (k = 0; k < n; k++)
-        x[k] *= moving(m, from, to, k);
-    for (k = 0; y && k < n; k++)
-        y[k] *= moving(m, from, to, k);
+        x[k] *= blend(from, to, m->way[k]);
+}
+
+static void change_level(float *x, const struct move *m, float from, float to, uint32_t n)
+{
+    uint32_t k;
+    if (m)
+        moving_level(x, m, from, to, n);
+    for (k = 0; !m && k < n; k++)
+        x[k] *= to;
+}
+
+static void change_levels(float *x, float *y, const struct move *m, float from, float to, uint32_t n)   /* y: 0 in mono */
+{
+    change_level(x, m, from, to, n);
+    if (y)
+        change_level(y, m, from, to, n);
 }
 
 /* The next n frames through the note's filters: in stereo each side has its own, and y is 0 in mono. The right ones
@@ -1254,7 +1272,8 @@ static void change_level(float *x, float *y, const struct move *m, float from, f
 static void voice_filters(struct voice *v, const struct move *m, float *x, float *y, uint32_t n, float wide, float widen)
 {
     const struct sound *s = &v->sound;
-    struct lowpass_note low = s->lowpass;
+    struct lowpass_note own;
+    const struct lowpass_note *low = &s->lowpass;
     int follows = s->lowpass.on && s->osc.follows;
     struct lowpass *left = &lowpasses[v->sides.lowpass[0]], *right = &lowpasses[v->sides.lowpass[1]];   /* (if s->lowpass.on) */
     if (y) {
@@ -1267,15 +1286,15 @@ static void voice_filters(struct voice *v, const struct move *m, float *x, float
         }
     }
     if (follows) {                       /* (what goes in and comes out moves outside the filter) */
-        low.drive = low.level = 1.0f;
-        change_level(x, y, m, m ? m->from->lowpass.drive : 0.0f, s->lowpass.drive, n);
+        own = s->lowpass, own.drive = own.level = 1.0f, low = &own;
+        change_levels(x, y, m, m ? m->from->lowpass.drive : 0.0f, s->lowpass.drive, n);
     }
     if (s->lowpass.on && y)
-        lowpass_run(right, &low, y, n);
+        lowpass_run(right, low, y, n);
     if (s->lowpass.on)
-        lowpass_run(left, &low, x, n);
+        lowpass_run(left, low, x, n);
     if (follows)
-        change_level(x, y, m, m ? m->from->lowpass.level : 0.0f, s->lowpass.level, n);
+        change_levels(x, y, m, m ? m->from->lowpass.level : 0.0f, s->lowpass.level, n);
     if (m) {
         if (y)
             highband_moves(&v->highband_right, &m->from->highband, &s->highband, m->way, y, n);
@@ -1363,6 +1382,26 @@ static void drum_render(struct desk *d, struct voice *v, uint32_t i, uint32_t fr
     }
 }
 
+/* What n frames of a voice put into its Part's fuzz. right: 0 in mono */
+static inline __attribute__((always_inline)) void into_fuzz(float *restrict sum, const struct move *m, const struct sound *s, const float *wave,
+                                                            const float *right, const float *levels, uint32_t n, float wide, float widen)
+{
+    uint32_t k;
+    for (k = 0; !right && k < n; k++)
+        sum[k] += wave[k] * moving(m, m ? m->from->into : 0.0f, s->into, k) * levels[k];
+    for (k = 0; right && k < n; k++) {   /* (between mono and stereo, also between their levels) */
+        float w = wide + widen * (float)k, one = moving(m, m ? m->from->into : 0.0f, s->into, k);
+        float two = moving(m, m ? m->from->into_wide : 0.0f, s->into_wide, k);
+        sum[k] += (wave[k] + right[k]) * (0.5f * one + (two - 0.5f * one) * w) * levels[k];
+    }
+}
+
+SELDOM void into_fuzz_moving(float *sum, const struct move *m, const struct sound *s, const float *wave, const float *right,
+                             const float *levels, uint32_t n, float wide, float widen)
+{
+    into_fuzz(sum, m, s, wave, right, levels, n, wide, widen);
+}
+
 /* Adds this block of one voice to the desk: to the bus of its place and, if its Part has a fuzz that runs, to that one's. To the
  * first then only what does not go there. */
 static void voice_render(struct desk *d, struct voice *v, int fuzzed, uint32_t frames)
@@ -1395,8 +1434,10 @@ static void voice_render(struct desk *d, struct voice *v, int fuzzed, uint32_t f
                 oscillator_moves(&v->osc, was ? &was->osc : &s->osc, &s->osc, way);
             oscillator_drift(&v->osc);
             if (s->lowpass.on) {
-                struct lowpass_note low = was ? lowpass_between(&was->lowpass, &s->lowpass, way) : s->lowpass;
-                lowpass_aim(&lowpasses[v->sides.lowpass[0]], &low, v->stage == V_RELEASE);
+                struct lowpass_note between;
+                if (was)
+                    between = lowpass_between(&was->lowpass, &s->lowpass, way);
+                lowpass_aim(&lowpasses[v->sides.lowpass[0]], was ? &between : &s->lowpass, v->stage == V_RELEASE);
             }
         }
         n = oscillator_line(&v->osc, v->stage != V_RELEASE && v->held < s->hold ? s->hold - v->held : 0u);
@@ -1412,39 +1453,44 @@ static void voice_render(struct desk *d, struct voice *v, int fuzzed, uint32_t f
         for (k = 0; bus && k < n; k++)
             loud[k] = fm_minf(FUZZ_QUIET * levels[k], 1.0f);
         if (s->distort.on) {
-            struct distort_note dirt = s->distort;
+            struct distort_note own;
+            const struct distort_note *dirt = &s->distort;
             if (m) {                     /* (as for the low-pass) */
-                dirt.drive = dirt.level = 1.0f, dirt.round = blend(was->distort.round, s->distort.round, m->way[line]);
-                change_level(wave, stereo ? wave_right : 0, m, was->distort.drive, s->distort.drive, line);
+                own = s->distort, own.drive = own.level = 1.0f, own.round = blend(was->distort.round, s->distort.round, m->way[line]);
+                dirt = &own;
+                change_levels(wave, stereo ? wave_right : 0, m, was->distort.drive, s->distort.drive, line);
             }
-            distort(&distorts[v->sides.distort[0]], stereo ? &distorts[v->sides.distort[1]] : 0, !v->two_sides, &dirt,
+            distort(&distorts[v->sides.distort[0]], stereo ? &distorts[v->sides.distort[1]] : 0, !v->two_sides, dirt,
                     wave, stereo ? wave_right : 0, levels, n, wide, widen);
             if (m)
-                change_level(wave, stereo ? wave_right : 0, m, was->distort.level, s->distort.level, line);
+                change_levels(wave, stereo ? wave_right : 0, m, was->distort.level, s->distort.level, line);
         }
         v->two_sides = (uint8_t)stereo;
         n = voice_fade(v, i, levels, bus ? loud : 0, n);
         spend(d, i, n, s->cost[stereo]);
         work(d != desks, n, s->cost[stereo]);
         if (bus) {
+            if (m)
+                into_fuzz_moving(bus->sum + i, m, s, wave, stereo ? wave_right : 0, levels, n, wide, widen);
+            else
+                into_fuzz(bus->sum + i, 0, s, wave, stereo ? wave_right : 0, levels, n, wide, widen);
             for (k = 0; k < n; k++) {
-                float one = m ? moving(m, was->into, s->into, k) : s->into, in = wave[k] * one;
-                if (stereo) {            /* (between mono and stereo, also between their levels) */
-                    float w = wide + widen * (float)k, two = m ? moving(m, was->into_wide, s->into_wide, k) : s->into_wide;
-                    in = (wave[k] + wave_right[k]) * (0.5f * one + (two - 0.5f * one) * w);
-                }
-                bus->sum[i + k] += in * levels[k];
                 bus->loud[i + k] = fm_maxf(bus->loud[i + k], loud[k]);
                 levels[k] *= 1.0f - fuzz_wet_at(f, i + k);
             }
         }
         for (first = 0; bus && first < n && fuzz_wet_at(f, i + first) >= 1.0f; first++)
             ;                            /* (all of it goes into the fuzz) */
-        for (k = first; k < n; k++)
-            levels[k] *= m ? moving(m, was->level, s->level, k) : s->level;
         if (first < n) {                 /* (its place moves in mix_out, or here in steps, on the way between mono and stereo) */
-            struct place place = m && s->alone ? place_between(&was->place, &s->place, m->way[line]) : s->place;
-            mix_note(d, &place, wave + first, stereo ? wave_right + first : 0, levels + first, i + first, n - first,
+            struct move later;
+            struct place between;
+            int goes = m && s->alone;
+            if (m)
+                later = (struct move){was, m->way + first};
+            change_level(levels + first, m ? &later : 0, m ? was->level : 0.0f, s->level, n - first);
+            if (goes)
+                between = place_between(&was->place, &s->place, m->way[line]);
+            mix_note(d, goes ? &between : &s->place, wave + first, stereo ? wave_right + first : 0, levels + first, i + first, n - first,
                      wide + widen * (float)first, widen);
         }
         i += n;

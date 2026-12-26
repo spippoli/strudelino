@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Notes without the Library (stock.c; protocol/protocol.md, section 11): what plain MIDI plays, when it ends, and that it disturbs nobody."""
+import tempfile
 import unittest
+from pathlib import Path
 
 import protocol
 import sound
@@ -176,13 +178,12 @@ class Together(unittest.TestCase):
         self.assertGreater(tone(both, AT + 100, 76, 0.4), 0.01)
 
     def test_dense_clock_and_ccs_hold_up_neither_notes_nor_blocks(self):
-        path = BUILD / "sim" / "stock" / "flood.wav"
-        path.parent.mkdir(parents=True, exist_ok=True)
+        path = Path(tempfile.mkdtemp()) / "flood.wav"   # (--serve takes a short path only)
         device = Device("stock_flood")
         send = lambda *m: device.command(f"midi {m[0] >> 4 | m[0] << 8 | m[1] << 16 | m[2] << 24:08X}", lambda line: line == "ok")
         try:
             device.run(100)
-            device.command(f"expect record24 {path.resolve()}", lambda line: line == "ok")
+            device.command(f"expect record24 {path}", lambda line: line == "ok")
             for ms in range(700):                  # four messages a ms, as many as MIDI over USB has room for
                 for k in range(3):
                     send(0xB0 | k, 1 if ms < 300 else 11, (ms + k) % 128)

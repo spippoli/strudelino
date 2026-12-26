@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { keepAwake } from './awake.ts';
-import { Bindings, KNOBS } from './bindings.ts';
-import { type Curve, controls, OURS } from './controls.ts';
+import { type Binding, Bindings, KNOBS } from './bindings.ts';
+import { type Curve, controls, movedBy, OURS } from './controls.ts';
 import { connect, type Device } from './device.ts';
 import { type Duck, ducks } from './ducks.ts';
 import { Effects, SYNC } from './effects.ts';
 import { ENCODERS, type Hands } from './front.ts';
+import { type Fed, Held } from './held.ts';
 import { Knobs } from './knobs.ts';
-import { isDrum, sound } from './notes.ts';
+import { isDrum, levels, sound } from './notes.ts';
 import { Output } from './output.ts';
 import { byHand, type Line, name, Parts, PARTS, type Place } from './parts.ts';
-import type { Row } from './protocol.ts';
+import type { Knob, Row } from './protocol.ts';
 import { Rows } from './rows.ts';
 import { SLIDER_NEEDS, type SliderPage, Sliders } from './sliders.ts';
 
@@ -25,6 +26,9 @@ interface Page {
   getClockBridge(): { getPerformanceTime(seconds: number): number | undefined };
   /** The curve that setGainCurve() set, on one level. Not in NEEDS: without it, levels are taken as they are. */
   applyGainCurve?(level: number): unknown;
+  /** The name in a note's value of a control written with another: `cutoff` for `lpf`. Not in NEEDS: without it, the Library
+   * knows the usual ones. */
+  getControlName?(written: string): unknown;
   /** Strudel's audio context. Not in NEEDS: without it, notes are only up to 20 ms off in the first half minute, and move by
    * 10 ms after 30 s of silence in the browser. */
   getAudioContext?(): AudioContext;
@@ -32,7 +36,7 @@ interface Page {
   localStorage?: Pick<Storage, 'getItem' | 'setItem'>;
   /** The browser's, not Strudel's: missing ones are reported when the Library looks for the Device. */
   navigator?: { requestMIDIAccess?(options: { sysex: boolean }): Promise<MIDIAccess> };
-  addEventListener?(type: 'pagehide', listener: () => void): void;
+  addEventListener?(type: 'pagehide' | 'message', listener: (event: Event) => void): void;
   lino?: unknown;
 }
 
@@ -197,7 +201,8 @@ export function load(
 
   for (const name of OURS) Object.assign(page, page.registerControl(name)); // (Strudel's own controls are functions of the page too)
 
-  const knobs = turnSliders(global as SliderPage, version, (message) => page.logger(`[lino] ${message}`), (row) => found.row(row));
+  const knobs = turnSliders(global as SliderPage, version, (message) => page.logger(`[lino] ${message}`),
+    { row: (row) => found.row(row), knob: (all) => found.knob(all) });
   const found: Device = device(page, warn, {
     turned(encoder, clicks, at) {
       const k = ENCODERS.indexOf(encoder);
@@ -320,11 +325,13 @@ export function load(
     if (notice) return warn('notice', notice);
     said.delete('notice'); // (the Device is back: if it goes again, the log says so again)
     if (found.state !== 'connected' || typeof hap.value !== 'object' || !hap.value) return;
-    const value = hap.value as Record<string, unknown>;
+    let value = hap.value as Record<string, unknown>;
+    const feeding = knobs.feeding(value, hap.context); // (the sliders whose turns this note goes along with)
+    if (feeding.size) value = { ...value, ...Object.fromEntries([...feeding].map(([key, { slider }]) => [key, slider!.value])) };
     const at = timeOf(seconds);
     const down = ducks(value);
     if (at !== undefined) turnDown(at, down.ducks); // (as in Strudel, also if the note itself is silent)
-    const s = sound(value, curve);
+    const s = sound(value, curve, feeding.has('fmi'));
     if ('missing' in s) return warn(`sound ${s.missing}`, `The Device has no sound "${s.missing}": its notes are silent.`);
     if ('invalid' in s) return warn(`invalid ${s.invalid}`, `"${s.invalid}" is not a note: it is left out.`);
     if (at === undefined) return;
@@ -334,13 +341,23 @@ export function load(
     if (sharing) {
       warn(`part ${sharing}`, `No Part is left for ${sharing}: the Device has ${PARTS} synth Parts. It shares Part ${part}.`);
     }
-    const c = controls(value, curve, s.sound, cps);
+    const c = controls(value, curve, s.sound, cps, feeding);
     const sync = value.delaytime == null ? (Number.isFinite(Number(value.delaysync ?? SYNC)) ? Number(value.delaysync ?? SYNC) : SYNC) : undefined;
     const [, block] = name(hap.context?.lino ?? {}, s.sound);
     c.messages.push(...effects.note(block, c.controls, sync), ...down.messages);
     for (const { key, message } of c.messages) warn(key, message);
     lastAt = Math.max(lastAt, at);
-    found.play({ at, part, sound: s.sound, pitch: s.pitch, duration, gain: s.gain, controls: c.controls });
+    // The two factors of the level go apart if one of them can move, so that the other stays the note's own.
+    const level = (v: Record<string, unknown>) => (feeding.has('gain') || feeding.has('velocity') ? levels(v, curve) : { gain: s.gain });
+    const all = (v: Record<string, unknown>): Record<string, number> => ({ ...controls(v, curve, s.sound, cps, feeding).controls, ...level(v) });
+    const fed = [...feeding].flatMap(([key, { number }]): Fed[] => {
+      const control = movedBy(key, value);
+      if (!control || !(control in c.controls || control in level(value))) return [];
+      return [{ key, control, binding: number, at: (v) => all({ ...value, [key]: v })[control] }];
+    });
+    const follow = fed.length ? { follow: knobs.follow(fed) } : {};
+    const { gain, ...velocity } = level(value);
+    found.play({ at, part, sound: s.sound, pitch: s.pitch, duration, gain, controls: { ...c.controls, ...velocity }, ...follow });
     tempo(cps);
   };
 
@@ -380,14 +397,19 @@ export function load(
  * The knobs on the page's sliders, and the rows of the Device's screen that show them. They depend on more of Strudel than the notes do: if something they need is missing, or
  * fails while they turn, the log says so once and they do nothing, and the notes still play.
  */
-function turnSliders(page: SliderPage, version: string, log: (message: string) => void, send: (row: Row) => boolean) {
+function turnSliders(
+  page: SliderPage & Pick<Page, 'getControlName' | 'addEventListener'>, version: string, log: (message: string) => void,
+  send: { row(row: Row): boolean; knob(knobs: Knob[]): boolean },
+) {
   let sliders: Sliders | undefined;
   let bindings: Bindings | undefined;
   let knobs: Knobs | undefined;
   let rows: Rows | undefined;
+  let held: Held | undefined;
   const off = (why: string) => {
     rows?.stop();
-    sliders = bindings = knobs = rows = undefined;
+    held?.stop();
+    sliders = bindings = knobs = rows = held = undefined;
     log(`Strudel has changed: the Device's knobs do not move sliders with Strudelino ${version}. ${why}. Look for a newer version of Strudelino.`);
   };
   const guarded = (what: () => void) => {
@@ -406,18 +428,28 @@ function turnSliders(page: SliderPage, version: string, log: (message: string) =
           if (sliders?.known() === false) off('Their values have other names');
           bindings?.evaluated();
           knobs?.evaluated(started);
+          held?.evaluated();
           rows?.evaluated();
         }),
         edited: (ours) => guarded(() => {
           bindings?.edited(ours);
           rows?.changed();
         }),
-        undone: () => guarded(() => knobs?.undone()),
+        undone: () => guarded(() => {
+          knobs?.undone();
+          held?.look();
+        }),
       }, () => performance.now());
       sliders = followed;
       bindings = new Bindings(followed);
       knobs = new Knobs(followed, bindings);
-      rows = new Rows(bindings, send, guarded);
+      const { getControlName } = page;
+      held = new Held(bindings, send.knob, getControlName && ((name) => String(getControlName(name) ?? name)), guarded);
+      rows = new Rows(bindings, send.row, guarded);
+      // The mouse on a slider: Strudel gives the new value to the patterns when it gets this message, before we do.
+      page.addEventListener?.('message', (e) => {
+        if ((e as MessageEvent<{ type?: unknown } | null>).data?.type === 'cm-slider') guarded(() => held?.look());
+      });
     } catch (e) {
       off(`Missing: ${(e as Error).message}`);
     }
@@ -425,8 +457,16 @@ function turnSliders(page: SliderPage, version: string, log: (message: string) =
   return {
     turned: (k: number, clicks: number, at: number) => guarded(() => {
       knobs?.turned(k, clicks, at);
+      held?.look(); // (what is heard goes first)
       rows?.changed();
     }),
+    /** The Bindings that feed a note, by the name of the control in its value. */
+    feeding: (value: Record<string, unknown>, context: object | undefined): Map<string, Binding> => {
+      let found = new Map<string, Binding>();
+      guarded(() => (found = held?.feeding(value, context) ?? found));
+      return found;
+    },
+    follow: (fed: Fed[]) => held?.follow(fed) ?? [],
     /** Goes to the group of four sliders that is so many further, or as far as there are. */
     select: (by: number) => {
       bindings?.select(by);

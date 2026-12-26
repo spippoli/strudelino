@@ -234,6 +234,21 @@ test('rows go at most 40 a second in all, and leave the notes their room', async
   assert.deepEqual(warned, []);
 });
 
+test('a turn of a knob goes at once, in a bundle of its own, and leaves room for the notes', async (t) => {
+  const { fake, device, page } = await playing(t);
+  const knob = (value: number) => device.knob([{ binding: 3, control: 'lpf', value }]);
+  assert.equal(knob(500), true);
+  assert.deepEqual(fake.bundles().map(({ knobs }) => knobs), [[{ binding: 3, control: 'lpf', value: KINDS.freq(500) }]], 'without waiting for a pass');
+  assert.equal(Array.from({ length: 100 }, (_, k) => knob(k)).filter(Boolean).length, 69);
+  for (let i = 0; i < 30; i++) {
+    device.play({ at: 500, part: 1, sound: 'sawtooth', pitch: 45, duration: 0.25, gain: 0.8 });
+    await pass();
+  }
+  assert.equal(fake.bundles().length, 100);
+  page.now += 1000;
+  assert.equal(knob(1), true);
+});
+
 test('the page learns when it has the Device, once for each session, and then its rows arrive', async (t) => {
   let connected = 0;
   let row: (() => boolean) | undefined;

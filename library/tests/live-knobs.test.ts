@@ -2,9 +2,14 @@
 // The knobs of the simulated Device on the sliders of the live https://strudel.cc. Needs what live-device.test.ts needs.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type Browser, chromium } from 'playwright-core';
+import { KINDS } from '../src/protocol.ts';
 import { readBundle } from './fake-device.ts';
+import * as recording from './recording.ts';
 import { Simulator } from './simulator.ts';
 import { openStrudel } from './strudel-page.ts';
 
@@ -142,6 +147,46 @@ test('a knob is answered in the MIDI message itself: no timer, no drawing', () =
   console.log(`a click takes ${ms[100]!.toFixed(2)} ms on the page, the slowest of 200 ${ms.at(-1)!.toFixed(1)} ms`);
   assert.ok(ms[100]! < 5, `${ms[100]} ms`);
 }));
+
+test('a note that is held moves with the sliders that are all its controls get, by any of their names', () => playing(
+  `pad: note("a2").slow(32).s("sawtooth").lpf(slider(200, 100, 5000)).velocity(slider(.5)).fuzz(slider(0)).hpf(slider(50, 20, 500).add(1))
+.sz(slider(3, 1, 8)).room(.1).lino()`, async (s) => {
+    const folder = mkdtempSync(join(tmpdir(), 'strudelino-'));
+    const file = join(folder, 'held.wav');
+    const turns = (since: number) => s.device.traffic
+      .filter((t) => t.at >= since && t.data[0] === 0xf0 && t.data[3] === 0x10).flatMap((t) => readBundle(t.data).knobs);
+    const notes = () => s.cutoffs(since).length;
+    // (its only note may have come before the Device was there: from the start again)
+    await s.page.keyboard.press('Control+.');
+    await wait(500);
+    await s.device.record(file);
+    const since = s.device.time;
+    await s.page.keyboard.press('Control+Enter');
+    await wait(1500);
+    assert.equal(notes(), 1);
+    const began = Math.round(((s.device.time - since) / 1000) * 44100);
+    await wait(1000);
+    await s.turn(1, 60, 5);
+    await s.turn(2, 20);
+    await s.turn(3, 20);
+    await s.turn(4, 20);
+    await s.turn('SELECT', 1);
+    await s.turn(1, 20);
+    await wait(500);
+    await s.device.stopRecording();
+    const sliders = await s.sliders();
+    const last = new Map(turns(since).map((knob) => [knob.control, knob]));
+    assert.deepEqual([...last.keys()].sort(), ['fuzz', 'lpf', 'roomsize', 'velocity'], 'and not hpf, which gets more than the slider');
+    assert.deepEqual(
+      [last.get('lpf')!.value, last.get('velocity')!.value, last.get('fuzz')!.value, last.get('roomsize')!.value],
+      [KINDS.freq(sliders[0]!.value), KINDS.gain(sliders[1]!.value), KINDS.level(sliders[2]!.value), KINDS.time(sliders[4]!.value)],
+    );
+    assert.equal(notes(), 1, 'the same note');
+    const { x, rate } = recording.read(file);
+    const high = (from: number) => recording.tone(x.subarray(from, from + rate / 2), rate, 110 * 9);
+    assert.ok(high(x.length - rate / 2) > 5 * high(began), 'and it is brighter');
+  },
+));
 
 test('turning while typing spoils nothing, and the cursor stays', () => playing(`${SONG}\n// `, async (s) => {
   await s.page.evaluate(() => {

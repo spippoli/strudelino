@@ -4,14 +4,15 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Device, State, Timed } from '../src/device.ts';
 import type { Duck } from '../src/ducks.ts';
+import type { Knob } from '../src/protocol.ts';
 import type { Hands } from '../src/front.ts';
 import { load as loadOn } from '../src/load.ts';
 import { editorPage } from './editor.ts';
 
 /** A Device in a fixed state, with the notice that state has. `played` keeps the notes it gets, and 'release' on stop. */
-const device = (state: State, notice?: string, played: (Timed | 'release')[] = [], set: [number, Record<string, number>][] = [], down: [number, Duck][] = []): Device => ({
+const device = (state: State, notice?: string, played: (Timed | 'release')[] = [], set: [number, Record<string, number>][] = [], down: [number, Duck][] = [], turns: Knob[][] = []): Device => ({
   state, notice: () => notice, goodbye() {}, play: (note) => played.push(note), release: () => played.push('release'),
-  settings: (at, controls) => set.push([at, controls]), duck: (at, duck) => down.push([at, duck]), row: () => true,
+  settings: (at, controls) => set.push([at, controls]), duck: (at, duck) => down.push([at, duck]), row: () => true, knob: (all) => (turns.push(all), true),
 });
 const absent = device('absent', 'No Device is connected: lines with .lino() are silent.');
 const load = (page: object, version: string) => loadOn(page, version, () => absent);
@@ -108,8 +109,8 @@ function fakePage() {
     },
   };
   const editor = editorPage();
-  const page = {
-    ...editor.page, Pattern, Hap: { prototype: { setContext() {} } }, logger: (message: string) => log.push(message),
+  const page = Object.assign(editor.page, { // (the editor's own, whose slider() the Library wraps)
+    Pattern, Hap: { prototype: { setContext() {} } }, logger: (message: string) => log.push(message),
     strudelMirror: { repl, editor: editor.view as unknown },
     getClockBridge: () => ({ getPerformanceTime: (seconds: number) => seconds * 1000 + 7 }),
     applyGainCurve: (level: number): unknown => level,
@@ -119,7 +120,7 @@ function fakePage() {
       Object.assign(Pattern.prototype, { [name]: set });
       return { [name]: set };
     },
-  };
+  });
   return {
     page: page as Record<string, any>,
     editor,
@@ -242,6 +243,100 @@ test('the knobs turn the first four sliders, and stop with one message if the ed
   for (let i = 0; i < 3; i++) hands.turned!('KNOB 1', 1, 9000 + i);
   assert.equal(log.length, 1);
   assert.match(log[0]!, /knobs do not move sliders.*no plugin/);
+});
+
+/** A page whose code has run, with a Device: its knobs, and what a note of the code sends. */
+async function turning(code: string) {
+  const { page, Pattern, editor, log, evaluate, note } = fakePage();
+  const events: Record<string, (event: object) => void> = {};
+  page.addEventListener = (type: string, listener: (event: object) => void) => { events[type] = listener; };
+  const played: Timed[] = [], turns: Knob[][] = [];
+  let hands: Hands = {};
+  loadOn(page, '1.0.0', (_page, _warn, h) => ((hands = h), device('connected', undefined, played as (Timed | 'release')[], [], [], turns)));
+  editor.type(0, 0, code);
+  const run = async () => {
+    await page.strudelMirror.repl.evaluate(editor.code());
+    editor.show(editor.run());
+    evaluate();
+  };
+  await run();
+  let at = 0;
+  return {
+    editor, log, turns, run, played,
+    /** the note that this value makes, with what Strudel attaches to it */
+    play(value: object) {
+      note(line(Pattern), { ...A2, value: { ...A2.value as object, ...value }, context: { ...editor.context(), lino: { block: '$', sent: true } } } as typeof A2);
+      const { controls, follow, gain } = played.at(-1)!;
+      return { gain, controls, follow };
+    },
+    turn: (k: number, clicks: number) => hands.turned!(`KNOB ${k + 1}` as 'KNOB 1', clicks, (at += 1000)),
+    drag(k: number, value: string) {
+      editor.drag(k, value);
+      events.message!({ data: { type: 'cm-slider' } });
+    },
+  };
+}
+
+test('a note goes along with the slider that its control is, and every turn of it is sent at once', async () => {
+  const p = await turning('$: note("a2").lpf(slider(500, 100, 900)).lpq(slider(2, 0, 20).mul(2))');
+  assert.deepEqual(p.play({ cutoff: 500, resonance: 4 }), {
+    gain: 0.8, controls: { lpf: 500, lpq: 4 }, follow: [{ control: 'lpf', binding: 0 }],
+  });
+  assert.equal(p.turns.length, 0);
+  p.turn(0, 32);
+  p.turn(1, 32);
+  assert.deepEqual(p.turns, [[{ binding: 0, control: 'lpf', value: 600 }]], 'only what the slider feeds by itself');
+  p.drag(0, '700');
+  p.editor.undo();
+  assert.deepEqual(p.turns.slice(1).flatMap((all) => all.map(({ value }) => value)), [700, 500], 'moved by the mouse, and by undo');
+  assert.deepEqual(p.play({ cutoff: 500 }).controls!.lpf, 500);
+  assert.equal(p.turns.length, 3, 'the Device knows this value');
+});
+
+test('what a slider does not feed directly waits for the next note', async () => {
+  for (const [code, value] of [
+    ['const cut = slider(500); $: note("a2").lpf(cut)', { cutoff: 500 }],
+    ['$: note("a2").lpf(slider(500).add(10))', { cutoff: 510 }],
+    ['$: note("a2").lpf(sine.range(100, slider(500)))', { cutoff: 300 }],
+    ['$: note("a2").lpf(slider(500)).lpf(800)', { cutoff: 800 }],
+    ['$: note("a2").attack(slider(0.5))', { attack: 0.5 }],
+    ['$: note("a2").sound(slider(500))', { cutoff: 500 }],
+  ] as const) {
+    const p = await turning(code);
+    assert.equal(p.play(value).follow, undefined, code);
+    p.turn(0, 10);
+    assert.deepEqual(p.turns, [], code);
+  }
+});
+
+test('the gain and the velocity of a note go apart when a knob moves one of them, each after the gain curve', async () => {
+  const p = await turning('$: note("a2").gain(slider(0.5)).velocity(0.5)');
+  assert.deepEqual(p.play({ gain: 0.5, velocity: 0.5 }), {
+    gain: 0.5, controls: { velocity: 0.5 }, follow: [{ control: 'gain', binding: 0 }],
+  });
+  p.turn(0, 64);
+  assert.deepEqual(p.turns, [[{ binding: 0, control: 'gain', value: 0.75 }]]);
+});
+
+test('a control that a knob can turn on is sent also at 0, with what goes with it', async () => {
+  const p = await turning('$: note("a2").fuzz(slider(0)).room(slider(0)).vib(slider(0, 0, 8)).hpf(slider(0, 0, 1000))');
+  const { controls, follow } = p.play({ fuzz: 0, room: 0, roomsize: 4, vib: 0, vibmod: 1, hcutoff: 0, hresonance: 3 });
+  assert.deepEqual(controls, { fuzz: 0, room: 0, roomsize: 4, vib: 0, vibmod: 1, hpf: 0, hpq: 3 });
+  assert.deepEqual(follow!.map(({ control }) => control).sort(), ['fuzz', 'hpf', 'room', 'vib']);
+  p.turn(1, 64);
+  assert.deepEqual(p.turns, [[{ binding: 1, control: 'room', value: 0.25 }]]);
+});
+
+test('an evaluation moves the notes that sound to the new number, and not those whose slider now feeds something else', async () => {
+  const p = await turning('$: note("a2").lpf(slider(500, 100, 900))');
+  p.play({ cutoff: 500 });
+  p.editor.type(p.editor.code().indexOf('500'), p.editor.code().indexOf('500') + 3, '800');
+  await p.run();
+  assert.deepEqual(p.turns, [[{ binding: 0, control: 'lpf', value: 800 }]]);
+  p.editor.type(p.editor.code().indexOf('lpf'), p.editor.code().indexOf('lpf') + 3, 'hpf');
+  await p.run();
+  p.turn(0, 8);
+  assert.equal(p.turns.length, 1);
 });
 
 test('several missing internals give one message', () => {
@@ -376,7 +471,7 @@ test('a connected Device leaves the log alone', () => {
 test('the notice follows the Device: nothing while the Library looks, then why the lines are silent', () => {
   const { page, Pattern, log, evaluate, note } = fakePage();
   let now = device('looking');
-  loadOn(page, '1.0.0', () => ({ get state() { return now.state; }, notice: () => now.notice(), goodbye() {}, play() {}, settings() {}, duck() {}, row: () => true, release() {} }));
+  loadOn(page, '1.0.0', () => ({ get state() { return now.state; }, notice: () => now.notice(), goodbye() {}, play() {}, settings() {}, duck() {}, row: () => true, knob: () => true, release() {} }));
   const lino = line(Pattern);
   evaluate();
   note(lino);
@@ -394,7 +489,7 @@ test('a Device that goes is told once, also when the Blocks play on, and again i
   let warn!: (key: string, message: string) => void;
   loadOn(page, '1.0.0', (_page, w) => {
     warn = w;
-    return { get state() { return now.state; }, notice: () => now.notice(), goodbye() {}, play() {}, settings() {}, duck() {}, row: () => true, release() {} };
+    return { get state() { return now.state; }, notice: () => now.notice(), goodbye() {}, play() {}, settings() {}, duck() {}, row: () => true, knob: () => true, release() {} };
   });
   const lino = line(Pattern);
   evaluate();

@@ -4,11 +4,14 @@
 //
 // For each slider() that an evaluation finds, Strudel puts a widget in the editor and keeps its value in `sliderValues`,
 // under an id made from where the number was. The widgets follow the edits, the ids do not.
+import { mark } from './held.ts';
 
 /** A slider() of the code, until its place is deleted or an evaluation makes it anew. `at` holds until the next change. */
 export interface Slider {
   /** The same for the same slider(), for as long as it lives. */
   readonly key: object;
+  /** Strudel's name for it. An evaluation gives it another when it has moved in the code. */
+  readonly id: string;
   /** Where its first argument is in the code now. */
   readonly at: number;
   readonly min: number;
@@ -91,6 +94,16 @@ export interface Followed {
   evaluated?(started: number): void;
   /** Undo or redo has changed the code. */
   undone?(): void;
+}
+
+/** The pattern that a slider is: each of its notes tells whose value it has. */
+interface Marked {
+  withHap(change: (hap: MarkedHap) => MarkedHap): object;
+}
+interface MarkedHap {
+  value: unknown;
+  context?: object;
+  setContext(context: object): MarkedHap;
 }
 
 const NUMBER = /^-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(?=\s*[,)])/i;
@@ -177,7 +190,8 @@ export class Sliders {
       const [min = 0, max = 1, step] = range.map((x) => (x === undefined ? undefined : Number(x)));
       if (Number.isFinite(min) && Number.isFinite(max)) this.args.set(id, { min, max, step: step && Number.isFinite(step) ? step : undefined });
       else this.args.delete(id);
-      return inner(id, value, ...range);
+      const pattern = inner(id, value, ...range) as Partial<Marked>;
+      return pattern?.withHap?.((hap) => hap.setContext({ ...hap.context, ...mark(id, hap.value) })) ?? pattern;
     };
   }
 

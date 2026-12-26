@@ -51,6 +51,15 @@ for (const e of noteBundles()) {
   });
 }
 
+test('the Library writes the knob records of the examples', () => {
+  const knobs = of('to device', 'bundle').filter((e) => e.meaning.records.every((r: any) => r.record === 'knob' && !r.skipped));
+  assert.ok(knobs.length >= 2);
+  for (const e of knobs) {
+    const { session, seq, records } = e.meaning;
+    assert.deepEqual(protocol.bundle(session, seq, records.map((r: protocol.Knob) => protocol.knob(r))), bytes(e.bytes), e.name);
+  }
+});
+
 for (const e of of('to device', 'slider')) {
   test(`the Library writes: ${e.name}`, () => {
     const { type, session, ...row } = e.meaning;

@@ -23,6 +23,8 @@ export const FIXED_LATENCY_MS = 3.5;
 export const FRAMES_A_SECOND = 100;
 /** Slider rows in any second, at most: the notes and the knobs keep the rest. */
 export const ROWS_A_SECOND = 40;
+/** Frames in any second that what a knob moves leaves to the notes. */
+export const KEPT_FOR_NOTES = 30;
 /** A Device that has said nothing for this long has let the page go (section 5). */
 const QUIET_MS = 5000;
 const DEFAULT_GAIN = protocol.KINDS.gain(0.8);
@@ -86,6 +88,8 @@ export interface Timed {
   gain: number;
   /** the other controls that are not at their defaults, by name, in the units of protocol.md, section 8 */
   controls?: Record<string, number>;
+  /** those of its controls that a knob moves while it sounds */
+  follow?: protocol.Follow[];
 }
 
 export interface Device {
@@ -100,6 +104,8 @@ export interface Device {
   settings(at: number, controls: Record<string, number>): void;
   /** Turns an orbit down on the Device at `at`: it travels with the notes. */
   duck(at: number, duck: Duck): void;
+  /** New values for the notes that follow a Binding, at once. false: too many frames went in the last second, and it is to be tried again. */
+  knob(knobs: protocol.Knob[]): boolean;
   /** One of the screen's rows. false: too many frames went in the last second, and it is to be tried again. */
   row(row: protocol.Row): boolean;
   /** On stop: the Device forgets its waiting notes and releases the others, at once. Notes not yet sent are dropped. */
@@ -306,11 +312,11 @@ export function connect(options: Options): Device {
     if (t - quiet >= 1000) warn('quiet', 'Nothing comes from the Device: patterns with .lino() may be silent until it is heard again.');
   }
 
-  /** Whether a frame may go now: at most FRAMES_A_SECOND in any second. `anyway`: it goes, and is counted. */
-  function room(anyway = false) {
+  /** Whether a frame may go now: at most `most` in any second, those of all kinds together. */
+  function room(most = FRAMES_A_SECOND) {
     const t = now();
     while (sentAt.length && t - sentAt[0]! >= 1000) sentAt.shift();
-    if (sentAt.length >= FRAMES_A_SECOND && !anyway) return false;
+    if (sentAt.length >= most) return false;
     sentAt.push(t);
     return true;
   }
@@ -339,7 +345,7 @@ export function connect(options: Options): Device {
       }
       records.push(protocol.note({
         part: n.part, time, sound: n.sound, pitch: n.pitch, duration: n.duration,
-        controls: { ...(protocol.KINDS.gain(n.gain) !== DEFAULT_GAIN && { gain: n.gain }), ...n.controls },
+        controls: { ...(protocol.KINDS.gain(n.gain) !== DEFAULT_GAIN && { gain: n.gain }), ...n.controls }, follow: n.follow,
       }));
     }
     let size = protocol.BUNDLE_EDGES;
@@ -382,6 +388,12 @@ export function connect(options: Options): Device {
     duck(at, duck) {
       if (state === 'connected') wait({ at, duck });
     },
+    knob(knobs) {
+      if (state !== 'connected') return true; // (nothing sounds there)
+      if (!room(FRAMES_A_SECOND - KEPT_FOR_NOTES)) return false;
+      send(protocol.bundle(session, seq++ & 127, knobs.map(protocol.knob)));
+      return true;
+    },
     row(row) {
       if (state !== 'connected') return true; // (the next welcome asks for them all)
       const t = now();
@@ -394,7 +406,7 @@ export function connect(options: Options): Device {
     release() {
       pending = [];
       if (state !== 'connected') return;
-      room(true); // (a stop must reach the Device, even past the limit)
+      room(Infinity); // (a stop must reach the Device, even past the limit)
       send(protocol.bundle(session, seq++ & 127, [protocol.release()]));
     },
   };

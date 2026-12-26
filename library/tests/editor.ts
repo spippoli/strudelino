@@ -61,6 +61,27 @@ const widget = ({ value, min, max, from, to, step }: Found) => ({
   slider: { min, max, step: step ?? (max - min) / 1000, value: value as unknown, originalValue: value, from, originalFrom: from },
 });
 
+interface Hap {
+  value: unknown;
+  context: object;
+  setContext(context: object): Hap;
+}
+const hap = (value: unknown, context: object): Hap => ({ value, context, setContext: (c) => hap(value, c) });
+
+/** The pattern that a slider is: `hap()` is the note that it gives now. */
+export class Slid {
+  private readonly value: () => unknown;
+  private readonly change: (hap: Hap) => Hap;
+  constructor(value: () => unknown, change: (hap: Hap) => Hap = (h) => h) {
+    this.value = value;
+    this.change = change;
+  }
+  withHap(change: (hap: Hap) => Hap) {
+    return new Slid(this.value, (h) => change(this.change(h)));
+  }
+  hap = () => this.change(hap(this.value(), { locations: [] }));
+}
+
 /** What of the page the sliders need, and what the user does there. */
 export function editorPage() {
   const setSliderWidgets = StateEffect.define<Found[]>();
@@ -69,10 +90,14 @@ export function editorPage() {
   const state = { activeCode: undefined as string | undefined };
   const page = {
     sliderPlugin: {}, sliderValues, setSliderWidgets,
-    sliderWithID: (id: string, value: unknown) => (sliderValues[id] = value),
+    sliderWithID: (id: string, value: unknown) => {
+      sliderValues[id] = value;
+      return new Slid(() => sliderValues[id]);
+    },
     strudelMirror: { editor: view, repl: { state } },
   };
   const code = () => view.state.doc.toString();
+  let slid: Slid[] = [];
   return {
     page: page as typeof page & Record<string, any>,
     view,
@@ -83,9 +108,11 @@ export function editorPage() {
     redo: () => redo(view as never),
     /** the code runs, and gives its sliders their values: the first half of an evaluation */
     run(text = code()) {
-      for (const [f, args] of parse(text)) page.sliderWithID(`slider_${f.from}`, ...(args as [unknown]));
+      slid = parse(text).map(([f, args]) => page.sliderWithID(`slider_${f.from}`, ...(args as [unknown])));
       return text;
     },
+    /** what Strudel attaches to a note that is made with all the sliders of the code that ran */
+    context: () => Object.assign({}, ...slid.map((pattern) => pattern.hap().context)) as object,
     /** the editor gets the sliders of the code that ran: the second half */
     show(text: string) {
       state.activeCode = text;

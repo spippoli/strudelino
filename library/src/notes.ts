@@ -41,13 +41,20 @@ function midi(name: string): number | undefined {
 
 const number = (v: unknown, otherwise: number) => (v === undefined ? otherwise : typeof v === 'number' ? v : NaN);
 
-export function sound(value: Record<string, unknown>, curve: Curve = linear): Sound | Left {
+/** The two factors of a note's level, each after Strudel's gain curve. */
+export function levels(value: Record<string, unknown>, curve: Curve = linear) {
+  return { gain: Math.max(0, curve(number(value.gain, 0.8))), velocity: Math.max(0, curve(number(value.velocity, 1))) };
+}
+
+/** `fm`: a knob can turn fm up, also while it is at 0. */
+export function sound(value: Record<string, unknown>, curve: Curve = linear, fm = false): Sound | Left {
   const s = String(value.s ?? DEFAULT_SOUND);
   const name = s.toLowerCase(); // Strudel finds a sound in capitals too
   let kind = SOUNDS.get(name);
   if (!kind) return { missing: s };
   const drum = isDrum(kind); // (without note, freq and octave: controls.ts says so)
-  if (Number(value.fmi) && !NOISES.has(kind) && !drum) kind = 'fm'; // (whatever its sound: controls.ts says so)
+  // (whatever its sound: controls.ts says so. At 0 a sine is the same as fm, and another sound stays what it is in Strudel)
+  if ((Number(value.fmi) || (fm && kind === 'sine')) && !NOISES.has(kind) && !drum) kind = 'fm';
   let pitch: number | undefined;
   const { note, freq, octave } = drum ? { note: 0, freq: undefined, octave: 0 } : value;
   if (typeof note === 'string') pitch = midi(note);

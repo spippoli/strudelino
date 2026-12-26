@@ -67,6 +67,8 @@ export interface FakeOptions {
   /** false: a Device that does not answer a hello, until `answers` is set */
   answers?: boolean;
   cores?: number;
+  /** the counts of its encoders */
+  encoders?: number[];
 }
 
 /** A port of the fake Web MIDI: Chrome keeps its object in the maps, with state 'disconnected', while it is unplugged. */
@@ -88,13 +90,16 @@ export class FakeDevice {
   clock = 1000;
   /** whether it answers a hello */
   answers: boolean;
+  /** the counts of its encoders, which welcomes and questions carry */
+  encoders: number[];
   private readonly options: Required<FakeOptions>;
   private ports?: { input: FakePort & Record<string, unknown>; output: FakePort & Record<string, unknown> };
   private readonly maps = { inputs: new Map<string, unknown>(), outputs: new Map<string, unknown>() };
   private readonly changes: ((e: { port: unknown }) => void)[] = [];
 
   constructor(options: FakeOptions = {}) {
-    this.options = { major: 0, minor: 1, firmware: [0, 1, 0], answers: true, cores: 2, ...options };
+    this.options = { major: 0, minor: 1, firmware: [0, 1, 0], answers: true, cores: 2, encoders: [0, 0, 0, 0, 0, 0, 0], ...options };
+    this.encoders = this.options.encoders;
     this.answers = this.options.answers;
   }
 
@@ -183,7 +188,7 @@ export class FakeDevice {
   ask(session = this.session, timeStamp = 0, roundtrip: number | null = null) {
     this.question = (this.question + 1) & 127;
     const time = this.clock + Math.round(timeStamp * 4);
-    this.deliver(write.question({ session, question: this.question, time, roundtrip, encoders: [0, 0, 0, 0, 0, 0, 0] }), timeStamp);
+    this.deliver(write.question({ session, question: this.question, time, roundtrip, encoders: this.encoders }), timeStamp);
   }
 
   /** The bundles the page sent: see readBundle. */
@@ -198,7 +203,7 @@ export class FakeDevice {
     const session = (data[6]! << 7) | data[7]!;
     if (compatible({ major: data[4]!, minor: data[5]! }, { major, minor })) this.session = session;
     this.question = (this.question + 1) & 127;
-    this.deliver(write.welcome({ major, minor, session: this.session, firmware, question: this.question, time: this.clock, encoders: [0, 0, 0, 0, 0, 0, 0] }));
+    this.deliver(write.welcome({ major, minor, session: this.session, firmware, question: this.question, time: this.clock, encoders: this.encoders }));
     const counters = Object.fromEntries(COUNTERS.map((n) => [n, 0]));
     this.deliver(write.status({ session: this.session, cores, counters }));
   }

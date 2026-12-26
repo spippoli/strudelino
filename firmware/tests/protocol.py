@@ -148,6 +148,22 @@ def write(meaning):
     raise ValueError(kind)
 
 
+ENCODERS = ["KNOB 1", "KNOB 2", "KNOB 3", "KNOB 4", "SELECT", "ALGORITHM", "PRESETS"]   # cc 20 to 26
+BUTTONS = ["PLAY", "SAVE", "HOME", "FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "OCT-", "OCT+", "ARP", "SEQ", "REC"]   # cc 102 to 115
+
+
+def read_plain(b):
+    """The meaning of a plain MIDI message towards the page (section 9), as examples.json gives it."""
+    status, d1, d2 = b
+    if status == 0xBF and 20 <= d1 < 20 + len(ENCODERS):
+        return {"type": "encoder", "encoder": ENCODERS[d1 - 20], "count": d2}
+    if status == 0xBF and 102 <= d1 < 102 + len(BUTTONS):
+        return {"type": "button", "button": BUTTONS[d1 - 102], "pressed": {127: True, 0: False}[d2]}
+    if (status, d2) in ((0x9F, 0x64), (0x8F, 0)):
+        return {"type": "key", "note": d1, "pressed": status == 0x9F}
+    raise ValueError(f"not a message of ours: {bytes(b).hex(' ')}")
+
+
 def read(b):
     """The meaning of a frame towards the page, as examples.json gives it."""
     b = bytes(b)

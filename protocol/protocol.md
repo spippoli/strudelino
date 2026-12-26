@@ -751,7 +751,8 @@ Library writes a line in Strudel's log when a counter grows, at most once for ea
 
 ### Encoders, buttons and keys
 
-Plain MIDI on **channel 16**, so that they never mix with the channels of stock `.midi()`.
+Plain MIDI on **channel 16**, so that they never mix with the channels of stock `.midi()`. As in the frames, status and value
+bytes are in hexadecimal: a key is always at `64`, which is 100.
 
 | What | Message | Meaning |
 |---|---|---|

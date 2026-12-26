@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Page } from 'playwright-core';
 import { PORT_NAME } from '../src/device.ts';
+import type { Button, Encoder } from '../src/front.ts';
 
 export const SIMULATOR = fileURLToPath(new URL('../../firmware/build/host/strudelino_host', import.meta.url));
 /**
@@ -18,6 +19,10 @@ export const SIMULATOR = fileURLToPath(new URL('../../firmware/build/host/strude
 const LEAVING = 'strudelino-test-leaving';
 const STEP_MS = 2; // as the FM-1's USB, which takes MIDI every millisecond
 const MOST_MS = 50; // the longest step, after a pause
+
+/** The simulator's own numbers for them: fm1-base's EN_* and B_*. */
+const TURNED: Record<Encoder, number> = { SELECT: 0, ALGORITHM: 1, PRESETS: 2, 'KNOB 1': 3, 'KNOB 2': 4, 'KNOB 3': 5, 'KNOB 4': 6 };
+const PRESSED: Button[] = ['FX', 'SEL', 'ENV', 'LFO', 'EDIT', 'GLO', 'HOME', 'SAVE', 'ARP', 'SEQ', 'PLAY', 'REC', 'OCT-', 'OCT+'];
 
 /** A message on the wire, who sent it, and when: the simulator's ms when it took it or sent it. */
 export interface Traffic {
@@ -137,6 +142,16 @@ export class Simulator {
   /** A key of the Device pressed (velocity > 0) or released. */
   key(k: number, velocity: number) {
     return this.queue(() => this.command(`key ${k} ${velocity}`, (line) => line === 'ok'));
+  }
+
+  /** Turns an encoder by so many clicks. */
+  turn(encoder: Encoder, clicks: number) {
+    return this.queue(() => this.command(`turn ${TURNED[encoder]} ${clicks}`, (line) => line === 'ok'));
+  }
+
+  /** Holds these buttons, and lets go of the others. */
+  hold(...buttons: Button[]) {
+    return this.queue(() => this.command(`buttons ${buttons.reduce((mask, b) => mask | (1 << PRESSED.indexOf(b)), 0)}`, (line) => line === 'ok'));
   }
 
   async stop() {

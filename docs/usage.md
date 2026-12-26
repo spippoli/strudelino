@@ -620,12 +620,12 @@ There is no fixed number. All Parts share the Device's processor, and a rich not
 
 | Notes of one Block | About how many at once | With `delay`, `room` and five drums at once | On [one core](#one-core) | On one core, with all that |
 |---|--:|--:|--:|--:|
-| `sawtooth` | 44, the most | 38 | 29 | 13 |
-| FM | 38 | 26 | 20 | 8 |
-| `supersaw` | 14 | 10 | 8, in mono | 3 |
+| `sawtooth` | 44, the most | 39 | 30 | 13 |
+| FM | 39 | 26 | 20 | 9 |
+| `supersaw` | 15 | 10 | 8, in mono | 3 |
 | `sawtooth` with `lpf` | 14 | 9 | 7 | 3 |
-| FM with `lpf` | 12 | 8 | 6 | 2 |
-| `supersaw` with `lpf` | 5 | 3 | 4, in mono | 1 |
+| FM with `lpf` | 12 | 8 | 6 | 3 |
+| `supersaw` with `lpf` | 6 | 4 | 4, in mono | 2 |
 
 Each other filter, `distort`, `vib` and `penv` takes a little more, and `fuzz` as much as a few plain notes, once for its
 whole Part: less on two cores, if that Part has no `delay` and no `room`. The numbers come from what each part of a note takes on an
@@ -864,11 +864,26 @@ Long names and numbers are cut to what fits: 12 characters, and 8 for the number
 - **PLAY without a page** releases all notes. The other buttons do nothing then, and the lights are off.
 - While the code is being evaluated, PLAY stops at once, and SAVE waits for the end. Many presses count as one.
 - **After a reload of the page** the buttons work again once you evaluate the code with Ctrl+Enter, because it is the code that loads the Library.
-- OCT-, OCT+, ARP, SEQ and REC do nothing yet.
+- ARP, SEQ and REC do nothing.
 
 ### Keys
 
-Each key of the FM-1 plays a plain sawtooth, one note at a time, with or without strudel.cc.
+The keys play the FM-1 directly, with the sound of your pattern: the last one that a Part has played, with its filters, effects
+and level. Change the code or turn a knob, and the keys change too. They sound at once, many together, for as long as you hold them.
+No pattern receives them, and they never change your code.
+
+- **PRESETS** chooses the Part, among those that your code has used since the FM-1 was switched on: Part 1 to 4, then the drums. The
+  screen shows its name for two seconds, such as `Part 2, supersaw`. Until you choose, the keys play the first of them. Your
+  choice stays when you evaluate again.
+- **With drums**, the first eleven white keys from the left play `bd sd hh oh cp rim lt mt ht cr rd`, in the last Kit that you used. The
+  others are silent.
+- **OCT-** and **OCT+** move the keys by an octave, up to four, and one of the two is lit meanwhile. Both together go back to the
+  centre. They do nothing on the drums.
+- **The lights of the keys**: the two C are dim, or the eleven keys of the drums. A key that you press is full.
+- **How hard you press** makes no difference.
+- **Without a page**, or after a stop, they go on with the last sounds. A note that you are holding does not stop with the pattern.
+  Before any code has played, they are a `sawtooth`.
+- They share the [notes that fit at once](#how-many-notes-at-once) with your patterns.
 
 ## 14. Messages in Strudel's log
 
@@ -937,8 +952,7 @@ If the check fails, nothing is said.
 - The basic synth sounds, supersaws, FM and drums only, with level, envelope, pan, the filters, distortion, fuzz, delay, reverb,
   [ducking](#ducking) and the controls of [sounds](#5-sounds).
 - From about 4 to 44 notes at once, by [what each one uses](#how-many-notes-at-once).
-- The FM-1's octave, ARP, SEQ and REC buttons and PRESETS do nothing yet, and its keys play only their own sawtooth. Knobs, buttons,
-  lights and the screen's rows were tried in the simulator only.
+- The FM-1's knobs, buttons, keys and lights and the screen's rows were tried in the simulator only. ARP, SEQ and REC do nothing.
 - No release: the firmware is installed with the developers' tools, and the only published Library is a trial.
 
 What comes next, and in which order: the [spec of the first release](spec/first-release.md).

@@ -8,7 +8,7 @@ import unittest
 
 from PIL import Image, ImageChops
 
-from protocol import examples, hello, slider
+from protocol import bundle, examples, hello, note, slider
 from test_bench import switch
 from test_link import Device, HELLO, of, SESSION, sysex
 from test_simulator import BUILD, HERE, run, SIMULATOR
@@ -99,6 +99,15 @@ class Approved(Shown):
     def test_a_code_without_sliders(self):
         self.connect(*rows(groups=0))
         self.assert_approved("no_slider")
+
+    def test_what_the_keys_play_after_presets(self):
+        self.device.turn("PRESETS", 1)
+        self.show(ms=100)
+        self.assert_approved("keys_start")
+        self.connect(*rows(*SONG, groups=3), bundle(SESSION, 0, note(0, 57, 0.05, 0.01, part=2, sound="supersaw")))
+        self.device.turn("PRESETS", 1)
+        self.show(ms=100)
+        self.assert_approved("keys_supersaw")
 
     def test_versions_that_do_not_match(self):
         self.show(hello(0, 0, SESSION))

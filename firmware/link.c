@@ -29,7 +29,9 @@ enum { R_NOTE = 0x01, R_DUCK = 0x02, R_SETTINGS = 0x03, R_KNOB = 0x04, R_RELEASE
 
 /* notes.c's, after this file */
 static int notes_wait(uint32_t clock, int at_once, uint32_t part, uint8_t wave, float pitch, float duration,
-                      const struct carried *r);
+                      const struct carried *r, uint32_t key);
+static void keys_hear(uint32_t part, uint8_t wave, const struct carried *r);   /* keys.c's, */
+static void keys_follow(uint32_t binding, uint32_t control, uint32_t value), keys_set(const struct carried *r), keys_update(void);   /* as these */
 static int settings_wait(uint32_t clock, int at_once, const struct controls *c);
 static int duck_wait(uint32_t clock, int at_once, uint32_t orbit, float attack, float depth);
 static void notes_release(void);
@@ -423,8 +425,9 @@ static void note(const uint8_t *p, uint32_t length)
         return;
     }
     if (due_at(t, &clock, &at_once) &&
-        !notes_wait(clock, at_once, part, wave, from_kind(K_SMALL, pitch), from_kind(K_TIME, duration), &r))
+        !notes_wait(clock, at_once, part, wave, from_kind(K_SMALL, pitch), from_kind(K_TIME, duration), &r, 0))
         counters[C_FULL]++;
+    keys_hear(part, wave, &r);
 }
 
 /* Controls of the whole Device, those of `r` and only those, for a place in the waiting room. 0: there are none. */
@@ -450,6 +453,7 @@ static void settings(const uint8_t *p, uint32_t length)
         counters[C_SKIPPED] += r.value[k] != NO_VALUE && k != CTL_delaytime && k != CTL_delayfeedback && k != CTL_roomsize;
     if (settings_of(&c, &r) && due_at(get14(p), &clock, &at_once) && !settings_wait(clock, at_once, &c))
         counters[C_FULL]++;
+    keys_set(&r);
 }
 
 /* A duck record (section 7): an orbit goes down at its time, and comes back. */
@@ -582,6 +586,7 @@ static void link_poll(void)
         frames_out++;
     }
     knobs_update();
+    keys_update();
     if (plays_seen != plays_pressed) {
         plays_seen = plays_pressed;
         if (!session)
@@ -605,7 +610,7 @@ static char notes_kept[64][512];
 static uint32_t notes_n;
 static int record_start(const char *path, int bytes, int usb);
 static void record_stop(void);
-static int screen_host_cmd(const char *what), lights_host_cmd(const char *what);
+static int screen_host_cmd(const char *what), lights_host_cmd(const char *what), keys_host_cmd(const char *what);
 
 static void note_read(uint32_t part, uint32_t time, uint32_t sound, uint32_t pitch, uint32_t duration,
                       const uint8_t *controls, uint32_t n)
@@ -664,6 +669,8 @@ static void note_read(uint32_t part, uint32_t time, uint32_t sound, uint32_t pit
  *   drawn              "drawn AREAS PIXELS": what was sent to the screen since the last time, then "ok"
  *   canvas             fails if a drawing since the start was taller than the canvas, else "ok"
  *   lights             "lights" and those that are lit: PLAY-green, PLAY-red, SAVE, FX, or FX-dim; then "ok"
+ *   key_lights         "key_lights" and the numbers of the keys that are lit, or as 7-dim; then "ok"
+ *   keys               what the keys play, as the screen names it: "keys Part 1, supersaw", then "ok"
  *   panic              app_panic, as before an update writes the flash, then "ok"
  *   queue HEX          a frame, F0 to F7 in hex without spaces, as the platform's own SysEx queue would hand it to the
  *                      app on the FM-1 (from_queue), then "ok" */
@@ -717,7 +724,7 @@ int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, c
             printf("FAIL record: cannot write %s\n", value);
             return 1;
         }
-    } else if (!screen_host_cmd(what) && !lights_host_cmd(what) && !notes_host_cmd(what, value, more))
+    } else if (!screen_host_cmd(what) && !lights_host_cmd(what) && !keys_host_cmd(what) && !notes_host_cmd(what, value, more))
         return 0;
     printf("ok\n");
     return 1;

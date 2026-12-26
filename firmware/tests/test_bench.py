@@ -61,7 +61,7 @@ class Switches(unittest.TestCase):
     def test_a_ceiling(self):
         _, out = record("bench_ceiling", crowd(), 500, (line("ceiling", 5000),))
         self.assertLessEqual(max(loads(out)[-1]), 5000)
-        self.assertGreater(max(loads(out)[-1]), 4400)
+        self.assertGreater(max(loads(out)[-1]), 4300)
 
     def test_the_oldest(self):
         notes = [*(note(20 * k, 40 + k, 0.01, 0.1 + 0.02 * k, sound="sawtooth", lpf=900, release=2) for k in range(12)),

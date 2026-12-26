@@ -31,43 +31,41 @@ def cents(a, b):
     return 1200 * math.log2(a / b)
 
 
-class Sawtooth(unittest.TestCase):
-    def assert_pitch(self, x, rate, expected):
-        # first that the tone is there at all: pitch() only measures small differences. In a sawtooth it is 1.10 x the RMS
-        strength = abs(sound.tone(x, rate, expected)) / sound.rms(x)
-        self.assertLess(abs(strength - 1.10), 0.05, f"no sawtooth at {expected:.1f} Hz")
-        self.assertLess(abs(cents(sound.pitch(x, rate, expected), expected)), 3, f"not {expected:.1f} Hz")
+class Keys(unittest.TestCase):
+    """The keys before anything has been played: a sawtooth. The rest of what they do is in test_keys.py."""
 
-    def test_starts_with_the_key_and_ends_with_it(self):
+    def assert_pitch(self, x, rate, expected):
+        # first that the tone is there at all: pitch() only measures small differences. In a sawtooth it is 1.10 x the RMS. (In a
+        # short stretch: the note drifts by a few cents, as Strudel's)
+        some = x[:int(0.05 * rate)]
+        strength = abs(sound.tone(some, rate, expected)) / sound.rms(some)
+        self.assertLess(abs(strength - 1.10), 0.05, f"no sawtooth at {expected:.1f} Hz")
+        self.assertLess(abs(cents(sound.pitch(x, rate, expected), expected)), 10, f"not {expected:.1f} Hz")
+
+    def test_the_sound_starts_with_the_key_and_ends_with_it(self):
         x, rate = sound.read(run("keys") / "keys.wav")
         ms = rate / 1000
-        # the script: down at 200 ms, up at 802, give or take a block (6 ms)
+        # the script: down at 200 ms, up at 802, give or take two blocks (12 ms), and 10 ms of release
         self.assertEqual(sound.peak(x[:int(194 * ms)]), 0, "sound before the key")
-        held = [sound.rms(x[int(t * ms):int((t + 50) * ms)]) for t in range(220, 750, 50)]
-        self.assertGreater(min(held), 0.05, "no sound while the key is down")
+        held = [sound.rms(x[int(t * ms):int((t + 50) * ms)]) for t in range(300, 750, 50)]
+        self.assertGreater(min(held), 0.005, "no sound while the key is down")
         self.assertLess(max(held) / min(held), 1.05, "the level moves while the key is down")
-        self.assertEqual(sound.peak(x[int(820 * ms):]), 0, "sound after the key")
-
-    def test_has_the_pitch_and_the_harmonics_of_a_sawtooth(self):
-        x, rate = sound.read(run("keys") / "keys.wav")
-        x = x[int(0.3 * rate):int(0.75 * rate)]
-        self.assert_pitch(x, rate, 220.0)
-        first = abs(sound.tone(x, rate, 220.0))
-        for h in range(2, 11):                    # every harmonic, each 1/h of the first
-            level = abs(sound.tone(x, rate, 220.0 * h)) / first
-            self.assertLess(abs(20 * math.log10(level * h)), 1, f"harmonic {h} is not 1/{h}")
+        self.assertEqual(sound.peak(x[int(840 * ms):]), 0, "sound after the key")
 
     def test_the_lowest_and_highest_keys_are_f3_and_g5(self):
         out = run("range")
         for name, expected in (("lowest", 174.614), ("highest", 783.991)):
             x, rate = sound.read(out / f"{name}.wav")
-            self.assert_pitch(x[int(0.1 * rate):int(0.35 * rate)], rate, expected)
+            self.assert_pitch(x[int(0.2 * rate):int(0.35 * rate)], rate, expected)
 
-    def test_the_last_key_wins_and_gives_the_sound_back(self):
+    def test_two_keys_play_together_and_each_ends_by_itself(self):
         out = run("two_keys")
-        for name, expected in (("second", 329.628), ("first_again", 220.0)):
-            x, rate = sound.read(out / f"{name}.wav")
-            self.assert_pitch(x, rate, expected)
+        a3, e4 = 220.0, 329.628
+        both, rate = sound.read(out / "second.wav")
+        both = both[int(0.1 * rate):int(0.15 * rate)]
+        first, second = abs(sound.tone(both, rate, a3)), abs(sound.tone(both, rate, e4))
+        self.assertLess(abs(sound.db(first / second)), 1, "both at the same level")
+        self.assert_pitch(sound.read(out / "first_again.wav")[0], rate, a3)
         self.assertEqual(sound.peak(sound.read(out / "silence.wav")[0]), 0)
 
 

@@ -27,6 +27,7 @@ struct effects_note {
 };
 
 #define NO_NOTE 0xFFu
+#define KEY_HOLD 20000.0f                /* s: how long the note of a key lasts, until that goes up */
 #define NO_MOVE 0xFFu
 
 /* what a voice needs of its note, worked out by the main loop */
@@ -46,7 +47,8 @@ struct sound {
     uint16_t way[2];                     /* its way into the mix, whose orbit can be turned down at any time */
     float attack, decay, release;        /* frames */
     float sustain;                       /* level, 0..1 */
-    uint32_t hold;                       /* frames from the start to the release */
+    uint16_t key;                        /* whose it is: the key's number + 1, and 256 times its press (front.c). 0: a pattern's */
+    uint32_t hold;                       /* frames from the start to the release. A key's is known when the key goes up */
     struct lowpass_note lowpass;
     struct highband_note highband;
     struct distort_note distort;
@@ -285,7 +287,8 @@ static void make_sound(struct sound *s, uint32_t part, uint8_t wave, float pitch
         s->way[k] = (uint16_t)way_cost(&s->place, (int)k, 1);
 }
 
-static uint8_t note_keep(uint32_t part, uint8_t wave, float pitch, float duration, const struct carried *r, int fuzzed);   /* knobs.c's, */
+static uint8_t note_keep(uint32_t part, uint8_t wave, float pitch, float duration, const struct carried *r, int fuzzed,
+                         uint32_t key);   /* knobs.c's, */
 static void knobs_take(void), knobs_moved(void);           /* as these */
 
 /* What it was made from is kept, if a knob can move it: it costs more. */
@@ -298,8 +301,9 @@ static void follow_knobs(struct sound *s, uint8_t from)
     s->cost[0] = (uint16_t)(s->cost[0] + COST_FOLLOW), s->cost[1] = (uint16_t)(s->cost[1] + COST_FOLLOW);
 }
 
-/* A note into the waiting room. 0: the room is full. */
-static int notes_wait(uint32_t clock, int at_once, uint32_t part, uint8_t wave, float pitch, float duration, const struct carried *r)
+/* A note into the waiting room. key: as in struct sound. 0: the room is full. */
+static int notes_wait(uint32_t clock, int at_once, uint32_t part, uint8_t wave, float pitch, float duration, const struct carried *r,
+                      uint32_t key)
 {
     struct waiting *w = wait_place(clock, at_once);
     struct controls c;
@@ -307,7 +311,10 @@ static int notes_wait(uint32_t clock, int at_once, uint32_t part, uint8_t wave, 
         return 0;
     controls_of(&c, r);
     make_sound(&w->sound, part, wave, pitch, duration, &c, c.fuzz > 0.0f);
-    follow_knobs(&w->sound, note_keep(part, wave, pitch, duration, r, c.fuzz > 0.0f));
+    follow_knobs(&w->sound, note_keep(part, wave, pitch, duration, r, c.fuzz > 0.0f, key));
+    w->sound.key = (uint16_t)key;
+    if (key)
+        w->generation = panics;          /* (a stop does not reach it) */
     PUBLISH();
     w->full = 1;
     return 1;
@@ -640,7 +647,7 @@ static void tally_voice(struct tally *t, const struct counted *c, int in)
 
 static struct load load_from(struct tally *t, uint32_t at, const struct voice *mine)
 {
-    struct load l = {{COST_ALWAYS, COST_KEYS}, {0}, {0}, 0};   /* (the second waits for what comes before the voices) */
+    struct load l = {{COST_ALWAYS, COST_BEFORE}, {0}, {0}, 0};   /* (the second waits for what comes before the voices) */
     const uint32_t begins = at / APP_BLOCK * APP_BLOCK;        /* the block's first frame */
     const uint32_t own = mine ? (uint32_t)(mine - voices) : VOICES;
     struct part_load part[PARTS];
@@ -969,6 +976,8 @@ static void obey_releases(void)          /* the release record and the panic */
     if (g != generation_seen) {
         generation_seen = g;
         for (k = 0; k < VOICES; k++) {
+            if (voices[k].sound.key)
+                continue;                /* (under a finger, or released already) */
             if (voices[k].ahead)
                 voices[k].stage = V_FREE;   /* a waiting note still */
             release_voice(&voices[k]);
@@ -982,6 +991,21 @@ static void obey_releases(void)          /* the release record and the panic */
             cut_voice(&voices[k], 0);
         delay.wiping = delay.runs ? DELAY_WIPE : 0u;
         reverb.wiping = reverb.runs ? REVERB_WIPE : 0u;
+    }
+}
+
+/* The notes whose key has gone up end when they have lasted as long as it was down, so that a short tap sounds too. */
+static void obey_keys(void)
+{
+    uint32_t k;
+    for (k = 0; k < VOICES; k++) {
+        struct voice *v = &voices[k];
+        uint32_t key = v->sound.key & 255u, frames;
+        if (!key || v->stage == V_FREE || v->stage == V_RELEASE)
+            continue;
+        frames = key_state[key - 1u].press == v->sound.key >> 8 ? key_state[key - 1u].frames : 0u;   /* (0: it is down again already) */
+        if (!frames || !(keys_down >> (key - 1u) & 1u))
+            v->sound.hold = frames > v->held ? frames : v->held + 1u;
     }
 }
 
@@ -1036,7 +1060,7 @@ static void take_in_notes(uint32_t frames)
         if (!w->full)
             continue;
         PUBLISH();
-        if (w->generation != generation_seen) {
+        if (w->generation != (w->kind == A_NOTE && w->sound.key ? panics_seen : generation_seen)) {
             w->full = 0;                 /* forgotten by a release */
             continue;
         }
@@ -1945,6 +1969,7 @@ static void notes_render(float *left, float *right, uint32_t frames)
     if (BENCH && one_core == 2u)
         supersaws_wide = 1;
     obey_releases();
+    obey_keys();
     knobs_take();
     place_ahead(frames);
     take_in_notes(frames);

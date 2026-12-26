@@ -1,4 +1,4 @@
-# A second key takes over while the first stays down, and gives the sound back when released.
+# A second key plays with the first, which goes on by itself when that one is released.
 master 4096
 wait 200
 key 4 down

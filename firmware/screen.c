@@ -11,6 +11,7 @@
 #define TAB_W 22                         /* the knob's number, in its colour */
 #define VALUE_X 126
 #define BAND_H 48                        /* the other screens, in five bands */
+#define KEYS_Y 200                       /* what the keys play, on those: in the last band */
 #define LIT_MS 1500u                     /* how long a row stays lit after its knob */
 #define SAY_MS 300u                      /* the screen reader says a value when the knob rests */
 enum { ROW_EMPTY = 1, ROW_SOUND_ONLY = 2 };              /* flags of a slider row */
@@ -46,9 +47,13 @@ struct text_line {
     const char *text;
 };
 
+static void keys_name(char *to, uint32_t size);   /* keys.c's, as whether it is to be shown now: */
+static uint32_t keys_named(void);
+
 static uint32_t screen_lines(struct text_line *l)   /* a screen without rows: its lines, from the top */
 {
     static const char keys[] = "The keys still play.";
+    static char name[40];
     uint32_t n = 0;
 #define LINE(...) (l[n++] = (struct text_line){__VA_ARGS__})
     switch (shown) {
@@ -71,6 +76,10 @@ static uint32_t screen_lines(struct text_line *l)   /* a screen without rows: it
         else
             LINE(132, &FONT_B, C_GRAY, APP_VERSION);
     }
+    if (keys_named()) {
+        keys_name(name, sizeof name);
+        LINE(KEYS_Y, &FONT_B, C_WHITE, name);
+    }
 #undef LINE
     return n;
 }
@@ -78,7 +87,7 @@ static uint32_t screen_lines(struct text_line *l)   /* a screen without rows: it
 /* text at x, or ending there, without the letters that do not fit in w */
 static void fitted(int32_t x, int32_t y, int32_t w, const felucca_font_t *f, const char *text, uint16_t c, int to_right)
 {
-    char s[16];
+    char s[40];
     uint32_t n = 0;
     while (text[n] && n + 1u < sizeof s)
         s[n] = text[n], n++;
@@ -99,9 +108,13 @@ static char *two(char *at, uint32_t v)   /* a number from 1 to 99 */
 
 static void head_draw(void)
 {
-    char s[8], *at;
+    char s[40], *at;
     cv_begin(240, HEAD_H, C_PAPER);
-    cv_text(4, 3, &FONT_S, "Strudelino", C_GRAY);
+    if (keys_named()) {
+        keys_name(s, sizeof s);
+        fitted(4, 3, 180, &FONT_B, s, C_WHITE, 0);
+    } else
+        cv_text(4, 3, &FONT_S, "Strudelino", C_GRAY);
     if (groups > 1u) {
         at = two(s, group + 1u);
         *at++ = '/';
@@ -150,7 +163,7 @@ static void row_draw(uint32_t k, uint32_t what)
 
 static void band_draw(uint32_t k)
 {
-    struct text_line l[4];
+    struct text_line l[5];
     uint32_t n = screen_lines(l), i;
     int32_t top = (int32_t)k * BAND_H;
     cv_begin(240, BAND_H, C_PAPER);
@@ -214,7 +227,7 @@ static void add_row(char *to, uint32_t size, uint32_t k)
 static void say_screen(uint32_t flags)
 {
     char s[200] = "", number[4];
-    struct text_line l[4];
+    struct text_line l[5];
     uint32_t k, n;
     if (!ann_on())
         return;
@@ -300,7 +313,8 @@ static int row_read(const uint8_t *p, const uint8_t *end)
 /* main loop, every pass: what to show, and which rows are lit */
 static void screen_update(void)
 {
-    uint32_t k, now = plat_ms(), next;
+    static uint32_t named_before;
+    uint32_t k, now = plat_ms(), next, named_now = keys_named();
     if (!session)
         rows_known = 0;
     next = !session && mismatch == MISMATCH_UPDATE_FIRMWARE ? S_UPDATE_FIRMWARE
@@ -316,6 +330,15 @@ static void screen_update(void)
         if (on != lit[k] && (on || lit[k] & 1))
             dirty |= ROW_AREAS(k);
         lit[k] = on;
+    }
+    if (named_now != named_before) {     /* (for a while, or another) */
+        named_before = named_now;
+        dirty |= 1u << (shown == S_ROWS ? (uint32_t)A_HEAD : BANDS - 1u);
+        if (named_now && ann_on()) {
+            char s[48] = "Keys: ";
+            keys_name(s + 6, sizeof s - 6u);
+            ann_say(s, 0, ANN_NOW);
+        }
     }
     if (next != shown) {
         shown = next;

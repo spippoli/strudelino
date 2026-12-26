@@ -2,7 +2,7 @@
 
 A new firmware for the M-VAVE FM-1 synth plus a library for strudel.cc, designed together so that Strudel is the FM-1's interface and the FM-1 is Strudel's control surface. End goal: an open source release listed on The Firmware Hub.
 
-**State: stage 1 of the build order.** What to build, in which order and what is unproven is in `docs/spec/first-release.md`: read it before implementing. So far `firmware/` has run in the simulator only, and `library/` loads on strudel.cc. The protocol between them is specified in `protocol/protocol.md`: both sides implement the hello, the question every second and its answer, goodbye, timed notes in bundles with the Synth's basic sounds and supersaws, FM, drums in four Kits, their envelope, pitch envelope, vibrato, level, pan, two low-pass filters, high-pass and band-pass, distortion, a fuzz on a whole Part, one delay and one reverb for the Device, ducking by orbit, one voice budget counted by cost, the release on stop, and the Device's encoders, buttons and keys on their way to the page, where the knobs move the `slider()`s, four at a time, with the notes that already sound, and its screen shows them, PLAY, SAVE and ALGORITHM act on the page, the six top buttons mute Blocks, and its lights show how that is, tested against each other in the simulator only. Add commands here as other parts appear.
+**State: stage 1 of the build order.** What to build, in which order and what is unproven is in `docs/spec/first-release.md`: read it before implementing. So far `firmware/` has run in the simulator only, and `library/` loads on strudel.cc. The protocol between them is specified in `protocol/protocol.md`: both sides implement the hello, the question every second and its answer, goodbye, timed notes in bundles with the Synth's basic sounds and supersaws, FM, drums in four Kits, their envelope, pitch envelope, vibrato, level, pan, two low-pass filters, high-pass and band-pass, distortion, a fuzz on a whole Part, one delay and one reverb for the Device, ducking by orbit, one voice budget counted by cost, the release on stop, and the Device's encoders, buttons and keys on their way to the page, where the knobs move the `slider()`s, four at a time, with the notes that already sound, and its screen shows them, PLAY, SAVE and ALGORITHM act on the page, the six top buttons mute Blocks, its lights show how that is, and its keys play the last sound of a Part, tested against each other in the simulator only. Add commands here as other parts appear.
 
 ## Commands
 
@@ -108,7 +108,7 @@ The first release is settled in `docs/spec/first-release.md` and `docs/adr/`. If
 - JieLi AC791N/WL82, `pi32v2` CPU, about 464 KB of usable RAM, 1 MB flash, 240×240 LCD, 27 keys. Audio runs at about 44.1 kHz.
 - Seven relative, detented encoders (KNOB 1–4, SELECT, ALGORITHM, PRESETS) and one absolute pot (MASTER).
 - Two flash chips exist: JEDEC `0x856014` and `0xB36014`. Support both. The user's unit has `0xB36014`.
-- All of the RAM is one budget (`ram_layout = "packed"`), and `make package` says what is free: about 100 KB with the delay's and
+- All of the RAM is one budget (`ram_layout = "packed"`), and `make package` says what is free: about 37 KB with the delay's and
   the reverb's memory reserved (`space.c`). 8 KB must stay.
 - The canvas has 48 rows, to save RAM (`APP_CANVAS_PX`): draw taller things in strips. The simulator's `canvas` command
   fails if a drawing did not fit.

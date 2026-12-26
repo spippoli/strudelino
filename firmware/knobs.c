@@ -18,6 +18,7 @@ struct kept_note {
     uint8_t part, wave, fuzzed;
     uint8_t moved;                       /* a knob has moved it since its sound was made */
     float pitch, duration;
+    uint16_t key;
 };
 #define KEPT (WAITING_ROOM + VOICES)     /* as many as can wait and sound: there is always room for one more, */
 _Static_assert(KEPT < NO_NOTE, "a note's number fits");
@@ -44,7 +45,7 @@ static void kept_seen(uint8_t *used)
 }
 
 /* A new note: its number, or NO_NOTE if no knob can move it. */
-static uint8_t note_keep(uint32_t part, uint8_t wave, float pitch, float duration, const struct carried *r, int fuzzed)
+static uint8_t note_keep(uint32_t part, uint8_t wave, float pitch, float duration, const struct carried *r, int fuzzed, uint32_t key)
 {
     uint8_t used[KEPT];
     uint32_t k;
@@ -57,7 +58,7 @@ static uint8_t note_keep(uint32_t part, uint8_t wave, float pitch, float duratio
         ;
     if (k == KEPT)
         return NO_NOTE;                  /* (then it keeps the values that it came with) */
-    kept[k] = (struct kept_note){*r, (uint8_t)part, wave, (uint8_t)fuzzed, 0, pitch, duration};
+    kept[k] = (struct kept_note){*r, (uint8_t)part, wave, (uint8_t)fuzzed, 0, pitch, duration, (uint16_t)key};
     return (uint8_t)k;
 }
 
@@ -70,6 +71,7 @@ static void knob_moves(uint32_t binding, uint32_t control, uint32_t value)
     for (k = 0; k < KEPT; k++)
         if (used[k] && kept[k].controls.binding[control] == binding)
             kept[k].controls.value[control] = (uint16_t)value, kept[k].moved = 1;
+    keys_follow(binding, control, value);
     if ((control == CTL_delaytime && time_binding == binding) || (control == CTL_delayfeedback && feedback_binding == binding) ||
         (control == CTL_roomsize && size_binding == binding)) {   /* (what the latest note asked for, which can have ended) */
         struct carried r;
@@ -99,6 +101,7 @@ static int note_again(uint32_t k)
     controls_of(&c, &kept[k].controls);
     make_sound(&moves[place].sound, kept[k].part, kept[k].wave, kept[k].pitch, kept[k].duration, &c, kept[k].fuzzed);
     follow_knobs(&moves[place].sound, (uint8_t)k);
+    moves[place].sound.key = kept[k].key;
     PUBLISH();
     moves[place].state = M_READY;
     return 1;
@@ -136,6 +139,8 @@ static void fuzz_moves(const struct voice *v)
 static int voice_takes(struct voice *v, struct sound *made, uint32_t place)
 {
     struct sound was = v->sound;
+    if (was.key)
+        made->hold = was.hold;           /* (its key may have gone up) */
     if (is_drum(was.wave) && !v->ahead)
         return 0;
 #ifdef PLAT_HOST

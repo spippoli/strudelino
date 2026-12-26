@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Strudelino. For now the keys play a plain sawtooth, one note at a time, the screen shows the sliders under the knobs
- * (screen.c), the lights how the page is (lights.c), the Device says hello to the Library (link.c) and plays its timed notes, in stereo (notes.c, oscillators.c, lowpass.c,
+/* Strudelino. The keys play the sound of a Part (keys.c), the screen shows the sliders under the knobs (screen.c), the lights how the
+ * page is (lights.c), the Device says hello to the Library (link.c) and plays its timed notes, in stereo (notes.c, oscillators.c, lowpass.c,
  * highband.c, distort.c, drums.c, fuzz.c, mix.c), as many as the budget lets sound (costs.c), on both cores (cores.c), and in time (late.c).
  * The limiter is the last stage (limiter.c); MASTER comes after it, and after the USB recording.
  * Compiled after fm1-base in the same unit (device/unity.c, host/plat_host.c): its drawing (gfx.c), screen reader
@@ -31,62 +31,28 @@
 #include "late.c"
 #include "notes.c"
 #include "knobs.c"
+#include "keys.c"
 #include "speaker.c"
 
 #define MIDI_A_BLOCK 64u                 /* the most MIDI messages read in one audio block */
-#define LEVEL (0.25f * 8388607.0f)       /* a quarter of full scale */
-#define FADE_STEP (1.0f / 128.0f)        /* note start and end, 3 ms: no click */
 
 /* ------------------------------------------------------------------ sound --- */
-static int32_t held_note = -1;           /* the MIDI note to play, -1 for none */
-static float phase, phase_step, fade, gain_now;   /* the audio interrupt's own */
+static float gain_now;                   /* the audio interrupt's own */
 static float mix_left[APP_BLOCK], mix_right[APP_BLOCK];
-
-/* The last key pressed plays. When it is released, the highest key still down takes over. */
-static void read_keys(void)
-{
-    uint32_t before = keys_down, keys, pressed;
-    int32_t k, now = held_note < 0 ? -1 : held_note - LOWEST_KEY;
-    front_begins();
-    keys = keys_down, pressed = keys & ~before;
-    if (keys == before)
-        return;
-    if (!pressed && now >= 0 && (keys >> now & 1u))
-        pressed = 1u << now;                 /* another key was released: no change */
-    if (!pressed)
-        pressed = keys;
-    for (k = NKEYS - 1; k >= 0 && !(pressed >> k & 1u); k--)
-        ;
-    held_note = k < 0 ? -1 : LOWEST_KEY + k;
-}
 
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
     uint32_t i, packet;
     int port;
-    int32_t note;
-    float target, gain_step;
+    float gain_step;
     block_begins();
-    read_keys();
-    note = held_note;
-    target = note >= 0 ? 1.0f : 0.0f;
+    front_begins();
     for (i = 0; i < MIDI_A_BLOCK && plat_midi_in(&packet, &port); i++)
         ;                                    /* not used yet, but a full queue would hold up the computer */
     if (n > APP_BLOCK)
         n = APP_BLOCK;                       /* (never: the platform's blocks are APP_BLOCK frames) */
     gain_step = ((float)master_q12 / 4096.0f - gain_now) / (float)n;
-    if (note >= 0)                           /* (after a release the last note fades out at its own pitch) */
-        phase_step = 440.0f * fm_exp2f((float)(note - 69) / 12.0f) / AUDIO_RATE;
-    for (i = 0; i < n; i++) {
-        if (fade < target)
-            fade += FADE_STEP;
-        else if (fade > target)
-            fade -= FADE_STEP;
-        phase += phase_step;
-        if (phase >= 1.0f)
-            phase -= 1.0f;
-        mix_left[i] = mix_right[i] = sawtooth(phase, phase_step) * fade * LEVEL;
-    }
+    memset(mix_left, 0, sizeof mix_left), memset(mix_right, 0, sizeof mix_right);
     notes_render(mix_left, mix_right, n);
     limit(mix_left, mix_right, n);
     for (i = 0; i < n; i++) {
@@ -112,8 +78,6 @@ void app_init(void)
 
 void app_panic(void)
 {
-    held_note = -1;
-    fade = 0.0f;
     notes_panic();
 }
 

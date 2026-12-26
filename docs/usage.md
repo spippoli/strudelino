@@ -23,7 +23,7 @@ Each example in this guide was run on the live strudel.cc, with the firmware in 
 10. [Play, stop and evaluate again](#10-play-stop-and-evaluate-again)
 11. [Timing and `lino.latencyMs()`](#11-timing-and-linolatencyms)
 12. [Cables, restarts and other tabs](#12-cables-restarts-and-other-tabs)
-13. [The FM-1's own keys](#13-the-fm-1s-own-keys)
+13. [The FM-1's knobs and keys](#13-the-fm-1s-knobs-and-keys)
 14. [Messages in Strudel's log](#14-messages-in-strudels-log)
 15. [New versions](#15-new-versions)
 16. [Limits today](#16-limits-today)
@@ -792,10 +792,35 @@ never fight over it. Reload it to take the Device back.
 
 Each of these cases was checked on an FM-1, except a sleeping computer: a frozen Chrome stood in for it.
 
-## 13. The FM-1's own keys
+## 13. The FM-1's knobs and keys
 
-Each key of the FM-1 plays a plain sawtooth, one note at a time, with or without strudel.cc. The keys do not act on the
-code yet.
+### Knobs
+
+KNOB 1 to 4 turn the first four `slider()`s of the code, from top to bottom. `slider()` is Strudel's own: the pattern you
+share then holds the numbers you heard, and its sliders work for everyone with the mouse.
+
+```js
+await import('https://cdn.jsdelivr.net/npm/strudelino@VERSION')
+
+bass: note("<a1 c2 g1 e2>*8").s("sawtooth").clip(.8)
+  .lpf(slider(800, 100, 5000)).lpq(slider(4, 0, 20)).distort(slider(0, 0, 3)).gain(slider(.8)).lino()
+```
+
+- **The number in the code, the control on the screen and the sound follow together**, without evaluating. They move
+  the sliders of the Blocks that play in the browser too.
+- **`slider(value, min, max, step)`**: 256 slow clicks go from `min` to `max`, 0 to 1 without them, and turning fast goes up to
+  4 times further. When `step` is more than a click would go, each click is one step.
+- **Wide ranges go by ratios** when `min` is above 0 and `max` at least 10 times it, as in `slider(800, 100, 5000)`: an
+  octave takes as many clicks everywhere. Ranges below 0, such as `slider(0, -12, 12)`, work.
+- **Ctrl+Z takes back a whole turn**, with the sound. Two knobs turned together go back together.
+- **A slider with a variable or an expression**, such as `slider(cut, 100, 5000)`, has no number to change: the knob moves the
+  sound until you evaluate again.
+
+A turn is heard from the next note on.
+
+### Keys
+
+Each key of the FM-1 plays a plain sawtooth, one note at a time, with or without strudel.cc. The buttons do nothing yet.
 
 ## 14. Messages in Strudel's log
 
@@ -841,6 +866,7 @@ evaluation, while a Block with `.lino()` plays.
 | `Strudelino X is out. To use it, change the import line to: ...` | A newer version is published. | Copy the line when you want it. See [new versions](#15-new-versions). |
 | `Strudelino X is already running. To use Y, reload the page.` | Another version was loaded earlier on this page. | Reload, then evaluate. |
 | `Strudel has changed, and Strudelino X cannot run on it. Missing: ...` | strudel.cc changed in a way this version cannot follow. | Look for a newer version of Strudelino. |
+| `Strudel has changed: the Device's knobs do not move sliders ...` | strudel.cc changed what the knobs need. Notes still play. | Look for a newer version of Strudelino. |
 | `Strudelino X cannot start: something else on this page already uses the name lino` / `... the name drift` / `... the name fuzz` | Your code, or another library, defines `lino`, `drift` or `fuzz`. | Rename it, and reload the page. |
 
 ## 15. New versions
@@ -861,7 +887,8 @@ If the check fails, nothing is said.
 - The basic synth sounds, supersaws, FM and drums only, with level, envelope, pan, the filters, distortion, fuzz, delay, reverb,
   [ducking](#ducking) and the controls of [sounds](#5-sounds).
 - From about 4 to 44 notes at once, by [what each one uses](#how-many-notes-at-once).
-- The FM-1's knobs, buttons and screen do not act on the code yet, and its keys play only their own sawtooth.
+- The FM-1's knobs reach the first four sliders only. Its buttons and screen do nothing yet, and its keys play only their
+  own sawtooth. Knobs were tried in the simulator only.
 - No release: the firmware is installed with the developers' tools, and the only published Library is a trial.
 
 What comes next, and in which order: the [spec of the first release](spec/first-release.md).

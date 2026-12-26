@@ -31,6 +31,7 @@ const SLIDER_ROW = 0x20;
 const NOTE = 0x01;
 const DUCK = 0x02;
 const SETTINGS = 0x03;
+const KNOB = 0x04;
 const RELEASE = 0x05;
 const FOLLOW = 0x7f;
 /** The most bytes of a frame, F0 to F7. */
@@ -110,7 +111,7 @@ const CONTROL_LIST: [string, Kind][] = [
   ['distort', 'small'], ['distortvol', 'level'], ['shape', 'level'], ['fuzz', 'level'],
   ['delay', 'level'], ['room', 'level'],
   ['delaytime', 'time'], ['delayfeedback', 'level'], ['roomsize', 'time'],
-  ['kit', 'int'],
+  ['kit', 'int'], ['velocity', 'gain'],
 ];
 export const CONTROLS: Record<string, { id: number; kind: Kind }> = Object.fromEntries(
   CONTROL_LIST.map(([name, kind], i) => [name, { id: i + 1, kind }]),
@@ -136,7 +137,18 @@ export interface Note {
   duration: number;
   /** controls by name: those absent take their defaults */
   controls?: Record<string, number>;
-  follow?: { control: string; binding: number }[];
+  follow?: Follow[];
+}
+
+/** A control of a note that follows a Binding, from 0 to 126. */
+export interface Follow {
+  control: string;
+  binding: number;
+}
+
+/** A new value for the notes that follow a Binding with this control. */
+export interface Knob extends Follow {
+  value: number;
 }
 
 /** Controls by name, as a record ends with them. */
@@ -166,6 +178,12 @@ export function settings(time: number, controls: Record<string, number>): number
 export function duck(time: number, orbit: number, attack: number, depth: number): number[] {
   const payload = [...u14(Math.round(time) & 16383), orbit, ...u14(KINDS.time(attack)), ...u14(KINDS.level(depth))];
   return [DUCK, ...u14(payload.length), ...payload];
+}
+
+/** A knob record (section 7): it holds at once. */
+export function knob({ binding, control, value }: Knob): number[] {
+  const { id, kind } = CONTROLS[control]!;
+  return [KNOB, 0, 4, binding, id, ...u14(KINDS[kind](value))];
 }
 
 /** A release record: the Device forgets its waiting notes and releases the others. */

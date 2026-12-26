@@ -5,6 +5,7 @@ For the tests only: the firmware has its own code (link.c), and both are checked
 """
 import json
 import math
+import re
 from pathlib import Path
 
 EXAMPLES_FILE = Path(__file__).resolve().parents[2] / "protocol" / "examples.json"
@@ -28,7 +29,11 @@ CONTROLS = [("gain", "gain"), ("postgain", "gain"), ("pan", "pan"), ("orbit", "i
             ("fm", "small"), ("fmh", "small"), ("fmenv", "int"), ("fmattack", "time"), ("fmdecay", "time"),
             ("fmsustain", "level"), ("distort", "small"), ("distortvol", "level"), ("shape", "level"),
             ("fuzz", "level"), ("delay", "level"), ("room", "level"),
-            ("delaytime", "time"), ("delayfeedback", "level"), ("roomsize", "time"), ("kit", "int")]
+            ("delaytime", "time"), ("delayfeedback", "level"), ("roomsize", "time"), ("kit", "int"),
+            ("velocity", "gain")]
+# those that a knob moves on a note that sounds or waits, as section 7 lists them
+MOVED = [name for line in re.search(r"^These controls follow a knob:\n\n(.*?)\n\n", (EXAMPLES_FILE.parent / "protocol.md").read_text(), re.M | re.S)[1]
+         .replace("\n  ", " ").splitlines() for name in re.findall(r"`(\w+)`", line)]
 
 
 def clamp14(v):
@@ -100,6 +105,11 @@ def note(time, pitch, duration, gain=None, part=1, sound="sawtooth", follow=None
     ids = [name for name, _ in CONTROLS]
     payload += [b for name, binding in (follow or {}).items() for b in (0x7F, ids.index(name) + 1, binding)]
     return [NOTE, *u14(len(payload)), *payload]
+
+
+def follows(meaning):
+    """What `follow` of note() is for a note of examples.json."""
+    return {f["control"]: f["binding"] for f in meaning.get("follow", [])}
 
 
 def knob(binding, control, value):

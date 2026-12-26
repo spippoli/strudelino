@@ -119,6 +119,42 @@ switches: another write, with its own go-ahead. Results go in the issue, and the
 Run on 2026-12-26, twice: drums and reverb cost two to three times their estimates and blocks were late on two cores, so they were made
 cheaper and the silent measures run again. The results are in the issue. Only `noise` is left, which needs a good lead.
 
+## Stage 4: the front panel
+
+Issue [#134](https://github.com/spippoli/strudelino/issues/134), with the list of what waits for the user.
+
+`make -C firmware package-bench` and `npm run build` in `library/` first, from the last branch of the stack, then everything in
+[Before installing](#before-installing), and with the go-ahead `m-flasher firmware firmware/build/strudelino-bench.fwsc`. `PY` and OUT are
+as in stage 3. Each step was tried with `--sim`, which has hands of its own.
+
+| | Acceptance criterion | How |
+|--:|---|---|
+| 1 | It starts, also after power-off | Switch the FM-1 off and on. The screen comes, a key plays, `PY bench/tell.py show` lists the switches |
+| 2 | The estimated costs, `FOLLOW` and `BEFORE` among them; worst and late blocks | MASTER at zero, headphones off, Strudel closed: `uv run --with mido --with python-rtmidi --with numpy --with scipy python bench/silent.py OUT --only costs full`. Then `OUT/summary.txt`: `late` must be 0 |
+| 3 | Every key, button and encoder | `PY bench/panel.py touch OUT`: it asks for each in turn, and says by itself what came. The keys play a quiet sine |
+| 4 | No click lost, 95 % of them alone in their message, while the whole screen is drawn at every frame | `PY bench/panel.py clicks OUT`: 20 clicks counted by hand, then all the knobs fast for 20 s |
+| | No frame left out while the whole screen is drawn at every frame | `PY bench/panel.py frames OUT`: 100 frames a second for 20 s. All its counts must be 0 |
+| 5 | Every light, and how dim the dim ones are | `PY bench/panel.py lights OUT`: seven states, each with what must be seen |
+| 6 | The screen can be read at its real size, and does not flicker | `PY bench/panel.py screen OUT`: three screens, among them the longest names and numbers. Turn a knob to see its row light up |
+| 7 | From click to new value | `PY bench/load.py set OUT`, then MASTER low and `node bench/strudel.ts hands OUT`: a song on the live strudel.cc. While knobs turn, it says every ten seconds how long they took. It ends when its window is closed |
+| 8 | 256 clicks from one end to the other, and 4 times as far when turned fast: kept or changed | in the same song, from another terminal: `node bench/strudel.ts feel OUT sweep=128`, or `fastest=6`, or both. It changes at once. `feel OUT sweep=256 fastest=4` goes back |
+| 9 | By hand | in the same song, the list below |
+| 10 | No late block with everything in use | in the same song, with knobs and keys in use: `PY bench/tell.py load --secs 20`. `late` and `dropped` must be 0 |
+
+What to try with the hands, in the song of step 7:
+
+- **MASTER** changes how loud it is, and nothing in the code or on the screen.
+- **KNOB 1 to 4** move the sliders on the screen, in the code and in the sound, together. SELECT goes to the next four.
+- Turn one while typing elsewhere in the code: neither loses anything. Ctrl+Z takes back a whole turn.
+- **The six top buttons** mute `drums`, `bass`, `chords`, `bells`, `stab` and `browser`. Press them faster than the song follows: the lights
+  and the song agree at the end.
+- **PLAY** stops and starts, **SAVE** evaluates what was typed, **ALGORITHM** undoes and redoes.
+- **The keys** play `lead`, that ends with `.keys()`. **PRESETS** goes to the other Parts, and to the drums.
+- Hold a key and, one at a time: close the page, pull the cable, switch the FM-1 off and on. No note hangs, and it plays again.
+
+Then, without the FM-1, as after stage 3: the costs measured go into `firmware/costs.c`, the simulator's tests run again, and the guide's
+table follows them. The FM-1 goes back to the package without switches: another write, with its own go-ahead.
+
 ## The first seconds after play
 
 Issue [#81](https://github.com/spippoli/strudelino/issues/81). No install: the Library only, on whatever Strudelino

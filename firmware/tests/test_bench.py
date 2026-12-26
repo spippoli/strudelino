@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.append(str(ROOT / "bench"))
 import listen  # noqa: E402
 import load  # noqa: E402
+import panel  # noqa: E402
 from device import COSTS, Simulated  # noqa: E402
 
 NAMES = ["ceiling", "take_oldest", "old_fuzz", "guarded", "one_core", "fail_second", "redraw", "limited", "delay_move", "numbered"]
@@ -188,6 +189,53 @@ class Scripts(unittest.TestCase):
         script = (ROOT / "bench" / "load.py").read_text()
         for name in re.findall(r"^    X\((\w+),", (ROOT / "firmware" / "costs.c").read_text(), re.M):
             self.assertTrue(f'"{name}"' in script, f"{name} is measured too")
+
+
+class Panel(unittest.TestCase):
+    """bench/panel.py, with the simulator's own hands."""
+
+    def run_it(self, *what):
+        with tempfile.TemporaryDirectory() as out:
+            r = subprocess.run([sys.executable, ROOT / "bench" / "panel.py", what[0], out, "--sim", *what[1:]], capture_output=True, text=True, timeout=60)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            return r.stdout, json.loads((Path(out) / f"panel-{what[0]}.json").read_text())
+
+    def test_every_key_button_and_encoder_is_asked_for_and_works(self):
+        said, found = self.run_it("touch")
+        self.assertEqual(set(found.values()), {""})
+        self.assertEqual(len(found), 27 + 14 + 7)
+        self.assertIn("all 48 work", said)
+
+    def test_one_that_does_not_answer_and_one_that_answers_for_another(self):
+        p = panel.Panel(True)
+        self.addCleanup(p.d.end)
+        p.counts = dict(p.d.counts)
+        self.assertEqual(p.ask("button", "PLAY", (), ""), "missing: down and up")
+        self.assertEqual(p.ask("button", "PLAY", (1,), ""), "missing: up")
+        hand = p.d.hand
+        p.d.hand = lambda what, name, down: hand(what, "SAVE", down)
+        self.assertEqual(p.ask("button", "PLAY", (1, 0), ""), "missing: down and up, but SAVE came")
+        p.d.hand = hand
+        self.assertEqual(p.ask("encoder", "PRESETS", (2,), ""), "missing: left")
+
+    def test_clicks_under_redraws_lights_and_screens(self):
+        _, found = self.run_it("clicks", "--secs", "4")
+        self.assertEqual(found["fast"]["KNOB 1"], {"right": 200, "left": 0, "messages": 200, "alone": 200, "lost": 0})
+        _, found = self.run_it("frames", "--secs", "2")
+        self.assertEqual(found, {"sent": found["sent"], "damaged": 0, "lost": 0, "full": 0, "queued": 0})
+        self.assertAlmostEqual(found["sent"], 200, delta=10)
+        _, found = self.run_it("lights", "--secs", "0.2")
+        self.assertEqual(found, [state[0] for state in panel.STATES])
+
+    def test_the_screens_come_as_they_are_told(self):
+        p = panel.Panel(True)
+        self.addCleanup(p.d.end)
+        p.screen(0.5)
+        self.assertEqual(len(p.seen), len(panel.SCREENS))
+        for (_, rows, group, groups), (screen, *lines) in zip(panel.SCREENS, p.seen):
+            self.assertIn(f"group {group + 1}/{groups}", screen)
+            for row, line in zip(rows, lines):
+                self.assertIn("empty" if row.get("empty") else f"|{row['name']}|{row['block']}|{row['value']}|{row['position']}", line)
 
 
 class OldFuzz(unittest.TestCase):

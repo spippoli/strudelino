@@ -14,6 +14,10 @@
 //   gate     a supersaw chord with trancegate: to listen to, one cycle in the browser and one on the Device. Both controls are of
 //            Switch Angel's prebake, which each run downloads from its own page
 //   song     a dense song on four Parts and drums, with everything on and more than the Device has room for: to listen to while bench/tell.py moves a switch
+//   hands    six Blocks, eight sliders and a .keys(), quiet: to play with the hands on the FM-1, at the check of stage 4. Every ten seconds
+//            in which a knob turns, how long it took from the message of a click to the new value, and to the message back
+//   feel     no page: changes how the knobs feel in the `hands` that plays with the same OUT, at once, as in
+//            node bench/strudel.ts feel OUT sweep=128 fastest=6 (FEEL in library/src/knobs.ts). Without values it tells what they are
 //   levels   acid, then gate, in the browser and on the Device together, S seconds each: the FM-1's USB audio goes into
 //            OUT/levels-*-device.wav and what the computer plays into OUT/levels-*-browser.wav
 //   stops    the bass line, stopped and played again for S seconds, with stops of 1, 5 and 7 s and of random lengths
@@ -24,10 +28,10 @@
 // --latency  adds lino.latencyMs(MS) to the code.
 // --tabs 2   with play or hang: a second tab plays the same code 15 s after the first, and takes the Device from it.
 //            Each line of the log says which tab it comes from.
-// --sim      with play, song and clicks: the simulator instead of the FM-1 (`make simulator` in firmware/), and Chrome without its window,
+// --sim      with play, song, clicks and hands: the simulator instead of the FM-1 (`make simulator` in firmware/), and Chrome without its window,
 //            to try this script. What the Device plays goes into OUT, and play and song end after S seconds.
 import { spawn } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -44,8 +48,8 @@ const { positionals, values } = parseArgs({
     secs: { type: 'string', default: '60' }, heavy: { type: 'boolean' }, dense: { type: 'boolean' }, latency: { type: 'string' }, block: { type: 'string' }, tabs: { type: 'string', default: '1' }, sim: { type: 'boolean' },
   },
 });
-const [mode, out] = positionals;
-const MODES = ['play', 'clicks', 'delay', 'hang', 'stops', 'acid', 'gate', 'song', 'levels'];
+const [mode, out, ...feels] = positionals;
+const MODES = ['play', 'clicks', 'delay', 'hang', 'stops', 'acid', 'gate', 'song', 'hands', 'feel', 'levels'];
 if (!mode || !MODES.includes(mode) || !out) {
   console.error(`usage: node bench/strudel.ts ${MODES.join('|')} OUT [--secs S] [--heavy] [--dense] [--latency MS] [--tabs 2]`);
   process.exit(2);
@@ -60,11 +64,30 @@ if (tabs !== 1 && !(tabs === 2 && (mode === 'play' || mode === 'hang'))) {
   console.error(`--tabs takes 1, or 2 with play or hang: ${values.tabs} is not one`);
   process.exit(2);
 }
-if (values.sim && (!['play', 'song', 'clicks'].includes(mode) || tabs === 2)) {
-  console.error('--sim takes play, song or clicks, with one tab');
+if (values.sim && (!['play', 'song', 'clicks', 'hands'].includes(mode) || tabs === 2)) {
+  console.error('--sim takes play, song, clicks or hands, with one tab');
   process.exit(2);
 }
 mkdirSync(out, { recursive: true });
+/** What `hands` tells `feel`, and what it is told. */
+const FEEL = join(out, 'feel.json');
+if (mode === 'feel') {
+  if (!existsSync(FEEL)) {
+    console.error(`no ${FEEL}: start node bench/strudel.ts hands ${out} first`);
+    process.exit(2);
+  }
+  const feel = JSON.parse(readFileSync(FEEL, 'utf8')) as Record<string, number>;
+  for (const [name, value] of feels.map((text) => text.split('=') as [string, string])) {
+    if (!(name in feel) || !(Number(value) > 0)) {
+      console.error(`${name}=${value}: it takes ${Object.keys(feel).join(', ')}, with a number above 0`);
+      process.exit(2);
+    }
+    feel[name] = Number(value);
+  }
+  writeFileSync(FEEL, JSON.stringify(feel));
+  console.log(feel);
+  process.exit(0);
+}
 /** the firmware in the simulator, in place of the FM-1 */
 const simulated = values.sim ? new (await import('../library/tests/simulator.ts')).Simulator() : undefined;
 
@@ -83,6 +106,15 @@ const PATTERNS: Record<string, string> = {
   delay: `setcps(1)\n$: s("white ~ ~").attack(0).decay(.006).sustain(0).hpf(3000)\n$: note("~ c7 ~").s("sawtooth").clip(.05).drift(0).lino()`,
   hang: `$: note("<a2 e2>").slow(4).s("sawtooth").lino()`, // 8 s each: a release on stop is plain
 };
+/** Quiet: MASTER decides. The browser's own two Blocks are quieter still, and leave a Part to the keys. Each has a sound of its own, to hear which one is muted. */
+PATTERNS.hands = `setcpm(124/4)
+drums: s("bd*4, [~ cp]*2, hh*8").bank("trance").gain(slider(.4)).room(.1).lino()
+bass: note("<a1 f1 c2 g1>*8").s("sawtooth").lpf(slider(600, 100, 4000)).lpenv(2).gain(slider(.35)).fuzz(slider(.2)).lino()
+chords: note("<[a3,c4,e4] [f3,a3,c4]>*2").s("supersaw").hpf(200).lpf(slider(2000, 200, 8000)).room(slider(.4)).delay(.3).gain(.25).lino()
+bells: note("a4 c5 e5 g5").s("sine").fm(slider(2, 0, 6)).gain(.2).pan(.7).lino()
+stab: note("a2 ~ ~ a2 ~ ~ a2 ~").s("square").lpf(900).gain(.08)
+browser: note("a3*2").s("triangle").gain(.1)
+lead: s("supersaw").lpf(slider(1500, 200, 8000)).gain(.25).release(.3).room(.3).keys()`;
 PATTERNS.stops = PATTERNS.play!;
 /** four Parts and drums, with FM, both effects, fuzz and ducking, and more notes than fit: the released ones make way all the time.
  * to: more controls for each */
@@ -116,6 +148,61 @@ const code =
   (values.latency !== undefined ? `lino.latencyMs(${Number(values.latency)})\n` : '') +
   PATTERNS[mode] +
   (values.heavy ? HEAVY : '');
+/** hands: the Library with its FEEL in reach, so not the built file itself, and the messages timed. */
+let served = FILE;
+if (mode === 'hands') {
+  served = join(out, 'with-feel.js');
+  const { build } = createRequire(new URL('package.json', library))('esbuild') as typeof import('esbuild');
+  await build({
+    stdin: { contents: "import { FEEL } from './src/knobs.ts'; globalThis.benchFeel = FEEL; import './src/index.ts';", resolveDir: fileURLToPath(library) },
+    outfile: served, bundle: true, format: 'esm', target: 'es2022', define: { LIBRARY_VERSION: '"0.0.0"' },
+  });
+}
+/** In the page, before anything else: when a click's message came, when the Library was done with it, and when its new value left. */
+function timed() {
+  const g = globalThis as any;
+  g.benchTimes = [] as { waited: number; took: number; left?: number }[];
+  const ask = navigator.requestMIDIAccess.bind(navigator);
+  let turning: { waited: number; took: number; left?: number } | undefined, came = 0;
+  Object.defineProperty(navigator, 'requestMIDIAccess', { value: async (options: MIDIOptions) => {
+    const access = await ask(options);
+    for (const port of access.inputs.values()) {
+      const add = port.addEventListener.bind(port) as (type: string, listener: (e: any) => void) => void;
+      port.addEventListener = ((type: string, listener: (e: any) => void) => add(type, type !== 'midimessage' ? listener : (e) => {
+        const [status, control] = e.data as Uint8Array;
+        if (status !== 0xbf || control! < 20 || control! > 23) return listener(e);
+        const start = performance.now();
+        came = e.timeStamp;
+        turning = { waited: start - came, took: 0 };
+        listener(e);
+        turning.took = performance.now() - start;
+        g.benchTimes.push(turning);
+      })) as typeof port.addEventListener;
+    }
+    for (const port of access.outputs.values()) {
+      const send = port.send.bind(port);
+      port.send = (data: number[], at?: number) => {
+        // (a bundle that begins with a knob's record)
+        if (turning && turning.left === undefined && data[3] === 0x10 && data[7] === 0x04) turning.left = performance.now() - came;
+        send(data, at);
+      };
+    }
+    return access;
+  } });
+}
+/** What came of it since the last time, in ms. */
+async function times(page: Page) {
+  const all = await page.evaluate(() => (globalThis as any).benchTimes.splice(0) as { waited: number; took: number; left?: number }[]);
+  const say = (what: string, x: number[]) => {
+    const sorted = [...x].sort((a, b) => a - b), at = (p: number) => sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))]!.toFixed(1);
+    return x.length ? `${what}: ${at(0.5)} usually, ${at(0.95)} for 95 %, ${at(1)} at most (${x.length})` : `${what}: none`;
+  };
+  if (!all.length) return;
+  console.log([
+    `${all.length} messages of clicks. In ms, ${say('from the message to the new value', all.map((t) => t.waited + t.took))}`,
+    say('  and to the message back, for a note that is held', all.flatMap((t) => (t.left === undefined ? [] : [t.left]))),
+  ].join('\n'));
+}
 const name = `${mode}-${values.heavy ? 'heavy' : 'idle'}${values.dense ? '-dense' : ''}-${new Date().toISOString().replace(/[:.]/g, '-')}`;
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -123,7 +210,7 @@ const browser = await chromium.launch({ channel: 'chrome', headless: !!simulated
 const context = await browser.newContext({ serviceWorkers: 'block', viewport: null });
 await context.grantPermissions(['midi', 'midi-sysex'], { origin: 'https://strudel.cc' });
 await context.route(`${ADDRESS}**`, (route) =>
-  route.fulfill({ path: FILE, contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' } }),
+  route.fulfill({ path: served, contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' } }),
 );
 await context.exposeFunction('benchLog', (tab: number, line: string) =>
   console.log(`${new Date().toISOString().slice(11, 23)}${tabs > 1 ? ` [tab ${tab}]` : ''} ${line}`));
@@ -137,6 +224,7 @@ async function play(page: Page, text: string) {
 async function open(tab: number) {
   const page = await context.newPage();
   await simulated?.attach(page);
+  if (mode === 'hands') await page.addInitScript(timed);
   await page.addInitScript((n) =>
     document.addEventListener('strudel.log', (e) => (globalThis as any).benchLog(n, (e as CustomEvent).detail.message)), tab);
   page.on('pageerror', (e) => console.log(`page error${tabs > 1 ? ` [tab ${tab}]` : ''}:`, e.message));
@@ -156,8 +244,37 @@ async function open(tab: number) {
   return page;
 }
 
+if (mode === 'hands' && !simulated) {
+  console.log('MASTER at zero now. The song starts in about ten seconds, in the FM-1 and, very quiet, in the computer: then turn MASTER up slowly.');
+  await wait(10_000);
+}
 const page = await open(1);
 console.log(`${mode}: playing\n${code}`);
+
+if (mode === 'hands') {
+  await page.waitForFunction(() => (globalThis as any).benchFeel); // (the Library has loaded)
+  writeFileSync(FEEL, JSON.stringify(await page.evaluate(() => (globalThis as any).benchFeel)));
+  let kept = readFileSync(FEEL, 'utf8');
+  const open = () => !page.isClosed() && browser.isConnected();
+  const ends = Date.now() + (simulated ? secs * 1000 : Infinity);
+  if (!simulated) console.log('Close the window to end.');
+  for (let i = 1; open() && Date.now() < ends; i++) {
+    if (simulated && i > 10) await simulated.turn(`KNOB ${1 + (i % 4)}` as 'KNOB 1', i % 3 ? 1 : -1); // (a hand)
+    await wait(200);
+    const feel = readFileSync(FEEL, 'utf8');
+    if (feel && feel !== kept) {
+      await page.evaluate((f) => Object.assign((globalThis as any).benchFeel, JSON.parse(f)), kept = feel).catch(() => {});
+      console.log(`the knobs feel: ${feel}`);
+    }
+    if (i % 50 === 0) await times(page).catch(() => {});
+  }
+  if (simulated) await times(page);
+  await wait(1000);
+  await browser.close();
+  await simulated?.stop();
+  rmSync(FEEL);
+  process.exit(0);
+}
 
 if (simulated) {
   await wait(5000);

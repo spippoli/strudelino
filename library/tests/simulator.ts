@@ -147,7 +147,7 @@ export class Simulator {
     await this.queue(async () => {
       this.unplugged = true;
     });
-    await Promise.all(this.pages.map((page) => page.evaluate(() => (globalThis as any).strudelinoPlug(false))));
+    await Promise.all(this.open().map((page) => page.evaluate(() => (globalThis as any).strudelinoPlug(false))));
   }
 
   /** The cable in again. `fresh`: the pages get new port objects. */
@@ -155,7 +155,7 @@ export class Simulator {
     await this.queue(async () => {
       this.unplugged = false;
     });
-    await Promise.all(this.pages.map((page) => page.evaluate((f) => (globalThis as any).strudelinoPlug(true, f), fresh)));
+    await Promise.all(this.open().map((page) => page.evaluate((f) => (globalThis as any).strudelinoPlug(true, f), fresh)));
   }
 
   /**
@@ -193,6 +193,11 @@ export class Simulator {
   /** A key of the Device pressed (velocity > 0) or released. */
   key(k: number, velocity: number) {
     return this.queue(() => this.command(`key ${k} ${velocity}`, (line) => line === 'ok'));
+  }
+
+  /** A plain MIDI message on the Device's USB port, as from another program: Strudel's own .midi(), or a sequencer. */
+  plain(status: number, first = 0, second = 0) {
+    return this.queue(() => this.command(`midi ${hex([status >> 4, status, first, second].reverse())}`, (line) => line === 'ok'));
   }
 
   /** Turns an encoder by so many clicks. */
@@ -265,6 +270,10 @@ export class Simulator {
    * A message to a page, in order, without waiting for it: a busy page must not hold up the Device's time, which would
    * then jump ahead as it catches up with the wall. The message carries the moment it left, for its time stamp.
    */
+  private open() {
+    return this.pages.filter((page) => !page.isClosed());
+  }
+
   private deliver(page: Page, data: number[], left = performance.timeOrigin + performance.now()) {
     const before = this.delivering.get(page) ?? Promise.resolve();
     this.delivering.set(page, before.then(() =>

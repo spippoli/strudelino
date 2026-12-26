@@ -37,7 +37,8 @@ struct sound {
     float level;                         /* the wave's, gain and postgain */
     struct place place;
     float loud;                          /* about how loud it is at its full envelope (rms) */
-    uint16_t cost[2];                    /* its voice's in mono and in stereo, without what it shares */
+    uint16_t cost[2];                    /* its voice's in mono and in stereo, without what it shares: */
+    uint16_t way[2];                     /* its way into the mix, whose orbit can be turned down at any time */
     float attack, decay, release;        /* frames */
     float sustain;                       /* level, 0..1 */
     uint32_t hold;                       /* frames from the start to the release */
@@ -142,6 +143,7 @@ static void drum_note(struct sound *s, const struct controls *c, uint8_t wave, f
     s->place = place_for(c->pan, 0, 0.0f, send, c->orbit);
     s->effects = effects_note(c);
     s->cost[0] = s->cost[1] = (uint16_t)drum_cost(wave, s->highband.high, s->distort.on);
+    s->way[0] = s->way[1] = (uint16_t)way_cost(&s->place, 0, 1);
 }
 
 static void slide_note(struct slide *s, const struct controls *c, uint8_t wave)
@@ -258,7 +260,8 @@ static int notes_wait(uint32_t clock, int at_once, uint32_t part, uint8_t wave, 
     place_in_part(s, c, in, send);
     s->fuzz.orbit = s->place.orbit;
     for (k = 0; k < 2u; k++)
-        s->cost[k] = (uint16_t)voice_cost(wave, s->saws, &s->slide, &s->lowpass, &s->highband, &s->distort, k && goes_wide(s));
+        s->cost[k] = (uint16_t)voice_cost(wave, s->saws, &s->slide, &s->lowpass, &s->highband, &s->distort, k && goes_wide(s)),
+        s->way[k] = (uint16_t)way_cost(&s->place, (int)k, 1);
     PUBLISH();
     w->full = 1;
     return 1;
@@ -403,6 +406,8 @@ static struct {
     uint32_t took[CORES];                /* clock24 counts of its share of a job: each core writes its own */
 } block;
 
+static inline uint32_t least(uint32_t a, uint32_t b) { return a < b ? a : b; }
+
 static uint32_t whole_frames(float x)    /* rounded up */
 {
     uint32_t n = (uint32_t)x;
@@ -426,17 +431,37 @@ static uint32_t silent_in(const struct voice *v)
 }
 
 /* What the budget asks of every voice, over and over while it makes room for a note: worked out once for all the notes of a block,
- * and again only for a voice that starts or is cut. Without it, twelve notes struck together took a fifth of a block. */
+ * and again only for a voice that starts or is cut. Few bytes each, one after the other: with the voices themselves, which are large,
+ * twelve notes struck together took a fifth of a block, for which the second core waits. */
+enum { SEEN_THERE = 1, SEEN_AHEAD = 2, SEEN_NEAR = 4, SEEN_SIDES = 8, SEEN_FUZZ = 16, SEEN_MONO = 32, SEEN_WIDE = 64, SEEN_DRUM = 128 };
+struct seen_voice {
+    uint32_t silent, release;            /* its silent_in() and release_in() */
+    uint16_t cost[2], way[2];            /* as its sound's */
+    uint8_t part, core, together, sends;
+    uint8_t is;                          /* there: not free. near: ahead, but in this block. mono, wide: all the way there */
+};
 static struct {
-    uint32_t n;                          /* the voices that are not free: */
+    uint32_t n;                          /* the voices that were not free: */
     uint8_t slot[VOICES];
-    uint32_t silent[VOICES], release[VOICES];   /* by slot: their silent_in() and release_in() */
+    struct seen_voice voice[VOICES];     /* by slot */
 } seen;
 
 static void see_voice(const struct voice *v)
 {
-    uint32_t k = (uint32_t)(v - voices);
-    seen.silent[k] = silent_in(v), seen.release[k] = release_in(v);
+    struct seen_voice *o = &seen.voice[v - voices];
+    const struct sound *s = &v->sound;
+    uint32_t k;
+    if (v->stage == V_FREE) {
+        o->is = 0, o->silent = 0;
+        return;
+    }
+    o->silent = silent_in(v), o->release = release_in(v);
+    for (k = 0; k < 2u; k++)
+        o->cost[k] = s->cost[k], o->way[k] = s->way[k];
+    o->part = s->part, o->core = v->core, o->together = v->together, o->sends = s->place.sends;
+    o->is = (uint8_t)(SEEN_THERE | (v->ahead ? v->delay < APP_BLOCK ? SEEN_AHEAD | SEEN_NEAR : SEEN_AHEAD : 0u) |
+                      (goes_wide(s) ? SEEN_SIDES : 0u) | (s->fuzz.on ? SEEN_FUZZ : 0u) | (is_drum(s->wave) ? SEEN_DRUM : 0u) |
+                      (v->osc.widen != 0.0f ? 0u : !v->osc.widened ? SEEN_MONO : v->osc.widened == WIDENING ? SEEN_WIDE : 0u));
 }
 
 static void see_voices(void)             /* before load_at(), weakest_of() and what calls them */
@@ -471,89 +496,83 @@ struct load {
 static struct load load_at(uint32_t at, const struct voice *mine)
 {
     struct load l = {{COST_ALWAYS, COST_KEYS}, {0}, {0}, 0};   /* (the second waits for what comes before the voices) */
-    uint8_t sounds[PARTS] = {0}, asks[PARTS] = {0}, clean[PARTS] = {0};   /* notes ahead with a fuzz, and without */
-    uint8_t shared[CORES][VOICES] = {{0}}, counted[PARTS] = {0};
-    uint32_t begins[PARTS];              /* the first frame of the block in which the first note ahead starts, or `at` is */
-    uint32_t sends[PARTS] = {0};         /* a mask of the effects that its notes or its fuzz send to */
+    const uint32_t begins = at / APP_BLOCK * APP_BLOCK;        /* the block's first frame */
+    const uint32_t own = mine ? (uint32_t)(mine - voices) : VOICES;
+    struct {                             /* a Part */
+        uint8_t asks, clean;             /* it has notes ahead with a fuzz, and without */
+        uint8_t near;                    /* one is ahead in this block */
+        uint8_t now, then;               /* a note sounds in this block, and still when `at`'s begins */
+        uint8_t fuzz_on, by_itself, sends;   /* its fuzz stays, its notes go into the mix, and the effects that they or it send to */
+    } part[PARTS];
+    uint8_t shared[CORES][VOICES] = {{0}};
     uint32_t i, p, c, wet = 0, dry = 0, dearest = COST_DUCK, effects = effects_running(), drums = drum_part.runs;
-    for (p = 0; p < PARTS; p++)
-        begins[p] = at / APP_BLOCK * APP_BLOCK;
+    memset(part, 0, sizeof part);
     for (i = 0; i < seen.n; i++) {
-        const struct voice *v = &voices[seen.slot[i]];
-        p = v->sound.part;
-        if (v->stage == V_FREE || !v->ahead)
+        const struct seen_voice *v = &seen.voice[seen.slot[i]];
+        if (!(v->is & SEEN_THERE))
             continue;
-        if (v->delay < APP_BLOCK)
-            begins[p] = 0;
-        if (v->sound.fuzz.on)
-            asks[p] = 1;
+        p = v->part;
+        part[p].sends |= v->sends;       /* (also of a note that ends before: its effect goes on, */
+        drums |= v->is & SEEN_DRUM;      /* and the drum Part for a moment) */
+        if (v->is & SEEN_AHEAD)
+            *(v->is & SEEN_FUZZ ? &part[p].asks : &part[p].clean) = 1, part[p].near |= v->is & SEEN_NEAR;
         else
-            clean[p] = 1;
+            part[p].now |= v->silent > 0u, part[p].then |= v->silent > begins;
     }
-    for (i = 0; i < seen.n; i++) {
-        const struct voice *v = &voices[seen.slot[i]];
-        if (v->stage == V_FREE)
-            continue;
-        sends[v->sound.part] |= v->sound.place.sends;   /* (also of a note that ends before: its effect goes on, */
-        drums |= is_drum(v->sound.wave);                /* and the drum Part for a moment) */
-    }
-    for (i = 0; i < seen.n; i++) {       /* (a Part that is silent when a block begins has its new fuzz, or none, at once) */
-        const struct voice *v = &voices[seen.slot[i]];
-        if (v->stage != V_FREE && !v->ahead && seen.silent[seen.slot[i]] > begins[v->sound.part])
-            sounds[v->sound.part] = 1;
+    for (p = 0; p < PARTS; p++) {        /* (a Part that is silent when a block begins has its new fuzz, or none, at once) */
+        const struct fuzz *f = &fuzzes[p];
+        int sounds = part[p].near ? part[p].now : part[p].then, runs = fuzz_runs(f);
+        effects |= part[p].sends;
+        part[p].fuzz_on = f->to.wet > 0.0f;
+        part[p].by_itself = part[p].clean || (sounds && !fuzz_whole(f));
+        part[p].near = part[p].asks || (sounds && runs);   /* (from here on: its fuzz runs, if a note of it does not end before) */
     }
     for (i = 0; i <= seen.n; i++) {      /* (the new note at the end, when it is known what it can share) */
-        const struct voice *v = i < seen.n ? &voices[seen.slot[i]] : mine;
-        const struct oscillator *o;
-        const struct fuzz *f;
+        const uint32_t k = i < seen.n ? seen.slot[i] : own;
+        const struct seen_voice *v;
         uint32_t cost, way = 0;
-        int sides, wide = 0, turns = 0;
+        int wide = 0, turns = 0;
         uint8_t as;
-        if (!v || (i < seen.n && v == mine) || v->stage == V_FREE || seen.silent[v - voices] <= at / APP_BLOCK * APP_BLOCK)
+        if (k == VOICES || (i < seen.n && k == own))
             continue;
-        o = &v->osc;
-        p = v->sound.part;
-        f = &fuzzes[p];
-        sides = goes_wide(&v->sound);
-        if (sides && supersaws_wide) {   /* (a note ahead can still turn it, either way) */
-            int goes = v->ahead ? v->sound.fuzz.on : f->to.wet > 0.0f;
-            wide = clean[p] || !goes;
-            turns = wide && (asks[p] || goes);
+        v = &seen.voice[k];
+        if (v->silent <= begins)         /* (a free one too) */
+            continue;
+        p = v->part;
+        if (v->is & SEEN_SIDES) {
+            if (supersaws_wide) {        /* (a note ahead can still turn it, either way) */
+                int goes = v->is & SEEN_AHEAD ? v->is & SEEN_FUZZ : part[p].fuzz_on;
+                wide = part[p].clean || !goes;
+                turns = wide && (part[p].asks || goes);
+            }
+            if (!(v->is & SEEN_AHEAD))
+                turns |= !(v->is & (wide ? SEEN_WIDE : SEEN_MONO));
         }
-        if (sides && !v->ahead)
-            turns |= o->widened != (wide ? WIDENING : 0u) || o->widen != 0.0f;
-        cost = v->sound.cost[wide || turns];
-        if ((asks[p] || (sounds[p] && fuzz_runs(f))) && !counted[p]) {
-            uint32_t out = COST_DUCK + sends_cost(sends[p] | fuzz_sends(f));
-            counted[p] = 1, l.part[p] += COST_WHOLE_FUZZ + out;
+        cost = v->cost[wide || turns];
+        if (part[p].near) {
+            uint32_t mask = fuzz_sends(&fuzzes[p]), out = COST_DUCK + sends_cost(part[p].sends | mask);
+            part[p].near = 0, l.part[p] += COST_WHOLE_FUZZ + out;
             *(out > COST_DUCK ? &wet : &dry) += 1u;
             dearest = out > dearest ? out : dearest;
-            effects |= fuzz_sends(f);
+            effects |= mask;
         }
-        if (seen.silent[v - voices] + SHIFT <= at)
+        if (v->silent + SHIFT <= at)
             continue;                    /* (over by then, but its fuzz runs to the end of the block) */
         l.sounding++;
         as = wide ? 2u : 1u;
-        if (clean[p] || (sounds[p] && !fuzz_whole(f)))   /* it goes into the mix by itself, or with those like it */
-            way = way_cost(&v->sound.place, wide || turns, 1);   /* (its orbit can be turned down at any time) */
-        for (c = 0; c < CORES; c++) {
-            uint32_t all = cost;
-            if (v != mine && v->core != c)
-                continue;
-            if (way && turns)
-                all += way;
-            else if (way && !(shared[c][v->together] & as))
-                all += way, shared[c][v->together] |= as;
-            if (v == mine)
-                l.own[c] = all;
-            else
-                l.core[c] += all;
-            if (v != mine || !c)
-                l.part[p] += all;
-        }
+        if (part[p].by_itself)           /* it goes into the mix by itself, or with those like it */
+            way = v->way[wide || turns];
+        if (k != own) {
+            c = v->core;
+            if (way && (turns || !(shared[c][v->together] & as)))
+                cost += way, shared[c][v->together] |= turns ? 0u : as;
+            l.core[c] += cost, l.part[p] += cost;
+        } else
+            for (c = 0; c < CORES; c++) {
+                l.own[c] = cost + (way && (turns || !(shared[c][v->together] & as)) ? way : 0u);
+                l.part[p] += c ? 0u : l.own[c];
+            }
     }
-    for (p = 0; p < PARTS; p++)
-        effects |= sends[p];
     c = after_voices(wet, dry, dearest, effects, drums != 0u, cores == 2u);
     if (cores == 2u)                     /* (they share it out, and each waits for the other) */
         c += COST_SECOND, l.core[1] += c;
@@ -571,7 +590,7 @@ static float left_of(const struct voice *v)
  * hardly begun: the notes of a very short chord would take each other. And the tail of a drum, which nobody misses. */
 static int released_by(const struct voice *v, uint32_t at)
 {
-    return left_of(v) < DRUM_TAIL || v->stage == V_RELEASE || (!v->ahead && v->held > FADE && seen.release[v - voices] <= at + FADE);
+    return left_of(v) < DRUM_TAIL || v->stage == V_RELEASE || (!v->ahead && v->held > FADE && seen.voice[v - voices].release <= at + FADE);
 }
 
 /* The voice to take at frame `at` among those of one core, or of ANY. mine: the new note, which is not one of them, or 0.
@@ -590,7 +609,7 @@ static struct voice *weakest_of(const struct voice *mine, uint32_t at, const uin
         int released, older;
         float level;
         if ((core != ANY && v->core != core) || v->stage == V_FREE || v == mine || v->cutting || (not && not[k]) ||
-            seen.silent[k] + SHIFT <= at)
+            seen.voice[k].silent + SHIFT <= at)
             continue;
         released = released_by(v, at);
         level = v->env * v->sound.loud * left_of(v), cost = part[v->sound.part];
@@ -650,12 +669,13 @@ static void make_room(struct voice *mine)
         uint32_t k, faded = 0, core = core_for(&l);
         if (core != ANY) {
             mine->core = (uint8_t)core;
+            see_voice(mine);
             return;
         }
         for (k = 0; k < seen.n; k++) {
             const struct voice *o = &voices[seen.slot[k]];
-            if (o->stage != V_FREE && o->cutting && seen.silent[seen.slot[k]] > faded)
-                faded = seen.silent[seen.slot[k]];
+            if (o->stage != V_FREE && o->cutting && seen.voice[seen.slot[k]].silent > faded)
+                faded = seen.voice[seen.slot[k]].silent;
         }
         if (faded + SHIFT > mine->delay) {
             mine->delay = faded + SHIFT, mine->moved = 1;
@@ -1017,12 +1037,40 @@ static void voice_filters(struct voice *v, float *x, float *y, uint32_t n, float
         join_sides(x, y, n, wide, widen);
 }
 
+/* n frames of a line, before the last of its stage: how many there are */
+INNER_LOOP uint32_t envelope_line(struct voice *restrict v, float *restrict levels, uint32_t n)
+{
+    float at = v->at;
+    const float from = v->from, slope = v->slope, length = v->length;
+    uint32_t k;
+    for (k = 0; k < n && at + 1.0f < length; k++) {
+        at += 1.0f;
+        levels[k] = from + slope * at;
+    }
+    v->at = at;
+    if (k)
+        v->env = levels[k - 1u];
+    return k;
+}
+
 /* The envelope of the next n frames of a voice, from frame i of the block on. Returns how many it has: the note may end before. */
 static uint32_t voice_levels(struct voice *v, float *levels, uint32_t n)
 {
-    uint32_t k;
-    for (k = 0; k < n && v->stage != V_FREE; k++)
-        levels[k] = envelope(v);
+    uint32_t k = 0, j;
+    while (k < n && v->stage != V_FREE) {
+        uint32_t some = n - k;           /* frames in which it only goes on: then envelope() sees what comes */
+        if (v->stage != V_RELEASE)
+            some = v->sound.hold > v->held + 1u ? least(some, v->sound.hold - v->held - 1u) : 0u;
+        if (v->stage != V_SUSTAIN)
+            some = envelope_line(v, levels + k, some);
+        else
+            for (j = 0; j < some; j++)
+                levels[k + j] = v->env;
+        v->held += v->stage != V_RELEASE ? some : 0u;
+        k += some;
+        if (k < n)
+            levels[k++] = envelope(v);
+    }
     return k;
 }
 
@@ -1097,13 +1145,13 @@ static void voice_render(struct desk *d, struct voice *v, int fuzzed, uint32_t f
         if (s->lowpass.on || highband_on(&s->highband))
             voice_filters(v, wave, stereo ? wave_right : 0, n, wide, widen);
         n = voice_levels(v, levels, n);
-        for (k = 0; k < n; k++)
+        for (k = 0; bus && k < n; k++)
             loud[k] = fm_minf(FUZZ_QUIET * levels[k], 1.0f);
         if (s->distort.on)
             distort(&distorts[v->sides.distort[0]], stereo ? &distorts[v->sides.distort[1]] : 0, !v->two_sides, &s->distort,
                     wave, stereo ? wave_right : 0, levels, n, wide, widen);
         v->two_sides = (uint8_t)stereo;
-        n = voice_fade(v, i, levels, loud, n);
+        n = voice_fade(v, i, levels, bus ? loud : 0, n);
         spend(d, i, n, s->cost[stereo]);
         work(d != desks, n, s->cost[stereo]);
         if (bus) {

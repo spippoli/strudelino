@@ -15,6 +15,7 @@
     X(FIXED, 90, MEASURED)        /* on the first core, after the voices, with what interrupts it: the screen and USB */ \
     X(SECOND, 40, ESTIMATED)      /* on each core while both render: the hand-over, the copies kept, the adding up. Too little to be measured */ \
     X(KEYS, 250, MEASURED)        /* before the voices, and the second core waits for it: the keys' own sawtooth, the budget at rest */ \
+    X(LIMITER, 70, ESTIMATED)     /* on the first core, after all the rest (measured in the prototype of issue 30) */ \
     X(VOICE, 110, MEASURED)       /* a voice whatever it plays: its envelope, its level, its drift */ \
     X(SAWTOOTH, 150, MEASURED)    /* and each one of a supersaw */ \
     X(TRIANGLE, 190, MEASURED) \
@@ -46,7 +47,7 @@ enum {
 };
 
 #define CEILING 7500u                    /* the most that all of it may cost: 75 % of a core, on each core */
-#define COST_ALWAYS ((uint32_t)COST_FIXED + COST_KEYS)
+#define COST_ALWAYS ((uint32_t)COST_FIXED + COST_KEYS + COST_LIMITER)
 #define COST_WHOLE_FUZZ ((uint32_t)COST_FUZZ + COST_TWICE + COST_CLIP)
 
 /* the dearest voice, with its own way into the mix */

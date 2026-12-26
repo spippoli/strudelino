@@ -2,6 +2,7 @@
 /* Strudelino. For now the keys play a plain sawtooth, one note at a time, the screen shows the name and version, the
  * Device says hello to the Library (link.c) and plays its timed notes, in stereo (notes.c, oscillators.c, lowpass.c,
  * highband.c, distort.c, fuzz.c, mix.c), as many as the budget lets sound (costs.c), on both cores (cores.c), and in time (late.c).
+ * The limiter is the last stage (limiter.c); MASTER comes after it, and after the USB recording.
  * Compiled after fm1-base in the same unit (device/unity.c, host/plat_host.c): its drawing (gfx.c), screen reader
  * (announce.c) and USB code are in scope. */
 #include "fastmath.h"
@@ -15,6 +16,7 @@
 #include "fuzz.c"
 #include "costs.c"
 #include "sides.c"
+#include "limiter.c"
 #include "mix.c"
 #include "cores.c"
 #include "undo.c"
@@ -25,7 +27,7 @@
 
 #define LOWEST_KEY 53                    /* key 0 is F3 */
 #define MIDI_A_BLOCK 64u                 /* the most MIDI messages read in one audio block */
-#define LEVEL (0.25f * 8388607.0f)       /* a quarter of full scale: no limiter yet */
+#define LEVEL (0.25f * 8388607.0f)       /* a quarter of full scale */
 #define FADE_STEP (1.0f / 128.0f)        /* note start and end, 3 ms: no click */
 
 /* ------------------------------------------------------------------ sound --- */
@@ -59,10 +61,13 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         mix_left[i] = mix_right[i] = sawtooth(phase, phase_step) * fade * LEVEL;
     }
     notes_render(mix_left, mix_right, n);
+    limit(mix_left, mix_right, n);
     for (i = 0; i < n; i++) {
         gain_now += gain_step;
-        lr[2 * i] = (int32_t)fm_clampf(mix_left[i] * gain_now, -8388607.0f, 8388607.0f);
-        lr[2 * i + 1] = (int32_t)fm_clampf(mix_right[i] * gain_now, -8388607.0f, 8388607.0f);
+        usb_out[2 * i] = (int32_t)mix_left[i];
+        usb_out[2 * i + 1] = (int32_t)mix_right[i];
+        lr[2 * i] = (int32_t)(mix_left[i] * gain_now);
+        lr[2 * i + 1] = (int32_t)(mix_right[i] * gain_now);
     }
     record(lr, n);
     to_speaker(lr, n);

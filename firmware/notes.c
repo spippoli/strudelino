@@ -620,8 +620,9 @@ static void obey_releases(void)          /* the release record and the panic */
     }
 }
 
-/* frames from this block's first to a clock24, below 0 before it */
-static float frames_to(uint32_t clock) { return (float)(int32_t)(clock - block_clock) / CLOCK_PER_FRAME; }
+/* Frames from this block's first to the one that is heard at a clock24, below 0 before it: the limiter lets it out LIMIT_SPAN frames
+ * later. */
+static float frames_to(uint32_t clock) { return (float)(int32_t)(clock - block_clock) / CLOCK_PER_FRAME - (float)LIMIT_SPAN; }
 
 /* the voices that are ahead, where the timeline has their notes now */
 static void place_ahead(uint32_t frames)
@@ -1243,6 +1244,7 @@ static void notes_render(float *left, float *right, uint32_t frames)
     count(&figures.second, &figures.second_worst, block.took[1]);
     figures.cost[0] += (uint32_t)block.cost[0] + COST_ALWAYS + (cores == 2u ? COST_SECOND : 0u);
     figures.cost[1] += (uint32_t)block.cost[1];
+    work(0, APP_BLOCK, limited ? COST_LIMITER : 0u);   /* (it comes next, in app_render) */
     spend_block(frames);
 }
 

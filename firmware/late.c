@@ -20,7 +20,7 @@
 
 static struct {
     uint32_t started;                    /* when this block did, on work_clock */
-    float after;                         /* what comes after the voices costs: the fuzzes */
+    float after;                         /* what comes after the voices costs: the fuzzes. (The limiter too, always the same) */
     int lost;                            /* the second core failed in it: its share is done again, whole, late or not */
 } due;
 static float pace[CORES] = {1.0f, 1.0f}; /* 1: a cost takes as long as costs.c says */
@@ -80,7 +80,7 @@ static int at_risk(uint32_t core, float left, float done, uint32_t begun)
 {
     float p = pace[core];
     p = fm_maxf(p, ((float)(work_clock(core) - begun) * (10000.0f / BLOCK_TICKS) + p * PACE_TRUST) / (done + PACE_TRUST));
-    return guarded && !due.lost && gone(core) + (fm_maxf(left, 0.0f) + due.after) * p > (float)IN_TIME;
+    return guarded && !due.lost && gone(core) + (fm_maxf(left, 0.0f) + due.after) * p > (float)(IN_TIME - COST_LIMITER);
 }
 
 /* A core's share of a block is ready, voices and fuzzes: it cost this much, and took so long. */

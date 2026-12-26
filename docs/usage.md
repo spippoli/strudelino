@@ -265,7 +265,8 @@ The release comes after that length.
 ### Level
 
 The level is `gain` times `velocity` times `postgain`, as in Strudel: `gain` is 0.8 when not given, the others 1.
-There is no limiter yet, so many loud notes at once distort.
+Many loud notes at once do not distort: a limiter turns all the sound down as long as it would be too loud, and up again. It is
+always on, and changes nothing below that.
 
 ```js
 note("a1*8").s("sawtooth").velocity("1 .5 .7 .5").lino()
@@ -325,7 +326,7 @@ note("a1*8").s("sawtooth").lpf("800:8:3").lino()                 // lpf, lpq and
 `lpq` is in dB, as in Strudel, from 0. The filter is Strudelino's own, not a copy of the browser's: it clips softly inside
 its resonance. So a low `lpq` sounds warm and full, a higher one gets cleaner and rings more, and a very high one stops
 growing instead of becoming deafening. It can still be much louder than the note alone when the cutoff is on the note's own
-pitch: there is no limiter yet, so lower the `gain`.
+pitch, and then the limiter turns everything down with it: lower the `gain`.
 
 **Its envelope** opens the filter at each note. `lpenv` says by how many octaves, up to 8, and never past 20000 Hz. A
 negative one runs it backwards: the note starts open and closes. `lpattack`, `lpdecay` and `lprelease` are in seconds and

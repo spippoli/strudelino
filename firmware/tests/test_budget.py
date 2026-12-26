@@ -20,7 +20,7 @@ from test_notes import BUILD, FULL, LOWEST, RATE, SIMULATOR, steps
 
 CEILING = 7500                                     # 75 % of a core, as the spec has it
 COSTS = {name: int(cost) for name, cost in re.findall(r"^    X\((\w+), (\d+), ", (Path(__file__).parent.parent / "costs.c").read_text(), re.M)}
-ALWAYS = COSTS["FIXED"] + COSTS["KEYS"]            # what the first core pays with nothing playing
+ALWAYS = COSTS["FIXED"] + COSTS["KEYS"] + COSTS["LIMITER"]            # what the first core pays with nothing playing
 PLAIN = COSTS["VOICE"] + COSTS["TRIANGLE"]         # a triangle, without its way into the mix, which is
 MIX = COSTS["MIX"]
 LOW = COSTS["LOWPASS"] + COSTS["TWICE"] + 2 * COSTS["CLIP"]   # the default low-pass, whole
@@ -60,18 +60,20 @@ def record(name, notes, ms, before=(), lead=150, during=(), end=()):
     for seq in range(0, len(notes), 4):            # (one bundle for four notes, sent for the first of them)
         four = notes[seq:seq + 4]
         events.append((START_MS + max(-300, four[0][0] - lead), sysex(bundle(SESSION, seq // 4, *(r for _, r in four)))))
-    lines, now = [*before, "record24 play.wav"], 0
+    began = 40 * sum(line.startswith("master") for line in before)   # (each takes 40 ms)
+    lines, now = [*before, "record24 play.wav"], began
     for at, line in sorted(events, key=lambda e: e[0]):
         lines += [f"wait {round(at - now)}"] if at > now else []
         now = max(now, at)
         lines.append(line)
+        now += 40 if line.startswith("master") else 0
     lines += [f"wait {START_MS + ms - now}", "record stop", "load", "taken", *end]
     (out / "play.txt").write_text("\n".join(lines) + "\n")
     r = subprocess.run([SIMULATOR, "play.txt", "."], cwd=out, capture_output=True, text=True, timeout=120)
     if r.returncode:
         raise AssertionError(f"{name} failed:\n{r.stdout}{r.stderr}")
     left, right, _ = sound.read_stereo(out / "play.wav")
-    first = RATE * START_MS // 1000
+    first = RATE * (START_MS - began) // 1000
     return (left[first:], right[first:]), r.stdout
 
 
@@ -101,8 +103,8 @@ class Costs(unittest.TestCase):
             self.assertEqual(costs[name][1], "ESTIMATED", f"{name} was never measured on the FM-1 by itself")
 
     def test_a_note_costs_what_the_fm1_measured(self):
-        # issue 80, to a tenth: 3.4 always, 1.1 a voice, 1.5 its sawtooth, 8.2 the default low-pass, 0.55 into the mix
-        self.assertAlmostEqual(cost(lpf=800), 340 + 110 + 151 + 821 + 55, delta=20)
+        # issue 80, to a tenth: 3.4 always, 1.1 a voice, 1.5 its sawtooth, 8.2 the default low-pass, 0.55 into the mix. The limiter came later
+        self.assertAlmostEqual(cost(lpf=800), 340 + 110 + 151 + 821 + 55 + COSTS["LIMITER"], delta=20)
 
     def test_every_sound_costs(self):
         for name in ("sawtooth", "supersaw", "triangle", "square", "pulse", "sine", "white", "pink", "brown"):

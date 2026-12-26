@@ -3,11 +3,16 @@
 import { type Bindings, KNOBS } from './bindings.ts';
 import type { Slider } from './sliders.ts';
 
-/** Clicks, turned slowly, from one end of a slider to the other. */
-export const SWEEP = 256;
-/** Clicks a second of a slow, deliberate turn: faster than that, each click goes further, up to FASTEST times. */
-const SLOW = 8;
-const FASTEST = 4;
+/** How the knobs feel. bench/strudel.ts changes it while a song plays, to compare. */
+export const FEEL = {
+  /** Clicks, turned slowly, from one end of a slider to the other. */
+  sweep: 256,
+  /** Clicks a second of a slow, deliberate turn. Faster than that, each click goes further: by `faster` times more for each click a second, */
+  slow: 8,
+  faster: 0.06,
+  /** up to so many times. */
+  fastest: 4,
+};
 
 export type Range = Pick<Slider, 'min' | 'max' | 'step'>;
 
@@ -15,7 +20,7 @@ const clamp = (x: number, a: number, b: number) => Math.min(Math.max(a, b), Math
 /** Wide positive ranges, as frequencies, are turned by ratios. */
 const byRatio = ({ min, max }: Range) => min > 0 && max >= 10 * min;
 /** A click is a step of the slider, when that is more than a click goes. */
-const byStep = ({ min, max, step }: Range) => !!step && step * SWEEP > Math.abs(max - min);
+const byStep = ({ min, max, step }: Range) => !!step && step * FEEL.sweep > Math.abs(max - min);
 
 /** Where a value is in its slider, from 0 to 1. */
 export function place(range: Range, value: number) {
@@ -34,7 +39,7 @@ function tidy(range: Range, x: number) {
   let value: number;
   if (step) value = Number((min + Math.round((x - min) / step) * step).toFixed(6));
   else if (byRatio(range)) value = Number(x.toPrecision(3));
-  else value = Number(x.toFixed(clamp(Math.ceil(Math.log10(SWEEP / Math.abs(max - min))), 0, 12)));
+  else value = Number(x.toFixed(clamp(Math.ceil(Math.log10(FEEL.sweep / Math.abs(max - min))), 0, 12)));
   return clamp(value, min, max) || 0; // (never -0)
 }
 
@@ -47,7 +52,7 @@ export class Speed {
     const since = at - this.at;
     this.at = at;
     this.rate = since > 250 ? 0 : this.rate * 0.6 + (0.4 * 1000 * Math.abs(clicks)) / Math.max(since, 5);
-    return 1 + Math.min(Math.max(0, this.rate - SLOW) * 0.06, FASTEST - 1);
+    return 1 + Math.min(Math.max(0, this.rate - FEEL.slow) * FEEL.faster, FEEL.fastest - 1);
   }
 }
 
@@ -84,7 +89,7 @@ export class Knobs {
       value = tidy(slider, from + clicks * slider.step! * Math.sign(slider.max - slider.min));
       turn.place = place(slider, value);
     } else {
-      turn.place = clamp(turn.place + (clicks * further) / SWEEP, 0, 1);
+      turn.place = clamp(turn.place + (clicks * further) / FEEL.sweep, 0, 1);
       value = valueAt(slider, turn.place);
     }
     if (text !== undefined) turn.seen.add(text);

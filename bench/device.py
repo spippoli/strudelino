@@ -13,12 +13,14 @@ from pathlib import Path
 
 FIRMWARE = Path(__file__).resolve().parents[1] / "firmware"
 sys.path.insert(0, str(FIRMWARE / "tests"))
-from protocol import answer, bundle, goodbye, hello, read  # noqa: E402
+from protocol import answer, BUTTONS, bundle, ENCODERS, goodbye, hello, read, read_plain  # noqa: E402
 
 PORT = "Strudelino FM-1"
 SESSION = 5466                           # any number but 0; this one is easy to tell from a page's in a trace
 TICKS_PER_S = 4000                       # Device time: ticks of 0.25 ms (protocol.md, section 3)
 COSTS = re.findall(r"^    X\((\w+), (\d+), (MEASURED|ESTIMATED)\)", (FIRMWARE / "costs.c").read_text(), re.M)   # (name, cost, how)
+TURNED = {"SELECT": 0, "ALGORITHM": 1, "PRESETS": 2, "KNOB 1": 3, "KNOB 2": 4, "KNOB 3": 5, "KNOB 4": 6}   # fm1-base's numbers,
+PANEL = ["FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE", "ARP", "SEQ", "PLAY", "REC", "OCT-", "OCT+"]   # and its bits
 SWITCHES = re.findall(r"^    X\((\w+), (\d+), \"(.*)\"\)", (FIRMWARE / "bench.c").read_text(), re.M)   # (name, at the start, what)
 
 
@@ -29,7 +31,15 @@ class Device:
         self.time = None                 # (Device ticks, our seconds) at the last question
         self.status, self.welcome = [], None
         self.lines, self.values, self.costs = [], None, None
+        self.touched = []                # what the hands did, as (meaning, our seconds)
+        self.counts = None               # of the encoders, at the last question
         self.seq = 0
+
+    def heard_plain(self, message, at):
+        try:
+            self.touched.append((read_plain(message), at))
+        except (ValueError, KeyError) as e:
+            self.touched.append(({"type": "unknown", "what": str(e)}, at))
 
     def heard(self, frame, at):
         if frame[1:4] == b"\x7d\x4c\x47":
@@ -44,6 +54,7 @@ class Device:
             f = read(frame)
             if f.get("type") in ("welcome", "question"):
                 self.time = (f["time"], at)
+                self.counts = dict(zip(ENCODERS, f["encoders"]))
             if f.get("type") == "question" and f["session"] == SESSION:
                 self.send(answer(SESSION, f["question"], 0))
             elif f.get("type") == "status" and f["session"] == SESSION:
@@ -178,6 +189,8 @@ class Fm1(Device):
             while message := self.inp.get_message():
                 if message[0][0] == 0xF0:
                     self.heard(bytes(message[0]), self.now())
+                elif len(message[0]) == 3 and message[0][0] < 0xF0:
+                    self.heard_plain(bytes(message[0]), self.now())
             if self.now() >= end:
                 return
             time.sleep(0.002)
@@ -235,6 +248,26 @@ class Simulated(Device):
             if line.startswith("sx "):
                 self.heard(bytes.fromhex(line[3:]), self.now())
         self.ms = int(line.split()[1])
+        for line in self.ask("plain_out"):
+            self.heard_plain(bytes.fromhex(line[3:]), self.now())
+
+    def ask(self, what):
+        """The lines that the simulator answers `expect what` with."""
+        self.p.stdin.write(f"expect {what}\n")
+        lines = []
+        while (line := self.p.stdout.readline().strip()) != "ok":
+            lines.append(line)
+        return lines
+
+    def hand(self, what, name, down=True):
+        """A hand on the simulator's panel: a "key" 0 to 26 or a "button" that goes down or up, or an "encoder" turned by `down` clicks."""
+        if what == "button":
+            self.held = getattr(self, "held", 0) & ~(1 << PANEL.index(name)) | bool(down) << PANEL.index(name)
+        line = {"key": f"key {name} {100 if down else 0}", "encoder": f"turn {TURNED.get(name)} {int(down)}",
+                "button": f"buttons {getattr(self, 'held', 0)}"}[what]
+        self.p.stdin.write(line + "\n")
+        if (said := self.p.stdout.readline().strip()) != "ok":
+            sys.exit(f"{line}: {said}")
 
 
 def device(simulated, slow=100):

@@ -1049,8 +1049,11 @@ test('a page that reloads says goodbye, and the notes already sent play to their
     await device.stopRecording();
     const [played, ...more] = sounding(file, device.recordedFrom);
     assert.deepEqual(more, [], 'nothing after');
-    const ended = played!.end - reloaded;
-    assert.ok(ended > 0 && ended < 500, `the sound ended ${ended.toFixed(0)} ms after the reload: its notes played to their end`);
+    // The last note that the page sent, against its own time: how long before it was sent is Strudel's business, and varies
+    const { at, data } = device.traffic.filter((t) => t.from === s.index && t.data[3] === 0x10 && readBundle(t.data).notes.length).at(-1)!;
+    const starts = at + ((((readBundle(data).notes.at(-1)!.time - at * 4) % 16384) + 16384) % 16384) / 4; // (Device time is 4 ticks a ms)
+    const off = played!.end - (starts + 125);
+    assert.ok(off > 0 && off < 20, `the sound ended ${off.toFixed(0)} ms after its last note's own end`); // (and its short release)
   } finally {
     await device.stop();
   }

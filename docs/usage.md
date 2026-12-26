@@ -848,10 +848,20 @@ The screen has a row for each knob, in the same order: the control and the Block
 
 Long names and numbers are cut to what fits: 12 characters, and 8 for the number.
 
+### Buttons
+
+- **PLAY** plays the code in the editor, or stops. Every stop releases all notes. It lights green while the page plays, and red after a
+  mistake in the code, until an evaluation works.
+- **SAVE** evaluates the code, as Ctrl+Enter does: also from a stop, and then it plays. It is lit while the code has changes that do not play.
+- **ALGORITHM** undoes one step of the code a click, and redoes it clockwise. It takes back typing too, and does not evaluate.
+- **PLAY without a page** releases all notes. The other buttons do nothing then, and the lights are off.
+- While the code is being evaluated, PLAY stops at once, and SAVE waits for the end. Many presses count as one.
+- **After a reload of the page** the buttons work again once you evaluate the code with Ctrl+Enter, because it is the code that loads the Library.
+- FX, SEL, ENV, LFO, EDIT, GLO, OCT-, OCT+, ARP, SEQ and REC do nothing yet.
+
 ### Keys
 
-Each key of the FM-1 plays a plain sawtooth, one note at a time, with or without strudel.cc. The buttons other than HOME do nothing
-yet.
+Each key of the FM-1 plays a plain sawtooth, one note at a time, with or without strudel.cc.
 
 ## 14. Messages in Strudel's log
 
@@ -898,6 +908,8 @@ evaluation, while a Block with `.lino()` plays.
 | `Strudelino X is already running. To use Y, reload the page.` | Another version was loaded earlier on this page. | Reload, then evaluate. |
 | `Strudel has changed, and Strudelino X cannot run on it. Missing: ...` | strudel.cc changed in a way this version cannot follow. | Look for a newer version of Strudelino. |
 | `Strudel has changed: the Device's knobs do not move sliders ...` | strudel.cc changed what the knobs need. Notes still play. | Look for a newer version of Strudelino. |
+| `Strudel has changed: with Strudelino X, PLAY and SAVE do nothing ...` / `... ALGORITHM does not undo ...` | strudel.cc changed what those buttons need. The rest works. | Look for a newer version of Strudelino. |
+| `The browser lets Strudel play only after a click on the page ...` | PLAY or SAVE was pressed before the browser lets the page sound. | Click once on the page, then press again. |
 | `Strudelino X cannot start: something else on this page already uses the name lino` / `... the name drift` / `... the name fuzz` | Your code, or another library, defines `lino`, `drift` or `fuzz`. | Rename it, and reload the page. |
 
 ## 15. New versions
@@ -918,8 +930,8 @@ If the check fails, nothing is said.
 - The basic synth sounds, supersaws, FM and drums only, with level, envelope, pan, the filters, distortion, fuzz, delay, reverb,
   [ducking](#ducking) and the controls of [sounds](#5-sounds).
 - From about 4 to 44 notes at once, by [what each one uses](#how-many-notes-at-once).
-- The FM-1's buttons other than HOME do nothing yet, and its keys play only their own sawtooth. Knobs and the screen's rows were
-  tried in the simulator only.
+- The FM-1's mute, octave, ARP, SEQ and REC buttons and PRESETS do nothing yet, and its keys play only their own sawtooth. Knobs, buttons,
+  lights and the screen's rows were tried in the simulator only.
 - No release: the firmware is installed with the developers' tools, and the only published Library is a trial.
 
 What comes next, and in which order: the [spec of the first release](spec/first-release.md).

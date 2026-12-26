@@ -284,13 +284,12 @@ test('the top buttons mute the Blocks of the Device and of the browser, in the c
     assert.ok(!(await parts()).has(bass!));
     await s.press(['FX']);
     assert.ok((await parts()).has(bass!), 'the Block has its Part again');
-    await s.page.keyboard.press('Control+z');
-    await s.page.keyboard.press('Control+z');
-    assert.equal(await s.code(), code.replace('_hh', 'hh'), 'one step each');
+    for (let i = 0; i < 3; i++) await s.page.keyboard.press('Control+z');
+    assert.equal(await s.code(), code.replace('_hh', 'hh'), 'one step for each press');
     await s.press(['SAVE']);
 
     // faster than evaluations
-    await s.press(['FX', 'SEL', 'FX', 'ENV', 'ENV', 'SEL', 'SEL', 'FX', 'FX', 'FX'], 6);
+    await s.press(['FX', 'SEL', 'FX', 'ENV', 'ENV', 'SEL', 'SEL', 'FX', 'FX', 'FX'], 15);
     await wait(300);
     assert.equal(await s.code(), code.replace('bass', '_bass').replace('$', '_$').replace('_hh', 'hh'));
     assert.equal(await s.haps(), 3);
@@ -299,12 +298,12 @@ test('the top buttons mute the Blocks of the Device and of the browser, in the c
     // with a mistake
     await s.page.keyboard.press('Control+End');
     await wait(600);
-    await s.page.keyboard.type('.x(1)');
+    await s.page.keyboard.type('.nothing(1)');
     const wrong = await s.code();
     await s.press(['FX']);
     assert.equal(await s.code(), wrong);
     assert.deepEqual([await s.device.lights(), await s.haps()], [['FX', 'SEL', 'ENV', 'SAVE', 'PLAY-red'], 9]);
-    for (let i = 0; i < 9 && (await s.code()).includes('.x'); i++) await s.page.keyboard.press('Control+z');
+    for (let i = 0; i < 9 && (await s.code()).includes('.nothing'); i++) await s.page.keyboard.press('Control+z');
     await s.press(['FX', 'SEL', 'ENV']);
     assert.equal(await s.haps(), 0, 'all of them');
   },

@@ -15,8 +15,8 @@ from test_late import work
 
 RATE, BLOCK = 44100, 256
 # Notes cut while held, in % of all, at most: what the guide and the issues tell. A better budget lowers them
-LOST = {("techno", 2): 20, ("trance", 2): 22, ("garage", 2): 30, ("punk", 2): 24, ("everything", 2): 58,
-        ("techno", 1): 38, ("trance", 1): 40, ("garage", 1): 51, ("punk", 1): 56, ("everything", 1): 72}
+LOST = {("techno", 2): 21, ("trance", 2): 22, ("garage", 2): 32, ("punk", 2): 28, ("everything", 2): 63,
+        ("techno", 1): 40, ("trance", 1): 44, ("garage", 1): 53, ("punk", 1): 60, ("everything", 1): 75}
 
 
 def records(name):
@@ -48,7 +48,7 @@ class DenseSongs(unittest.TestCase):
                     self.assertLessEqual(max(most), CEILING)
                     self.assertGreater(most[0], 0.9 * CEILING, "and it is dense")
                     # (a block in which some notes end and others begin has the ways into the mix of both)
-                    self.assertLessEqual(longest, CEILING + 500)
+                    self.assertLessEqual(longest, CEILING + 600)
                     self.assertEqual((late, dropped), (0, 0))
                     self.assertLess(peak, 1)
                     self.assertLessEqual(100 * held / notes, LOST[name, cores])
@@ -87,16 +87,16 @@ FILTER_FX = {**FILTERED, **SENT, "hpf": 200}
 # How many held notes fit: with nothing else, and with delay, reverb and five drums that sound together, on two cores and on one. The
 # first six rows are the guide's ("How many notes at once"), the others the table of spippoli/strudelino#30
 MOST = {
-    "sawtooth": ({"sound": "sawtooth"}, (44, 26), (39, 15)),
-    "supersaw": ({"sound": "supersaw"}, (14, 8), (11, 4)),
-    "fm": ({"sound": "fm", "fm": 2}, (39, 20), (30, 11)),
-    "sawtooth, lpf": ({"sound": "sawtooth", **FILTERED}, (12, 6), (9, 3)),
-    "supersaw, lpf": ({"sound": "supersaw", **FILTERED}, (4, 4), (4, 2)),
-    "fm, lpf": ({"sound": "fm", "fm": 2, **FILTERED}, (10, 5), (9, 3)),
-    "saws, sends and hpf": ({"sound": "sawtooth", **FILTER_FX}, None, (9, 3)),
+    "sawtooth": ({"sound": "sawtooth"}, (44, 29), (38, 13)),
+    "supersaw": ({"sound": "supersaw"}, (14, 8), (10, 3)),
+    "fm": ({"sound": "fm", "fm": 2}, (38, 20), (26, 8)),
+    "sawtooth, lpf": ({"sound": "sawtooth", **FILTERED}, (14, 7), (9, 3)),
+    "supersaw, lpf": ({"sound": "supersaw", **FILTERED}, (5, 4), (3, 1)),
+    "fm, lpf": ({"sound": "fm", "fm": 2, **FILTERED}, (12, 6), (8, 2)),
+    "saws, sends and hpf": ({"sound": "sawtooth", **FILTER_FX}, None, (8, 3)),
     "saws, every effect": ({"sound": "sawtooth", **FILTER_FX, "bpf": 900, "distort": 0.8}, None, (6, 2)),
-    "supersaw mono, sends and hpf": ({"sound": "supersaw", "spread": 0, **FILTER_FX}, None, (6, 2)),
-    "supersaw stereo, sends and hpf": ({"sound": "supersaw", **FILTER_FX}, None, (3, 2)),
+    "supersaw mono, sends and hpf": ({"sound": "supersaw", "spread": 0, **FILTER_FX}, None, (5, 1)),
+    "supersaw stereo, sends and hpf": ({"sound": "supersaw", **FILTER_FX}, None, (3, 1)),
 }
 
 

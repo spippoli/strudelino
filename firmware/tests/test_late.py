@@ -46,14 +46,33 @@ class InTime(unittest.TestCase):
                     with self.subTest(name, cores=cores, slow=slow):
                         of = f"late_{name}_{cores}_{slow}"
                         _, out = record(of + "_without", notes, 700, (*how, f"slow {slow}", "guard 0"), end=("work",))
-                        _, late, dropped = work(out)
+                        without, were_late, dropped = work(out)
                         self.assertEqual(dropped, 0)
-                        self.assertGreater(late, 50 if slow == 150 else -1, "without it, blocks are late")
+                        self.assertGreater(were_late, 50 if slow == 150 else -1, "without it, blocks are late")
                         _, out = record(of, notes, 700, (*how, f"slow {slow}"), end=("work",))
-                        longest, late, dropped = work(out)
-                        self.assertGreater(dropped, 0)
+                        longest, late, _ = work(out)
+                        # (with nothing late there may be nothing to do)
+                        self.assertLess(longest, without if were_late else without + 1)
                         self.assertEqual(late, 0)
                         self.assertGreater(longest, 6500, "and no more go than need to")
+
+    def test_a_chord_does_not_come_in_all_at_once(self):
+        # (on the FM-1 twelve notes struck together kept the second core waiting for a fifth of a block)
+        chords = [note(500 + 125 * t, 40 + n, 0.1, 0.05, part=1 + n % 4, sound="sawtooth") for t in range(8) for n in range(12)]
+        _, out = record("late_chords", chords, 1700, during=((450, "starts"),), end=("starts",))
+        self.assertLessEqual(int(re.findall(r"^starts (\d+)$", out, re.M)[-1]), 4)
+
+    def test_what_takes_what_was_planned_does_not_pass_for_slow_work(self):
+        # (the drum Part's own work had a time and no cost: each core thought itself a quarter slower, and voices went for nothing)
+        hits = [note(125 * t + 2 * k, 0, 0, 0.5, sound=s, part=0) for t in range(16) for k, s in enumerate(("bd", "hh"))]
+        fuzzed = [note(125 * t, 45, 0.1, 0.2, sound="square", fuzz=0.5) for t in range(16)]
+        sent = [note(125 * t, 45, 0.1, 0.2, sound="sawtooth", room=0.3, delay=0.3) for t in range(16)]
+        for cores, how in BOTH:
+            for name, notes in (("drums", hits), ("fuzz", fuzzed), ("effects", sent), ("all", hits + fuzzed + sent)):
+                with self.subTest(name, cores=cores):
+                    _, out = record(f"late_pace_{name}_{cores}", notes, 2200, how, end=("pace",))
+                    for pace in re.findall(r"^pace (\S+) (\S+)$", out, re.M)[-1][:cores]:
+                        self.assertAlmostEqual(float(pace), 1, delta=0.05)
 
     def test_an_interrupt_does_not_pass_for_slow_work(self):
         # (on the FM-1 four fuzzes lost voices although no block came near its end: spippoli/strudelino#80)

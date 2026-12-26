@@ -5,8 +5,9 @@ Each example in this guide was run on the live strudel.cc, with the firmware in 
 
 > **Status: early, not released.** The firmware is not published: it is built from this repository and installed with
 > the developers' tools. The Device plays Strudel's basic synth sounds, supersaws and FM, with their own pitch, length, level,
-> envelope, pan, filters, distortion, fuzz, delay, reverb and Part. What was checked on a real FM-1 is said where it matters; the rest was
-> tested in the simulator only. What is planned is in the [spec of the first release](spec/first-release.md), not here.
+> envelope, pan, filters, distortion, fuzz, delay, reverb and Part. Its sounds, drums and effects were
+> measured and heard on one real FM-1 on 2026-12-26, through the USB audio; some details were tested in the simulator only.
+> What is planned is in the [spec of the first release](spec/first-release.md), not here.
 
 **Contents**
 
@@ -619,19 +620,19 @@ There is no fixed number. All Parts share the Device's processor, and a rich not
 
 | Notes of one Block | About how many at once | With `delay`, `room` and five drums at once | On [one core](#one-core) | On one core, with all that |
 |---|--:|--:|--:|--:|
-| `sawtooth` | 44, the most | 39 | 26 | 15 |
-| FM | 39 | 30 | 20 | 11 |
-| `supersaw` | 14 | 11 | 8, in mono | 4 |
-| `sawtooth` with `lpf` | 12 | 9 | 6 | 3 |
-| FM with `lpf` | 10 | 9 | 5 | 3 |
-| `supersaw` with `lpf` | 4 | 4 | 4, in mono | 2 |
+| `sawtooth` | 44, the most | 38 | 29 | 13 |
+| FM | 38 | 26 | 20 | 8 |
+| `supersaw` | 14 | 10 | 8, in mono | 3 |
+| `sawtooth` with `lpf` | 14 | 9 | 7 | 3 |
+| FM with `lpf` | 12 | 8 | 6 | 2 |
+| `supersaw` with `lpf` | 5 | 3 | 4, in mono | 1 |
 
 Each other filter, `distort`, `vib` and `penv` takes a little more, and `fuzz` as much as a few plain notes, once for its
 whole Part: less on two cores, if that Part has no `delay` and no `room`. The numbers come from what each part of a note takes on an
-FM-1, measured on 2026-12-25. What FM, drums, `delay` and `room` take is our estimate, still to be measured.
+FM-1, measured on 2026-12-26.
 
-In our densest test songs, with drums, four Parts and every effect, a fifth to a third of the notes make way before their end on two
-cores, and a third to a half on one. The effects never do: an echo or a reverb always goes on to its end.
+In our densest test songs, with drums, four Parts and several effects, a fifth to a third of the notes make way before their end on
+two cores, and two to three fifths on one. With everything at once it is more: three fifths, and three quarters. The effects never do: an echo or a reverb always goes on to its end.
 
 **When there is no room, a new note still plays**, and others make way for it: first those already released, the quietest
 first, then the oldest of the Part that uses most. They fade in 3 ms, without a click. So in a dense

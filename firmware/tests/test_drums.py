@@ -303,11 +303,11 @@ class Budget(unittest.TestCase):
     def test_with_the_same_pan_and_sends_they_are_mixed_once(self):
         def many(**c):
             return loads(play("drum_sends", [hit(0, n, delay=0.2, room=0.1, **{k: v * i for k, v in c.items()}) for i, n in enumerate(SOUNDS)], 20,
-                              (*OPEN, "cores 1"))[2])[-1][0]
+                              (*OPEN, "cores 1", "ceiling 16383", "guard 0"))[2])[-1][0]
         self.assertEqual(many(pan=0.1) - many(), 10 * (MIX + 2 * COSTS["SEND"]))
 
     def test_with_the_same_pan_they_are_mixed_once(self):
-        same, apart = (loads(play("drum_mix", [hit(0, n, pan=p * k) for k, n in enumerate(SOUNDS)], 20, (*OPEN, "cores 1"))[2])[-1][0]
+        same, apart = (loads(play("drum_mix", [hit(0, n, pan=p * k) for k, n in enumerate(SOUNDS)], 20, (*OPEN, "cores 1", "ceiling 16383", "guard 0"))[2])[-1][0]
                        for p in (0, 0.1))
         self.assertEqual(apart - same, 10 * MIX)
 

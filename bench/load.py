@@ -159,7 +159,8 @@ def costs(b):
     parts = [{"part": p} for p in range(1, 5)]
     clean, fuzzed = (b.measure([{**c, **f} for c in parts], "fuzz")["avg"] for f in ({}, {"fuzz": 0.5}))
     # (its notes no longer have their own way into the mix)
-    row("fuzz on a Part, all of it", (fuzzed - clean) / 4 + mix, ("FUZZ", 1), ("TWICE", 1), ("CLIP", 1))
+    fuzz = (fuzzed - clean) / 4
+    row("fuzz on a Part, all of it", fuzz + mix, ("FUZZ", 1), ("TWICE", 1), ("CLIP", 1))
     # (each drum has one voice)
     kick, kicks, snare, clap = (b.drums(*s)["avg"] for s in (["ht"], ["bd", "lt", "mt", "ht"], ["ht", "sd"], ["ht", "cp"]))
     one = (kicks - kick) / 3
@@ -180,6 +181,9 @@ def costs(b):
     row("a way into the mix in stereo", (apart - together) / 7, ("MIX_WIDE", 1))
     d.switch("one_core", 0)
     d.wait(0.1)
+    clean, fuzzed = (b.measure([{**c, **f} for c in parts], "fuzz")["avg"] for f in ({}, {"fuzz": 0.5}))
+    row("a fuzz on two cores, more than on one", (fuzzed - clean) / 2 - fuzz, ("FUZZ_BOTH", 1))
+    d.wait(0.5)
     r = b.measure([{"lpf": 900}] * 13, "two cores")
     each = TABLE["VOICE"][0] + TABLE["SAWTOOTH"][0] + TABLE["LOWPASS"][0] + TABLE["TWICE"][0] + 2 * TABLE["CLIP"][0]
     fixed = TABLE["FIXED"][0] + TABLE["KEYS"][0] + TABLE["LIMITER"][0] + TABLE["SECOND"][0]

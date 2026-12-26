@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// What the Device's panel reads in the code.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { read } from '../src/code.ts';
+
+const blocks = (code: string) => read(code).blocks.map(({ label, at }) => (assert.ok(code.startsWith(label, at)), label));
+const sliders = (code: string) => [...read(code).sliders].map(([at, { block, call, alone, variable }]) =>
+  [code.slice(at).match(/^[^,)\s]*/)![0], block?.label, call, alone, variable]);
+
+test('Blocks are found by their labels, and nothing else is one', () => {
+  assert.deepEqual(blocks(`await import('https://x.y/z')
+setcpm(120/4)
+bass: note("a1:b2").s("saw")
+  .lpf(500)
+$: s("bd") // not: this
+_hh: s("hh*8"); lead : note("c3")
+$_: stack(
+  s("a"), { x: 1, y: 2 }.x,
+  x ? y : z)
+/* no: s("x") */
+const t = x ? y : z
+S$:
+  s("bd")
+// off: s("bd")
+all(x => x)`), ['bass', '$', '_hh', 'lead', '$_', 'S$']);
+  assert.deepEqual(blocks(''), []);
+  assert.deepEqual(blocks('note("a'), []);
+  assert.deepEqual(blocks("a: s('b)\n$: s('c')"), ['a'], 'half typed: as far as it goes');
+});
+
+test('each slider is read with its Block, the call it is in and the variable it gives its value to', () => {
+  assert.deepEqual(sliders(`const cut = slider(1, 100)
+let a = 2, b = slider(3)
+bass: note("a1 slider(0)").lpf(slider( 4 , 100, 5000)).hpf( slider(5) )
+  .gain(slider(6).mul(2)).pan(sine.range(slider(7), 1)).delay(2, slider(8))
+  // .lpq(slider(9))
+$: stack(s("bd").gain(slider(10)), note("c").foo.slider(11), slider(12))
+all(x => x.room(slider(13)))
+lpf(slider(14)).p("x")
+x: note(slider(15) + 1).lpf(slider(slider(16)))`), [
+    ['1', undefined, undefined, false, 'cut'],
+    ['3', undefined, undefined, false, 'b'],
+    ['4', 'bass', 'lpf', true, undefined],
+    ['5', 'bass', 'hpf', true, undefined],
+    ['6', 'bass', 'gain', false, undefined],
+    ['7', 'bass', 'range', false, undefined],
+    ['8', 'bass', 'delay', false, undefined],
+    ['10', '$', 'gain', true, undefined],
+    ['12', '$', 'stack', false, undefined],
+    ['13', undefined, 'room', true, undefined],
+    ['14', undefined, 'lpf', true, undefined],
+    ['15', 'x', 'note', false, undefined],
+    ['slider(16', 'x', 'lpf', true, undefined],
+    ['16', 'x', 'slider', true, undefined],
+  ]);
+});
+
+test('sliders are counted on their line', () => {
+  const code = 'a: x(slider(1)).y(slider(2))\nb: x(slider(3))';
+  assert.deepEqual([...read(code).sliders.values()].map(({ line, nth }) => [line, nth]), [
+    ['a: x(slider(1)).y(slider(2))', 0], ['a: x(slider(1)).y(slider(2))', 1], ['b: x(slider(3))', 0],
+  ]);
+});

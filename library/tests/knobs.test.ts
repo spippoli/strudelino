@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Transaction } from '@codemirror/state';
+import { Bindings } from '../src/bindings.ts';
 import { Knobs, place, SWEEP, valueAt } from '../src/knobs.ts';
 import { Sliders } from '../src/sliders.ts';
 import { editorPage } from './editor.ts';
@@ -11,8 +12,11 @@ import { editorPage } from './editor.ts';
 function playing(code: string) {
   const e = editorPage();
   let now = 1000;
-  const sliders: Sliders = new Sliders(e.page, { evaluated: (at) => knobs.evaluated(at), undone: () => knobs.undone() }, () => now);
-  const knobs = new Knobs(sliders);
+  const sliders: Sliders = new Sliders(e.page, {
+    evaluated: (at) => (bindings.evaluated(), knobs.evaluated(at)), edited: (ours) => bindings.edited(ours), undone: () => knobs.undone(),
+  }, () => now);
+  const bindings = new Bindings(sliders);
+  const knobs = new Knobs(sliders, bindings);
   e.view.dispatch({ changes: { from: 0, insert: code }, annotations: Transaction.addToHistory.of(false) });
   const evaluate = () => {
     now += 1000;
@@ -21,7 +25,7 @@ function playing(code: string) {
   };
   evaluate();
   return {
-    ...e, sliders, knobs, evaluate,
+    ...e, sliders, bindings, knobs, evaluate,
     begin: () => (sliders.evaluating(e.code()), e.code()),
     wait: (ms: number) => (now += ms),
     /** one click at a time, `every` ms apart */
@@ -187,6 +191,163 @@ test('a knob turned while an evaluation runs is not lost, and the sliders are pu
   p.drag(0, '7');
   assert.equal(p.code(), 'x.lpf(slider(7, 0, 1100)).gain(slider(0.9))');
   assert.deepEqual(p.values(), [7, 0.9]);
+});
+
+/** The start of the line that each knob's slider is on, for every knob: '-' without one. */
+function held({ bindings, code }: ReturnType<typeof playing>) {
+  const held: string[] = [];
+  const group = bindings.group;
+  bindings.select(-Infinity);
+  for (let g = 0; g < bindings.groups; g++) {
+    for (let k = 0; k < 4; k++) {
+      const at = bindings.of(k)?.slider?.at;
+      held.push(at === undefined ? '-' : code().slice(code().lastIndexOf('\n', at) + 1).match(/^[ _/]*(\w+)/)![1]!);
+    }
+    bindings.select(1);
+  }
+  bindings.select(-Infinity);
+  bindings.select(group);
+  return held.join(' ').replace(/( -)+$/, '');
+}
+const lines = (...names: string[]) => names.map((name) => `${name}: x.lpf(slider(500, 0, 1000))\n`).join('');
+
+test('a knob keeps its slider through edits and evaluations, and a new slider takes the first free knob', () => {
+  const p = playing(lines('a', 'b', 'c'));
+  const numbers = () => p.bindings.all().map(({ number }) => number);
+  const before = numbers();
+  assert.deepEqual(before, [0, 1, 2]);
+  const steps: [string, () => void, string, string][] = [
+    ['a line above', () => p.type(0, 0, lines('d')), 'a b c', 'a b c d'],
+    ['a line below', () => p.type(p.code().length, p.code().length, lines('e')), 'a b c d', 'a b c d e'],
+    ['inside the line', () => p.type(p.code().indexOf('b: x') + 4, p.code().indexOf('b: x') + 4, '.gain(slider(.5)).pan(1)'), 'a b c d e', 'a b c d e b'],
+    ['a muted Block', () => p.type(p.code().indexOf('b: x'), p.code().indexOf('b: x'), '_'), 'a b c d e b', 'a b c d e b'],
+  ];
+  for (const [what, edit, edited, evaluated] of steps) {
+    edit();
+    assert.equal(held(p).replaceAll('_', ''), edited, what);
+    p.evaluate();
+    assert.equal(held(p).replaceAll('_', ''), evaluated, `${what}, evaluated`);
+    assert.deepEqual(numbers().slice(0, 3), before);
+  }
+  // knob 2 is still on the lpf of b, not on the gain that comes before it
+  p.turn(1, 1);
+  assert.match(p.code(), /_b: x\.gain\(slider\(\.5\)\)\.pan\(1\)\.lpf\(slider\(504, 0, 1000\)\)/);
+});
+
+test('a line cut and pasted elsewhere, deleted, commented out or restored comes back to its knob', () => {
+  for (const [what, away, back] of [
+    ['cut and paste', (p) => p.type(p.code().indexOf('b:'), p.code().indexOf('c:'), ''), (p) => p.type(p.code().length, p.code().length, lines('b'))],
+    ['delete and undo', (p) => p.type(p.code().indexOf('b:'), p.code().indexOf('c:'), ''), (p) => p.undo()],
+    ['comment out', (p) => p.type(p.code().indexOf('b:'), p.code().indexOf('b:'), '// '), (p) => p.type(p.code().indexOf('// b'), p.code().indexOf('b:'), '')],
+  ] as [string, (p: ReturnType<typeof playing>) => void, (p: ReturnType<typeof playing>) => void][]) {
+    for (const between of [false, true]) {
+      const p = playing(lines('a', 'b', 'c'));
+      const { number } = p.bindings.of(1)!;
+      p.wait(1000);
+      away(p);
+      if (what !== 'comment out') assert.equal(held(p), 'a - c', what);
+      const code = p.code();
+      if (what !== 'comment out') p.turn(1, 5);
+      assert.equal(p.code(), code, 'the knob without a slider does nothing');
+      if (between) {
+        p.evaluate();
+        assert.equal(held(p), 'a - c', `${what}, evaluated`);
+      }
+      back(p);
+      p.evaluate();
+      assert.equal(held(p), 'a b c', `${what} and back${between ? ', evaluated between' : ''}`);
+      assert.equal(p.bindings.of(1)!.number, number);
+    }
+  }
+});
+
+test('a new slider takes the knob of one that has gone, with a number that no slider had lately', () => {
+  const p = playing(lines('a', 'b', 'c'));
+  p.type(p.code().indexOf('b:'), p.code().indexOf('c:'), '');
+  p.type(0, 0, lines('d'));
+  p.evaluate();
+  assert.equal(held(p), 'a d c');
+  assert.equal(p.bindings.of(1)!.number, 3);
+  p.type(0, 0, lines('b'));
+  p.evaluate();
+  assert.equal(held(p), 'a d c b', 'the knob it had is taken');
+  for (let i = 0; i < 300; i++) {
+    p.type(0, p.code().length, lines(`x${i}`));
+    p.evaluate();
+    const [binding, ...others] = p.bindings.all();
+    assert.equal(others.length, 0);
+    assert.equal(binding!.number, (5 + i) % 127);
+  }
+});
+
+test('two lines that change places keep their knobs', () => {
+  const p = playing(lines('a', 'b', 'c'));
+  // as Alt+Down does: the line below is deleted, and put above
+  const b = p.code().indexOf('b:'), c = p.code().indexOf('c:');
+  p.view.dispatch({ changes: [{ from: b, insert: p.code().slice(c) }, { from: c, to: p.code().length }] });
+  p.evaluate();
+  assert.match(p.code(), /^a[^]*c:[^]*b:/);
+  assert.equal(held(p), 'a b c');
+});
+
+test('SELECT reaches the sliders beyond the fourth and stops at the ends, and an evaluation keeps the group if it can', () => {
+  const p = playing(lines(...'abcdefghi'));
+  const { bindings } = p;
+  assert.deepEqual([bindings.group, bindings.groups], [0, 3]);
+  bindings.select(-1);
+  assert.equal(bindings.group, 0);
+  bindings.select(1);
+  p.turn(1, 1);
+  assert.match(p.code(), /f: x\.lpf\(slider\(504,/);
+  bindings.select(5);
+  assert.equal(bindings.group, 2);
+  p.turn(3, 1);
+  p.evaluate();
+  assert.equal(bindings.group, 2);
+  p.type(p.code().indexOf('i:'), p.code().length, '');
+  p.evaluate();
+  assert.deepEqual([bindings.group, bindings.groups], [1, 2]);
+  bindings.select(-Infinity);
+  assert.equal(bindings.group, 0);
+  const none = playing('x.lpf(500)');
+  none.bindings.select(1);
+  assert.deepEqual([none.bindings.group, none.bindings.groups, none.bindings.of(0)], [0, 1, undefined]);
+});
+
+test('edits at random never leave two knobs on one slider, nor a slider without a knob', () => {
+  for (let seed = 1; seed <= 200; seed++) {
+    const r = random(seed);
+    const pick = (n: number) => Math.floor(r() * n);
+    let names = 0;
+    const p = playing(lines(...Array.from({ length: 6 }, () => `n${names++}`)));
+    let cut = '';
+    const did: string[] = [];
+    const last = new Map<string, number>(); // the number that each line's slider had, while it was there
+    for (let i = 0; i < 40; i++) {
+      const starts = [...p.code().matchAll(/^.*\n/gm)].map((m) => [m.index, m.index + m[0].length] as const);
+      const [from, to] = starts[pick(starts.length)] ?? [0, 0];
+      const what = pick(7);
+      if (what === 0) p.type(from, from, lines(`n${names++}`));
+      else if (what === 1) (cut = p.code().slice(from, to)), p.type(from, to, '');
+      else if (what === 2) p.type(from, from, cut), (cut = '');
+      else if (what === 3) p.undo();
+      else if (what === 4) p.redo();
+      else if (what === 5) p.turn(pick(4), pick(9) - 4);
+      else p.evaluate();
+      did.push(`${what}: ${held(p)} | ${p.code().replaceAll('\n', ' ').replace(/: x.lpf\(slider\(\d+, 0, 1000\)\)/g, '')}`);
+      const all = p.bindings.all();
+      assert.equal(new Set(all.map(({ slider }) => slider!.at)).size, all.length, `seed ${seed}`);
+      assert.equal(new Set(all.map(({ number }) => number)).size, all.length, `seed ${seed}`);
+      if (what !== 6) continue;
+      assert.equal(all.length, p.values().length, `seed ${seed}: each slider has a knob`);
+      const now = new Map(all.map(({ slider, number }) => [p.code().slice(p.code().lastIndexOf('\n', slider!.at) + 1).match(/^\w+/)![0], number]));
+      if (now.size === all.length) {
+        for (const [name, number] of now) if (last.has(name)) assert.equal(number, last.get(name), `seed ${seed}: ${name} keeps its Binding\n${did.slice(-12).join('\n')}`);
+        last.clear();
+        for (const [name, number] of now) last.set(name, number);
+      } else last.clear(); // (undo and paste can make the same line twice)
+    }
+  }
 });
 
 /** mulberry32 */

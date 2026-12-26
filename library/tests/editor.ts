@@ -106,7 +106,8 @@ export function editorPage() {
 }
 
 /** The sliders of a code as Strudel's transpiler finds them, and the arguments that slider() gets. `v` is 700. */
-function parse(code: string): [Found, unknown[]][] {
+function parse(text: string): [Found, unknown[]][] {
+  const code = text.replace(/\/\/.*/g, (comment) => ' '.repeat(comment.length));
   return [...code.matchAll(/\bslider\s*\(([^()]*)\)/g)].map((m) => {
     const raw = m[1]!.split(',');
     const from = m.index + m[0].indexOf('(') + 1 + (raw[0]!.length - raw[0]!.trimStart().length);

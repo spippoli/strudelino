@@ -318,12 +318,17 @@ line and the trance gate sound as the browser's, the acid line 3.6 dB quieter. T
 - What the analogue output does in the one late block when the second core stops.
 
 **Stage 3**
-Every step of the check is prepared in [`bench/README.md`](../../bench/README.md#stage-3-drums-fm-and-effects), and has run in the simulator only.
 
-- What FM, drums, delay, reverb and ducking cost, and whether the RAM layout starts.
-- The cost of the delay crossfade, and its length by ear.
-- `decay`, `clip` and `hpf` on drums by ear.
-- USB recording with the longer buffer, which may cure the rare breaks.
+Measured on the user's FM-1 on 2026-12-26 ([results](https://github.com/spippoli/strudelino/issues/122)): the RAM layout starts, also
+after power-off, and what drums, FM and every effect cost is in `firmware/costs.c`. Drums and reverb took two to three times their
+estimates and were made cheaper. The 75 % ceiling holds: no late block in the densest songs, on one core and on two, the worst at
+94 %. The USB recording had no break in five minutes with the longer buffer, and no note in 7,200 was missing. When the second
+core stops, the music goes on with one.
+
+By ear, the same day, through the USB audio: FM, the drums and their controls, the delay and its crossfade, the reverb, ducking and
+the dense songs are fine, also on one core and from Strudel. Still open:
+
+- The noise of the analogue output.
 - Strong FM on high notes misses -55 dB. The limit stops at note 69.
 
 **Stage 4**

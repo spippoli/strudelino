@@ -5,8 +5,9 @@ Each example in this guide was run on the live strudel.cc, with the firmware in 
 
 > **Status: early, not released.** The firmware is not published: it is built from this repository and installed with
 > the developers' tools. The Device plays Strudel's basic synth sounds, supersaws and FM, with their own pitch, length, level,
-> envelope, pan, filters, distortion, fuzz, delay, reverb and Part. What was checked on a real FM-1 is said where it matters; the rest was
-> tested in the simulator only. What is planned is in the [spec of the first release](spec/first-release.md), not here.
+> envelope, pan, filters, distortion, fuzz, delay, reverb and Part. Its sounds, drums and effects were
+> measured and heard on one real FM-1 on 2026-12-26, through the USB audio; some details were tested in the simulator only.
+> What is planned is in the [spec of the first release](spec/first-release.md), not here.
 
 **Contents**
 

@@ -116,9 +116,8 @@ Then, without the FM-1: `OUT/table.json` goes into `firmware/costs.c`, its rows 
 of how many notes play at once follows them (`test_dense.py` fails until it does). The FM-1 goes back to the backup, or to the package without
 switches: another write, with its own go-ahead. Results go in the issue, and the spec's "Not verified yet" list is updated.
 
-Run on 2026-12-26, without `dense`, `dense_one_core`, `noise` and `strudel.ts song`: drums and reverb cost two to three times their estimates,
-and blocks were late on two cores. The results are in the issue. The silent measures are to be run again after
-`perf/drums-reverb-two-cores`, then those steps.
+Run on 2026-12-26, twice: drums and reverb cost two to three times their estimates and blocks were late on two cores, so they were made
+cheaper and the silent measures run again. The results are in the issue. Only `noise` is left, which needs a good lead.
 
 ## The first seconds after play
 

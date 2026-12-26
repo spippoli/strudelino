@@ -4,7 +4,8 @@
  * In hundredths of a percent of one core, for as long as a block lasts. MEASURED: by bench/load.py on an FM-1 with this
  * firmware, on 2026-12-26 (https://github.com/spippoli/strudelino/issues/122), rounded. It measures the low-passes, the
  * distortion, the fuzz and the drums whole, with TWICE, CLIP, HIT and ONCE in them: only those sums are certain, and how they are
- * shared out is ESTIMATED.
+ * shared out is ESTIMATED. A second measure, with the next package, gave the same within 0.4: SECOND 235, SNARE 545, HIT_DISTORT 95,
+ * SLID_WAVE 60. They stay as they are: with that SECOND the guide's techno stab would lose held notes, and no block needs it.
  *
  * What the budget itself takes to make room for new notes is not here: it comes in bursts, when many start together.
  *

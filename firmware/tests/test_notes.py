@@ -576,7 +576,7 @@ class Drift(unittest.TestCase):
         self.assertLess(sound.zipper((x, x), (still, still), RATE, limits.ZIPPER), limits.ZIPPER)
 
 
-EIGHT = ("ceiling 2600",)                          # a budget for eight sawtooths of one Part, by costs.c
+EIGHT = ("ceiling 2500",)                          # a budget for eight sawtooths of one Part, by costs.c
 
 
 class NoClicks(unittest.TestCase):

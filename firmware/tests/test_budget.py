@@ -20,7 +20,7 @@ from test_notes import BUILD, FULL, LOWEST, RATE, SIMULATOR, steps
 
 CEILING = 7500                                     # 75 % of a core, as the spec has it
 COSTS = {name: int(cost) for name, cost in re.findall(r"^    X\((\w+), (\d+), ", (Path(__file__).parent.parent / "costs.c").read_text(), re.M)}
-ALWAYS = COSTS["FIXED"] + COSTS["KEYS"] + COSTS["LIMITER"]            # what the first core pays with nothing playing
+ALWAYS = COSTS["FIXED"] + COSTS["BEFORE"] + COSTS["LIMITER"]            # what the first core pays with nothing playing
 PLAIN = COSTS["VOICE"] + COSTS["TRIANGLE"]         # a triangle, without its way into the mix, which is
 MIX = COSTS["MIX"]
 WAY = MIX + COSTS["DUCK"]                          # and the budget plans it as if the orbit went down at any time
@@ -107,8 +107,9 @@ class Costs(unittest.TestCase):
             self.assertEqual(costs[name][1], "ESTIMATED", f"{name} was never measured on the FM-1 by itself")
 
     def test_a_note_costs_what_the_fm1_measured(self):
-        # issue 122, on 2026-12-26: always, the limiter, a voice, its sawtooth, the default low-pass, into the mix
-        self.assertAlmostEqual(cost(lpf=800), 359 + 43 + 82 + 152 + 702 + 57, delta=20)
+        # issue 122, on 2026-12-26: always, the limiter, a voice, its sawtooth, the default low-pass, into the mix. Always had 100 for a
+        # sawtooth of the keys' own then, as costs.c guesses
+        self.assertAlmostEqual(cost(lpf=800), 359 - 100 + 43 + 82 + 152 + 702 + 57, delta=20)
 
     def test_every_sound_costs(self):
         for name in ("sawtooth", "supersaw", "triangle", "square", "pulse", "sine", "white", "pink", "brown"):

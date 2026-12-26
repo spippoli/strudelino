@@ -112,7 +112,7 @@ def costs(b):
     bare = b.measure([])["avg"]
     d.switch("limited", 1)
     d.wait(0.1)
-    row("nothing playing, without the limiter", bare, ("FIXED", 1), ("KEYS", 1))
+    row("nothing playing, without the limiter", bare, ("FIXED", 1), ("BEFORE", 1))
     row("the limiter", idle - bare, ("LIMITER", 1))
     saw = b.each({}, 4, 20)
     two, seven = (b.each({"sound": "supersaw", "unison": n}, 1, 5) for n in (2, 7))
@@ -195,12 +195,12 @@ def costs(b):
     d.wait(0.5)
     r = b.measure([{"lpf": 900}] * 13, "two cores")
     each = TABLE["VOICE"][0] + TABLE["SAWTOOTH"][0] + TABLE["LOWPASS"][0] + TABLE["TWICE"][0] + 2 * TABLE["CLIP"][0]
-    fixed = TABLE["FIXED"][0] + TABLE["KEYS"][0] + TABLE["LIMITER"][0] + TABLE["SECOND"][0]
+    fixed = TABLE["FIXED"][0] + TABLE["BEFORE"][0] + TABLE["LIMITER"][0] + TABLE["SECOND"][0]
     first = round((r["cost"][0] - fixed - TABLE["MIX"][0]) / each)   # how many of the voices the first core had
-    alone = max(idle + first * (saw + low), TABLE["KEYS"][0] + TABLE["LIMITER"][0] + (13 - first) * (saw + low)) + mix
+    alone = max(idle + first * (saw + low), TABLE["BEFORE"][0] + TABLE["LIMITER"][0] + (13 - first) * (saw + low)) + mix
     row("working together, on each core", r["avg"] - alone, ("SECOND", 1))
     print(f"  before the first voice, with 13 of them: {r['plan'][0] / 100:.2f} on average, {r['plan'][1] / 100:.2f} at worst "
-          f"(the keys' sound, which the table has at {TABLE['KEYS'][0] / 100:.2f}, and the budget's own work)")
+          f"(the front panel, which the table has at {TABLE['BEFORE'][0] / 100:.2f}, and the budget's own work)")
     print(f"  the second core's stack: {r['stack']} of 2816 bytes")
     if b.wrong:
         print("NOT VALID, as voices were left out or blocks late:", ", ".join(b.wrong))

@@ -114,7 +114,7 @@ static void block_begins(void)
 #endif
     due.started = work_clock(0);
     due.lost = 0;
-    work(0, APP_BLOCK, COST_KEYS + (cores == 2u ? COST_SECOND : 0u));
+    work(0, APP_BLOCK, COST_BEFORE + (cores == 2u ? COST_SECOND : 0u));
 }
 
 static void block_ends(void)             /* the first core has finished it */

@@ -34,7 +34,8 @@ class InTime(unittest.TestCase):
                     _, out = record(f"late_no_{name}_{cores}", notes, 900, how, end=("work",))
                     longest, late, dropped = work(out)
                     self.assertGreater(longest, 3000)
-                    self.assertLessEqual(longest, CEILING + 200)
+                    # (a block in which some notes end and others begin has the ways of both, into the mix and into the fuzz)
+                    self.assertLessEqual(longest, CEILING + (600 if name == "fuzz" else 200))
                     self.assertEqual((late, dropped), (0, 0))
 
     def test_a_note_goes_before_a_block_is_late(self):

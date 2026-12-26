@@ -14,7 +14,7 @@
 #define COSTS(X) \
     X(FIXED, 110, MEASURED)       /* on the first core, after the voices, with what interrupts it: the screen and USB */ \
     X(SECOND, 195, ESTIMATED)     /* on each core while both render: the hand-over, the copies kept, the adding up, and what they slow each other down: what was left over with 13 filtered voices */ \
-    X(KEYS, 250, MEASURED)        /* before the voices, and the second core waits for it: the keys' own sawtooth, the budget at rest */ \
+    X(BEFORE, 150, ESTIMATED)     /* before the voices, and the second core waits for it: the front panel, the budget at rest. It was 250, MEASURED, with a sawtooth of the keys' own that is gone: a cautious guess of what that took */ \
     X(LIMITER, 45, MEASURED)      /* on the first core, after all the rest */ \
     X(VOICE, 85, MEASURED)        /* a voice whatever it plays: its envelope, its level, its drift */ \
     X(SAWTOOTH, 150, MEASURED)    /* and each one of a supersaw */ \
@@ -96,7 +96,7 @@ enum {
 #endif
 
 #define CEILING 7500u                    /* the most that all of it may cost: 75 % of a core, on each core */
-#define COST_ALWAYS ((uint32_t)COST_FIXED + COST_KEYS + COST_LIMITER)
+#define COST_ALWAYS ((uint32_t)COST_FIXED + COST_BEFORE + COST_LIMITER)
 #define COST_FUZZ_ALONE ((uint32_t)COST_FUZZ + COST_TWICE + COST_CLIP)
 #define COST_WHOLE_FUZZ (COST_FUZZ_ALONE + (cores == 2u ? COST_FUZZ_BOTH : 0u))   /* as it is rendered now */
 static volatile uint8_t cores;           /* (cores.c) */

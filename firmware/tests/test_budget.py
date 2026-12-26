@@ -107,8 +107,8 @@ class Costs(unittest.TestCase):
             self.assertEqual(costs[name][1], "ESTIMATED", f"{name} was never measured on the FM-1 by itself")
 
     def test_a_note_costs_what_the_fm1_measured(self):
-        # issue 80, to a tenth: 3.4 always, 1.1 a voice, 1.5 its sawtooth, 8.2 the default low-pass, 0.55 into the mix. The limiter came later
-        self.assertAlmostEqual(cost(lpf=800), 340 + 110 + 151 + 821 + 55 + COSTS["LIMITER"], delta=20)
+        # issue 122, on 2026-12-26: always, the limiter, a voice, its sawtooth, the default low-pass, into the mix
+        self.assertAlmostEqual(cost(lpf=800), 359 + 43 + 82 + 152 + 702 + 57, delta=20)
 
     def test_every_sound_costs(self):
         for name in ("sawtooth", "supersaw", "triangle", "square", "pulse", "sine", "white", "pink", "brown"):

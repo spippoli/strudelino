@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Which of the Device's synth Parts plays each line (docs/adr/0003). A Part chosen by hand, as in .lino(2), always
+// Which of the Device's synth Parts plays each line (docs/adr/0003). The drums have a Part of their own, which is not chosen here. A Part chosen by hand, as in .lino(2), always
 // wins. Otherwise a line is known by its Block's label, or else by its sound, and lines with the same name share a Part.
 
 /** The Device's synth Parts are 1 to PARTS. */

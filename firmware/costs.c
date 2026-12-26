@@ -25,6 +25,13 @@
     X(WHITE, 30, MEASURED) \
     X(PINK, 200, MEASURED) \
     X(BROWN, 40, MEASURED) \
+    X(KICK, 300, ESTIMATED)       /* bd and the toms: a whole voice, as each drum (3.0, 4.9, 2.5 and 1.5 in the prototype of issue 9) */ \
+    X(SNARE, 490, ESTIMATED)      /* sd and rim */ \
+    X(CLAP, 250, ESTIMATED)       /* cp */ \
+    X(METAL, 150, ESTIMATED)      /* hh, oh, cr and rd */ \
+    X(HIT, 40, ESTIMATED)         /* and of every one, the envelope of decay and clip */ \
+    X(ONCE, 80, ESTIMATED)        /* back from twice the rate: not the metal ones */ \
+    X(DRUMS, 100, ESTIMATED)      /* the drum Part's saturation, on both sides (1.0 there) */ \
     X(SIDES, 50, MEASURED)        /* a supersaw's second side, without its filters: the same for any unison */ \
     X(SLIDE, 30, MEASURED)        /* penv: the pitch's shorter lines */ \
     X(VIBRATO, 10, MEASURED)      /* vib: the same, and a sine */ \
@@ -86,6 +93,13 @@ static const uint16_t wave_cost[WAVES] = {
     [W_SAWTOOTH] = COST_SAWTOOTH, [W_SUPERSAW] = COST_SAWTOOTH, [W_TRIANGLE] = COST_TRIANGLE, [W_SQUARE] = COST_PULSE,
     [W_PULSE] = COST_PULSE, [W_SINE] = COST_SINE, [W_FM] = COST_FM, [W_WHITE] = COST_WHITE, [W_PINK] = COST_PINK, [W_BROWN] = COST_BROWN,
 };
+
+static uint32_t drum_cost(uint8_t wave)   /* a hit's, without its way into the mix */
+{
+    static const uint16_t models[] = {[D_KICK] = COST_KICK, [D_SNARE] = COST_SNARE, [D_CLAP] = COST_CLAP, [D_METAL] = COST_METAL};
+    const struct drum_sound *s = drum_of(wave);
+    return models[s->model] + COST_HIT + (drum_rate(s) == 2u ? COST_ONCE : 0u);
+}
 
 /* A voice's cost without its way into the mix or the fuzz, which it may share. wide: in stereo. For the main loop. */
 static uint32_t voice_cost(uint8_t wave, uint32_t saws, const struct slide *slide, const struct lowpass_note *low,

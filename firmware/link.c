@@ -419,16 +419,17 @@ static int due_at(uint32_t t, uint32_t *clock, int *at_once)
 static void note(const uint8_t *p, uint32_t length)
 {
     uint32_t part = p[0], t = get14(p + 1), sound = p[3], pitch = get14(p + 4), duration = get14(p + 6), clock;
+    uint8_t wave = wave_for(sound);
     struct controls c;
     int at_once;
     counters[C_SKIPPED] += controls_read(&c, p + 8, length - 8u);
     note_read(part, t, sound, pitch, duration, p + 8, length - 8u);
-    if (!wave_for(sound) || part < 1u || part > 4u) {
-        counters[C_SKIPPED]++;           /* a sound not played yet or unknown, or a Part that is not a synth's */
+    if (!wave || part > 4u || (part == 0u) != (wave >= W_BD)) {
+        counters[C_SKIPPED]++;           /* a sound that this version does not know, or on a Part that does not play it */
         return;
     }
     if (due_at(t, &clock, &at_once) &&
-        !notes_wait(clock, at_once, part, wave_for(sound), from_kind(K_SMALL, pitch), from_kind(K_TIME, duration), &c))
+        !notes_wait(clock, at_once, part, wave, from_kind(K_SMALL, pitch), from_kind(K_TIME, duration), &c))
         counters[C_FULL]++;
 }
 

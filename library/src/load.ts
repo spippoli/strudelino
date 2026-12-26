@@ -3,9 +3,9 @@ import { keepAwake } from './awake.ts';
 import { type Curve, controls, OURS } from './controls.ts';
 import { connect, type Device } from './device.ts';
 import { Effects, SYNC } from './effects.ts';
-import { sound } from './notes.ts';
+import { isDrum, sound } from './notes.ts';
 import { Output } from './output.ts';
-import { byHand, type Line, name, Parts, PARTS } from './parts.ts';
+import { byHand, type Line, name, Parts, PARTS, type Place } from './parts.ts';
 
 /** The parts of Strudel's page that the Library uses. They are not a versioned API: `load` checks them first. */
 interface Page {
@@ -214,7 +214,7 @@ export function load(
       for (const { value, context } of queryArc.call(pattern as Pattern, cycle + i, cycle + i + 1)) {
         if (!context?.lino?.sent || typeof value !== 'object' || !value) continue;
         const s = sound(value as Record<string, unknown>);
-        if ('sound' in s) yield { line: context.lino, sound: s.sound };
+        if ('sound' in s && !isDrum(s.sound)) yield { line: context.lino, sound: s.sound };
       }
     }
   }
@@ -291,12 +291,14 @@ export function load(
     if (found.state !== 'connected' || typeof hap.value !== 'object' || !hap.value) return;
     const value = hap.value as Record<string, unknown>;
     const s = sound(value, curve);
-    if ('missing' in s) return warn(`sound ${s.missing}`, `The Device has no sound "${s.missing}"${s.planned ? ' yet' : ''}: its notes are silent.`);
+    if ('missing' in s) return warn(`sound ${s.missing}`, `The Device has no sound "${s.missing}": its notes are silent.`);
     if ('invalid' in s) return warn(`invalid ${s.invalid}`, `"${s.invalid}" is not a note: it is left out.`);
     const strudels = page.getClockBridge().getPerformanceTime(seconds); // (always asked: it goes on settling)
     const at = output.at(seconds, performance.now()) ?? strudels;
     if (at === undefined || !Number.isFinite(at)) return; // (the page's clocks are not yet compared)
-    const { part, sharing } = parts.place(hap.context?.lino ?? {}, s.sound);
+    const drum = isDrum(s.sound); // (they have a Part of their own, also with .lino(2), and without clip a hit plays to its end)
+    const long = Number(hap.duration) / cps, duration = !drum ? long : value.clip == null ? 0 : Math.max(long, 0.001);
+    const { part, sharing }: Place = drum ? { part: 0 } : parts.place(hap.context?.lino ?? {}, s.sound);
     if (sharing) {
       warn(`part ${sharing}`, `No Part is left for ${sharing}: the Device has ${PARTS} synth Parts. It shares Part ${part}.`);
     }
@@ -306,7 +308,7 @@ export function load(
     c.messages.push(...effects.note(block, c.controls, sync));
     for (const { key, message } of c.messages) warn(key, message);
     lastAt = Math.max(lastAt, at + latency);
-    found.play({ at: at + latency, part, sound: s.sound, pitch: s.pitch, duration: Number(hap.duration) / cps, gain: s.gain, controls: c.controls });
+    found.play({ at: at + latency, part, sound: s.sound, pitch: s.pitch, duration, gain: s.gain, controls: c.controls });
     tempo(cps);
   };
 

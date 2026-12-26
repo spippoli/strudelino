@@ -51,7 +51,7 @@ class References(unittest.TestCase):
                                   f"| {min(levels):.1f} to {max(levels):.1f} dB | {sum(m['clipped'] for m in measured)} |")
                     self.assertEqual(misses(reference.aliasing, aliasing, noise, reference.detuned, reference.even), [])
             report += ["", "| Noise | Slope | Worst octave | Level | Samples at full scale |", "|---|--:|--:|--:|--:|"]
-            noises = [r for r in REFERENCES if not r.aliasing]
+            noises = [r for r in REFERENCES if r.name in limits.SLOPES]
             for reference, m in zip(noises, pool.map(measure_noise, noises)):
                 with self.subTest(reference.name):
                     report.append(f"| {reference.name} | {m['slope']:.2f} dB an octave | {m['off']:.1f} dB off "

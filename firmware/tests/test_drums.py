@@ -1,0 +1,230 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The Drums Engine (drums.c) in the simulator: its sounds against the levels of the prototype that the user chose, what ends a hit,
+and its place in the budget."""
+import math
+import random
+import unittest
+
+import limits
+import protocol
+import sound
+from reference_sounds import DRUM_LOOPS, FIRST, play_phrase
+from test_budget import ALWAYS, CEILING, COSTS, MIX, START_MS, loads, note, taken_in
+from test_delay import at, bundle, OPEN, play, RATE
+
+SOUNDS = "bd sd hh oh cp rim lt mt ht cr rd".split()
+MODEL = {**dict.fromkeys(("bd", "lt", "mt", "ht"), "KICK"), **dict.fromkeys(("sd", "rim"), "SNARE"), "cp": "CLAP",
+         **dict.fromkeys(("hh", "oh", "cr", "rd"), "METAL")}
+# The energy of each hit at gain 1 and at 52/127 in the prototype of https://github.com/spippoli/strudelino/issues/9 (kit.c), in dB
+# of a second at full scale. There a note of the Synth at full gain goes to 0.4, and here to 0.25.
+ENERGY = {
+    "techno": {"bd": (-16.57, -22.31), "sd": (-27.52, -34.58), "hh": (-39.09, -46.61), "oh": (-32.33, -39.90), "cp": (-30.07, -37.41),
+               "rim": (-30.53, -37.50), "lt": (-20.67, -27.46), "mt": (-21.92, -28.80), "ht": (-23.19, -30.16), "cr": (-22.43, -29.65),
+               "rd": (-32.42, -40.10)},
+}
+LOOPS = {"techno": -13.11}                         # and of its loops, in dB (rms)
+SYNTH = 20 * math.log10(0.25 / 0.4)
+
+
+def hit(ms, name, gain=1, duration=0, **controls):
+    return ms, protocol.note(round(4 * (START_MS + ms)), 0, duration, gain, sound=name, part=0, **controls)
+
+
+def energy(x):
+    return 10 * math.log10(sum(s * s for s in x) / 44100 + 1e-20)
+
+
+def highs(x):
+    """What is left of x after three differences: a click stands out, and a kick does not."""
+    for _ in range(3):
+        x = [b - a for a, b in zip(x, x[1:])]
+    return max(map(abs, x))
+
+
+class Sounds(unittest.TestCase):
+    def test_each_is_as_loud_as_in_the_prototype(self):
+        for name in SOUNDS:
+            for gain, want in zip((1, 52 / 127), ENERGY["techno"][name]):
+                with self.subTest(name, gain=gain):
+                    left, right, _ = play("drum_level", [hit(0, name, gain)], 3600)
+                    self.assertEqual(left, right)
+                    self.assertAlmostEqual(energy(left), want + SYNTH, delta=1)
+
+    def test_each_begins_at_its_time_and_ends_by_itself_in_silence(self):
+        for name in SOUNDS:
+            with self.subTest(name):
+                left, _, _ = play("drum_ends", [hit(0, name)], 3900)
+                self.assertGreater(sound.peak(left[:100]), 0.1 * sound.peak(left))
+                self.assertEqual(sound.peak(left[round(3.8 * RATE):]), 0)
+                last = max(i for i, s in enumerate(left) if abs(s) > 1e-5)
+                self.assertLess(highs(left[last - 1000:last + 100]), 1.2 * highs(left[last - 3000:last - 1000]), "no click")
+
+    def test_nothing_is_left_at_0_hz(self):
+        for name in ("bd", "lt", "cp"):
+            left, _, _ = play("drum_dc", [hit(50, name)], 1500)
+            self.assertLess(abs(sum(left)) / RATE, 2e-5, name)
+
+    def test_two_hits_are_not_the_same_noise(self):
+        left, _, _ = play("drum_twice", [hit(0, "hh"), hit(300, "hh")], 600)
+        a, b = at(left, 0), at(left, 0.3)
+        self.assertGreater(sound.rms([p - q for p, q in zip(a, b)]), 0.5 * sound.rms(a))
+        self.assertAlmostEqual(energy(a), energy(b), delta=1.5)
+
+    def test_the_loop_is_as_loud_as_the_prototypes_and_never_clips(self):
+        for reference in DRUM_LOOPS:
+            kit = reference.name.removeprefix("drums_")
+            with self.subTest(kit):
+                left, right, rate = sound.read_stereo(play_phrase(reference))
+                loop = left[round(FIRST * rate):][:round(reference.seconds * rate)]
+                self.assertEqual(sound.clipped(left, right), 0)
+                self.assertAlmostEqual(20 * math.log10(sound.rms(loop)), LOOPS[kit] + SYNTH, delta=limits.DRUM_LEVEL_OFF)
+
+    def test_between_far_hits_the_noise_is_under_the_limit(self):
+        left, _, _ = play("drum_noise", [hit(0, n) for n in SOUNDS] + [hit(4300, "bd")], 4400)
+        self.assertLess(20 * math.log10(sound.rms(at(left, 4)) + 1e-9), limits.NOISE)
+
+
+class Ends(unittest.TestCase):
+    def test_a_new_hit_ends_the_one_before(self):
+        for name in SOUNDS:
+            for ms in (30, 71, 150):
+                with self.subTest(name, ms=ms):
+                    # (the first of each pair is silent, so that the last sounds the same alone)
+                    both, _, _ = play("drum_choke", [hit(0, name), hit(ms, name, 0.8)], ms + 400)
+                    alone, _, _ = play("drum_alone", [hit(0, name, 0), hit(ms, name, 0.8)], ms + 400)
+                    old, _, _ = play("drum_old", [hit(0, name)], ms + 400)
+                    k = round(ms * RATE / 1000)
+                    left = [p - q for p, q in zip(both, alone)]
+                    self.assertEqual(both[:k - 200], old[:k - 200])
+                    # (what is left is the slow way back of the Part's lows, below 10 Hz)
+                    self.assertLess(highs(left[k + 40:]), 1e-4)
+                    self.assertLess(highs(left[k - 200:k + 40]), max(1.1 * highs(old[k - 400:k + 40]), 0.003))
+
+    def test_hh_ends_oh_and_nothing_else_does(self):
+        for first, last, ends in (("oh", "hh", True), ("hh", "oh", False), ("cr", "hh", False), ("oh", "cr", False), ("lt", "mt", False)):
+            with self.subTest(first, last=last):
+                _, _, out = play("drum_hats", [hit(0, first), hit(30, last)], 100, (*OPEN, "cores 1"),
+                                 during=((20, "load"), (60, "load")))
+                own = lambda n: COSTS[MODEL[n]] + COSTS["HIT"] + (MODEL[n] != "METAL") * COSTS["ONCE"]
+                self.assertEqual(loads(out)[-1][0], ALWAYS + COSTS["DRUMS"] + MIX + own(last) + (0 if ends else own(first)))
+
+    def test_decay_takes_a_hit_to_nothing_in_a_line(self):
+        for name in ("oh", "cr", "lt"):
+            whole, _, _ = play("drum_whole", [hit(0, name, 0.1)], 400)
+            for decay in (0.1, 0.3):
+                with self.subTest(name, decay=decay):
+                    x, _, _ = play("drum_decay", [hit(0, name, 0.1, decay=decay)], 500)
+                    for part in (0.2, 0.5, 0.8):
+                        t = part * decay
+                        found = sound.rms(at(x, t - 0.005, 0.01)) / sound.rms(at(whole, t - 0.005, 0.01))
+                        self.assertAlmostEqual(found, 1 - part, delta=0.05)
+                    self.assertLess(sound.peak(at(x, decay + 0.001, 0.1)), 0.002)
+
+    def test_with_clip_a_hit_ends_at_the_shorter_of_the_two(self):
+        for duration, decay, end in ((0.1, None, 0.1), (0.1, 0.3, 0.1), (0.3, 0.1, 0.1), (0, 0.1, 0.1), (5, None, None)):
+            with self.subTest(duration=duration, decay=decay):
+                x, _, _ = play("drum_clip", [hit(0, "cr", 1, duration, **({} if decay is None else {"decay": decay}))], 500)
+                x = [b - a for a, b in zip(x, x[1:])]   # (without the slow way back of the Part's lows)
+                self.assertGreater(sound.peak(at(x, 0.09, 0.008)), 0.003)
+                after = sound.peak(at(x, 0.112, 0.3))
+                (self.assertLess if end else self.assertGreater)(after, 1e-3)
+        whole, _, _ = play("drum_long", [hit(0, "cr", 1, 5)], 3500)
+        self.assertEqual(whole, play("drum_whole", [hit(0, "cr")], 3500)[0])
+
+    def test_a_stop_ends_them(self):
+        for name in ("bd", "cr"):
+            x, _, _ = play("drum_stop", [hit(0, name), hit(400, "sd")], 600, during=((100, bundle(protocol.release())),))
+            y = [b - a for a, b in zip(x, x[1:])]   # (without the Part's slow lows)
+            self.assertGreater(sound.peak(at(y, 0.09, 0.01)), 0.0005)
+            self.assertLess(sound.peak(at(y, 0.125, 0.4)), 1e-4)
+
+
+class Notes(unittest.TestCase):
+    def test_gain_and_postgain_are_one_level(self):
+        a, b = (play("drum_gain", [hit(0, "sd", g, postgain=p)], 300)[0] for g, p in ((0.8, 0.5), (0.4, 1)))
+        self.assertLess(max(abs(p - q) for p, q in zip(a, b)), 2e-4)
+
+    def test_pan_is_that_of_every_mono_sound(self):
+        for pan in (0, 0.2, 0.5, 1):
+            left, right, _ = play("drum_pan", [hit(0, "hh", 0.1, pan=pan)], 100)
+            whole = play("drum_middle", [hit(0, "hh", 0.1)], 100)[0]
+            for x, share in ((left, math.cos(pan * math.pi / 2)), (right, math.sin(pan * math.pi / 2))):
+                self.assertAlmostEqual(sound.rms(x) / sound.rms(whole), share, delta=0.02)
+
+    def test_what_drums_do_not_have_is_ignored(self):
+        whole = play("drum_plain", [hit(0, "sd")], 300)[:2]
+        ignored = {"attack": 0.1, "sustain": 0.1, "release": 1, "lpf": 300, "bpf": 300, "fuzz": 1, "vib": 5, "penv": 12, "fm": 3, "drift": 50, "unison": 7,
+                   "pw": 0.9}
+        self.assertEqual(whole, play("drum_ignores", [hit(0, "sd", **ignored)], 300)[:2])
+        higher = START_MS, protocol.note(4 * START_MS, 72, 0, 1, sound="sd", part=0)
+        self.assertEqual(whole, play("drum_pitch", [(0, higher[1])], 300)[:2])
+
+    def test_only_on_the_drum_part_and_nothing_else_there(self):
+        for name, part in (("bd", 1), ("sd", 4), ("sawtooth", 0), ("fm", 0)):
+            with self.subTest(name, part=part):
+                x = play("drum_part", [(0, protocol.note(4 * START_MS, 57, 0.2, 1, sound=name, part=part))], 300)[0]
+                self.assertEqual(sound.peak(x), 0)
+
+    def test_the_shared_example_plays_every_sound(self):
+        records = protocol.example("every drum sound once, in the four Kits; natural length unless decay or clip")[1]["records"]
+        self.assertEqual([r["sound"] for r in records], SOUNDS)
+        first = records[0]["time"]
+        times = [(r["time"] - first) / 4 for r in records]
+        notes = [hit(ms, r["sound"], duration=r["duration"], **r["controls"]) for ms, r in zip(times, records)]
+        x, _, _ = play("drum_example", notes, 500)
+        silent, _, _ = play("drum_example_first", notes[:1], 500)
+        for ms in times:
+            with self.subTest(ms):
+                self.assertGreater(sound.peak(at(x, ms / 1000, 0.02)), 0.005)
+        self.assertGreater(sound.rms(x), sound.rms(silent))
+
+
+class Budget(unittest.TestCase):
+    def test_each_costs_what_the_table_says(self):
+        for name in SOUNDS:
+            with self.subTest(name):
+                out = play("drum_cost", [hit(0, name)], 40, (*OPEN, "cores 1"))[2]
+                own = COSTS[MODEL[name]] + COSTS["HIT"] + (0 if MODEL[name] == "METAL" else COSTS["ONCE"])
+                self.assertEqual(loads(out)[-1][0], ALWAYS + COSTS["DRUMS"] + MIX + own)
+
+    def test_with_the_same_pan_they_are_mixed_once(self):
+        same, apart = (loads(play("drum_mix", [hit(0, n, pan=p * k) for k, n in enumerate(SOUNDS)], 20, (*OPEN, "cores 1"))[2])[-1][0]
+                       for p in (0, 0.1))
+        self.assertEqual(apart - same, 10 * MIX)
+
+    def test_the_ceiling_is_never_passed_whatever_comes(self):
+        for seed in range(12):
+            dice = random.Random(seed)
+
+            def one(ms):
+                if dice.random() < 0.6:
+                    return hit(ms, dice.choice(SOUNDS), 0.3, dice.choice((0, 0, 0.05)), pan=dice.choice((0.5, dice.random())))
+                return note(ms, dice.randrange(33, 80), dice.choice((0.05, 0.4)), 0.2, part=dice.randrange(1, 5), lpf=900,
+                            sound=dice.choice(("sawtooth", "supersaw", "fm")), release=dice.choice((0.01, 0.6)), fm=2,
+                            **({"fuzz": 0.4} if dice.random() < 0.1 else {}))
+            notes = [one(ms) for ms in sorted(dice.choice((dice.uniform(0, 1000), 125 * dice.randrange(8))) for _ in range(150))]
+            with self.subTest(seed=seed):
+                out = play(f"drum_random_{seed}", notes, 1200, (*OPEN, f"cores {1 + seed % 2}", "guard 0"), lead=(150, 6, 2)[seed % 3])[2]
+                self.assertLessEqual(max(loads(out)[-1]), CEILING)
+
+    def test_a_tail_goes_before_a_held_note_and_a_drum_like_any_voice(self):
+        held = [note(k, 40 + k, 1.5, 0.1) for k in range(3)]
+        room = f"ceiling {ALWAYS + COSTS['DRUMS'] + 2 * MIX + 3 * (COSTS['VOICE'] + COSTS['SAWTOOTH']) + COSTS['METAL'] + COSTS['HIT']}"
+        # after a second the cymbal is a tail; before, it is a voice, of the Part that uses least
+        for ms, who in ((1100, 0), (100, 1)):
+            with self.subTest(ms):
+                out = play("drum_taken", [*held, hit(5, "cr"), note(ms, 70, 0.1, 0.1)], ms + 100, (*OPEN, "cores 1", room, "guard 0"))[2]
+                self.assertEqual(taken_in(out)[0][0], who)
+        alone = f"ceiling {ALWAYS + COSTS['DRUMS'] + MIX + COSTS['KICK'] + COSTS['HIT'] + COSTS['ONCE'] + 100}"
+        out = play("drum_takes", [hit(0, "bd"), hit(100, "sd")], 200, (*OPEN, "cores 1", f"ceiling {int(alone.split()[1]) + 200}", "guard 0"))[2]
+        self.assertEqual([t[0] for t in taken_in(out)], [0])
+
+    def test_more_hits_in_a_moment_than_there_is_room_for_all_play(self):
+        notes = [hit(k * 2, SOUNDS[k % 11], 0.3) for k in range(66)]
+        x, _, out = play("drum_rush", [*notes, hit(300, "sd")], 500, (*OPEN, "guard 0"))
+        self.assertLessEqual(max(loads(out)[-1]), CEILING)
+        self.assertGreater(sound.peak(at(x, 0.3, 0.01)), 0.05)
+
+
+if __name__ == "__main__":
+    unittest.main()

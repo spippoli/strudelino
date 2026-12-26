@@ -24,7 +24,7 @@ FIRST = 0.25                                       # s: when the first note star
 
 class Reference(NamedTuple):
     name: str                                      # of its files too
-    aliasing: str | None                           # its kind in limits.ALIASING. None: a noise, in limits.SLOPES
+    aliasing: str | None                           # its kind in limits.ALIASING. None: a noise, in limits.SLOPES, or drums
     lowest: int                                    # the MIDI notes it is used for, up to the limit's highest
     phrase: tuple                                  # the approved render: (start in s, MIDI note, duration, gain), and
                                                    # the controls of that note alone, if it has any
@@ -38,6 +38,7 @@ class Reference(NamedTuple):
     # Every note is as loud. Not after a high-pass or a band-pass, which take a part away from each one that depends on its
     # pitch: how much is measured in test_highband.py.
     even: bool = True
+    seconds: float = 0                             # a drum loop's length
     root: float = 0                                # semitones from the note to the pitch whose harmonics its partials are
 
 
@@ -228,6 +229,25 @@ FM = [
               held={**STRONGEST, "lpf": 6616}, even=False, root=-12),
 ]
 
+# --------------------------------------------------------------------- drums ---
+# The loops of the prototype in https://github.com/spippoli/strudelino/issues/9. One character a step: X loud, x medium, o soft; bars
+# are separated by spaces, and repeat. The hats alias on purpose, and no hit has a pitch to measure it on: what is checked of them, in
+# test_drums.py, is their level, that nothing clips, that they end in silence, and that nothing is left at 0 Hz.
+HITS = {"X": 1, "x": 92 / 127, "o": 52 / 127}
+
+
+def drum_loop(name, bpm, bars, swing, lines, **controls):
+    step = 60 / bpm / 4
+    hits = [((16 * bar + k + (swing if k % 2 else 0)) * step, 0, 0, HITS[c], {"sound": sound})
+            for sound, line in lines.items() for bar in range(bars) for k, c in enumerate(line.split()[bar % len(line.split())]) if c != "."]
+    return Reference(f"drums_{name}", None, 0, tuple(sorted(hits, key=lambda h: h[0])), {"part": 0, **controls}, seconds=16 * bars * step)
+
+
+DRUM_LOOPS = [
+    drum_loop("techno", 134, 4, 0, {"bd": "X...X...X...X...", "oh": "..x...x...x...x.", "hh": "o.ooo.ooo.ooo.oo", "cp": "....x.......x...",
+                                    "rim": "...o..o....o..o. ...o..o....o.oo."}),
+]
+
 REFERENCES = [
     *(Reference(name, "without fuzz", 33, LOW_TO_HIGH, {"sound": name, **STILL})
       for name in ("sawtooth", "triangle", "square", "pulse", "sine")),
@@ -239,6 +259,7 @@ REFERENCES = [
     *DISTORTED,
     *FUZZED,
     *FM,
+    *DRUM_LOOPS,
 ]
 
 
@@ -332,7 +353,7 @@ def misses(kind, aliasing, noise, detuned=(), even=True):
 
 def play_phrase(reference):
     """The render to compare with the approved one."""
-    end = max(start + duration for start, _, duration, *_ in reference.phrase)
+    end = reference.seconds or max(start + duration for start, _, duration, *_ in reference.phrase)
     return render(OUT / "sounds" / f"{reference.name}.wav", reference.phrase, reference.controls, FIRST + end + 0.1, 16,
                   reference.before)
 

@@ -335,7 +335,26 @@ test('fm on another sound plays with a sine, and on a noise not at all, with a m
   assert.match(said({}, 'fm').messages[0]!.message, /as "triangle"/);
   assert.deepEqual(said({ s: 'sin' }, 'fm').messages, []);
   assert.deepEqual(said({ s: 'white' }, 'white'),
-    { controls: {}, messages: [{ key: 'no fm', message: 'The Device does not play fm on noises and drums: those notes play without it.' }] });
+    { controls: {}, messages: [{ key: 'no fm', message: 'The Device does not play fm on noises: those notes play without it.' }] });
+});
+
+test('a drum has its own envelope, level and pan, and names what it does not play', () => {
+  const drum = (value: Record<string, unknown>) => controls({ s: 'bd', ...value }, undefined, 'bd');
+  const messages = (value: Record<string, unknown>) => drum(value).messages.map((m) => m.message);
+  assert.deepEqual(drum({ postgain: 0.5, pan: 0.2, decay: 0.1, gain: 1, velocity: 0.5, clip: 1, bank: 'techno', n: 0 }),
+    { controls: { postgain: 0.5, pan: 0.2, decay: 0.1 }, messages: [] });
+  assert.deepEqual(drum({ decay: 0 }).controls, { decay: 0.001 });
+  assert.deepEqual(messages({ note: 'c4', octave: 1, speed: 2, n: 3 }), [
+    'The Device does not play note on drums: the hits play without it.',
+    'The Device does not play octave on drums: the hits play without it.',
+    'The Device does not play speed: the notes play without it.',
+    'The Device does not play n: the notes play without it.',
+  ]);
+  assert.deepEqual(drum({ attack: 0.1, cutoff: 500, fmi: 3, fuzz: 0.5, unison: 3 }).controls, {});
+  assert.deepEqual(messages({ attack: 0.1, cutoff: 500, fmi: 3, fuzz: 0.5, unison: 3 }),
+    ['attack', 'lpf', 'unison', 'fm', 'fuzz'].map((name) => `The Device does not play ${name} on drums: the hits play without it.`));
+  assert.deepEqual(messages({ bank: 'RolandTR909' }), ['The Device has no Kit "RolandTR909": its drums play with techno.']);
+  assert.deepEqual(messages({ bank: 'Techno' }), []);
 });
 
 test('a send to the reverb goes with its size, unless it is 2, and the gain curve does not touch it', () => {

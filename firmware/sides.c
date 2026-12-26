@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* The low-passes and distortions that the voices use, one for each side of a sound. They are the largest part of a voice's state, and
+/* The low-passes and distortions that the voices use, one for each side of a sound, and the drums. They are the largest part of a voice's state, and
  * the budget lets far fewer sound than there are voices: so a voice takes them when it begins, and they are free again when it
  * has ended. If none is left, which takes many very short notes, the new note waits for the next block (begin_notes in notes.c).
  *
@@ -9,6 +9,7 @@
 
 #define LOWPASSES 36u
 #define DISTORTS 48u
+#define HITS 16u                         /* the eleven drums, and those that fade out under a new hit */
 #define NO_SIDE 0xFFu
 
 /* What sounds at any one frame always has room, so a note never waits for held ones: a supersaw has two of each, also in mono, on
@@ -19,11 +20,12 @@ _Static_assert(MOST_SIDES(COST_DISTORT + COST_TWICE + COST_CLIP) <= DISTORTS, "a
 
 PLAT_POOL static struct lowpass lowpasses[LOWPASSES];   /* the audio interrupt's own, each its voice's core's */
 PLAT_POOL static struct distort_side distorts[DISTORTS];
+PLAT_POOL static struct drum hits[HITS];
 
-struct sides { uint8_t lowpass[2], distort[2]; };       /* a voice's, by number, the left or only one first. NO_SIDE: none */
-struct sides_used { uint8_t lowpass[LOWPASSES], distort[DISTORTS]; };
+struct sides { uint8_t lowpass[2], distort[2], hit; };  /* a voice's, by number, the left or only one first. NO_SIDE: none */
+struct sides_used { uint8_t lowpass[LOWPASSES], distort[DISTORTS], hit[HITS]; };
 
-static const struct sides no_sides = {{NO_SIDE, NO_SIDE}, {NO_SIDE, NO_SIDE}};
+static const struct sides no_sides = {{NO_SIDE, NO_SIDE}, {NO_SIDE, NO_SIDE}, NO_SIDE};
 
 static void sides_seen(struct sides_used *u, const struct sides *s)   /* a voice that sounds has these */
 {
@@ -34,6 +36,8 @@ static void sides_seen(struct sides_used *u, const struct sides *s)   /* a voice
         if (s->distort[i] != NO_SIDE)
             u->distort[s->distort[i]] = 1;
     }
+    if (s->hit != NO_SIDE)
+        u->hit[s->hit] = 1;
 }
 
 static int sides_of(uint8_t *used, uint32_t all, uint8_t *mine, uint32_t n)
@@ -46,10 +50,11 @@ static int sides_of(uint8_t *used, uint32_t all, uint8_t *mine, uint32_t n)
 }
 
 /* So many of each for a voice that begins, not yet started. 0: there are not enough, and it has none. */
-static int sides_take(struct sides_used *u, struct sides *s, uint32_t low, uint32_t dirt)
+static int sides_take(struct sides_used *u, struct sides *s, uint32_t low, uint32_t dirt, uint32_t hit)
 {
     *s = no_sides;
-    if (!sides_of(u->lowpass, LOWPASSES, s->lowpass, low) || !sides_of(u->distort, DISTORTS, s->distort, dirt)) {
+    if (!sides_of(u->lowpass, LOWPASSES, s->lowpass, low) || !sides_of(u->distort, DISTORTS, s->distort, dirt) ||
+        !sides_of(u->hit, HITS, &s->hit, hit)) {
         *s = no_sides;
         return 0;
     }

@@ -72,12 +72,12 @@ export interface Options {
 /** A note for the Device: when it starts on the page's clock, in ms, as the page's own sound would. */
 export interface Timed {
   at: number;
-  /** the synth Part that plays it, 1 to 4 */
+  /** the Part that plays it: 0 the drums, 1 to 4 the synths */
   part: number;
   sound: protocol.SoundName;
   /** MIDI note, with fractions */
   pitch: number;
-  /** seconds from the start to the release */
+  /** seconds from the start to the release. 0: a drum hit plays to its end */
   duration: number;
   gain: number;
   /** the other controls that are not at their defaults, by name, in the units of protocol.md, section 8 */

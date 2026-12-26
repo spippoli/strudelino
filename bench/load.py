@@ -33,14 +33,27 @@ class Bench:
     def __init__(self, d):
         self.d, self.wrong = d, []
 
+    def drums(self, *sounds, secs=0.8):
+        """The average load while these drums sound, each hit five times a second: a hit ends just before the next."""
+        d = self.d
+        at = d.ticks(0.35)
+        r = self.measured([note(at + 800 * k, 0, 0, 0.03, 0, s, **SILENT) for k in range(9) for s in sounds], at, " ".join(sounds), secs, 1.8)
+        d.wait(3.5 if "cr" in sounds else 1)   # (the last ones ring on)
+        return r
+
     def measure(self, notes, name="", secs=0.8):
         """The average load while these notes sound: a list of controls, one for each."""
         d = self.d
         at = d.ticks(0.35)
         long = secs + 0.9
-        d.play([note(at, c.get("pitch", 45 + k), long, c.get("gain", 0.03), c.get("part", 1), c.get("sound", "sawtooth"),
+        return self.measured([note(at, c.get("pitch", 45 + k), long, c.get("gain", 0.03), c.get("part", 1), c.get("sound", "sawtooth"),
                      **{**SILENT, "attack": 0.01, "sustain": 1, "release": 0.01,
-                        **{n: v for n, v in c.items() if n not in ("pitch", "gain", "part", "sound")}}) for k, c in enumerate(notes)])
+                        **{n: v for n, v in c.items() if n not in ("pitch", "gain", "part", "sound")}}) for k, c in enumerate(notes)],
+                             at, name, secs, long)
+
+    def measured(self, notes, at, name, secs, long):
+        d = self.d
+        d.play(notes)
         while d.ticks(0) < at + 1200:    # (0.3 s after the first: the attack and what turns are over)
             d.wait(0.02)
         before = d.load()
@@ -129,6 +142,15 @@ def costs(b):
     clean, fuzzed = (b.measure([{**c, **f} for c in parts], "fuzz")["avg"] for f in ({}, {"fuzz": 0.5}))
     # (its notes no longer have their own way into the mix)
     row("fuzz on a Part, all of it", (fuzzed - clean) / 4 + mix, ("FUZZ", 1), ("TWICE", 1), ("CLIP", 1))
+    # (each drum has one voice)
+    kick, kicks, snare, clap = (b.drums(*s)["avg"] for s in (["ht"], ["bd", "lt", "mt", "ht"], ["ht", "sd"], ["ht", "cp"]))
+    one = (kicks - kick) / 3
+    row("bd or a tom, all of it", one, ("KICK", 1), ("HIT", 1), ("ONCE", 1))
+    row("sd or rim", snare - kick, ("SNARE", 1), ("HIT", 1), ("ONCE", 1))
+    row("cp", clap - kick, ("CLAP", 1), ("HIT", 1), ("ONCE", 1))
+    row("the drum Part", kick - idle - one - mix, ("DRUMS", 1))
+    metal, metals = (b.drums(*s)["avg"] for s in (["rd"], ["oh", "cr", "rd"]))
+    row("a hat or a cymbal", (metals - metal) / 2, ("METAL", 1), ("HIT", 1))
     d.switch("one_core", 2)
     d.wait(0.1)
     wide = {"sound": "supersaw", "unison": 2}

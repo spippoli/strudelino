@@ -102,6 +102,8 @@ interface Sent {
   pitch: number;
   /** its number in the protocol */
   sound: number;
+  part: number;
+  duration: number;
   /** the bytes of its controls */
   controls: number[];
 }
@@ -111,7 +113,7 @@ function sent(device: Simulator, from: number, since = 0): Sent[] {
     .filter((t) => t.from === from && t.at >= since && t.data[0] === 0xf0 && t.data[3] === 0x10)
     .flatMap((t) => readBundle(t.data).notes.map((n) => {
       const now = t.at * TICKS_PER_MS;
-      return { sentAt: t.at, time: now + ((((n.time - now) % 16384) + 16384) % 16384), pitch: n.pitch / 128, sound: n.sound, controls: n.controls };
+      return { sentAt: t.at, time: now + ((((n.time - now) % 16384) + 16384) % 16384), pitch: n.pitch / 128, sound: n.sound, part: n.part, duration: n.duration, controls: n.controls };
     }));
 }
 
@@ -562,6 +564,39 @@ test("the guide's examples of FM play on the FM Engine", async () => {
       assert.ok(notes.length >= 1, `${code}: ${notes.length} notes`);
       const fms = notes.filter((n) => n.controls.some((b, i) => i % 3 === 0 && b === CONTROL_IDS.fm!.id));
       assert.equal(fms.length, notes.length, code);
+      assert.ok(recording.rms(recording.read(file).x) > 0.003, `${code}: it sounds`);
+      assert.equal(await s.evalError(), undefined, code);
+    }
+    assert.deepEqual(await s.problems(), []);
+    assert.deepEqual(s.errors, []);
+  } finally {
+    await device.stop();
+  }
+});
+
+test("the guide's drums reach the drum Part, and take no Part of the synths", async () => {
+  const guide = readFileSync(new URL('../../docs/usage.md', import.meta.url), 'utf8');
+  const section = guide.split('### Drums')[1]!.split('\n## ')[0]!;
+  const examples = [...section.matchAll(/```js\n([^]*?)```/g)].flatMap(([, code]) => code!.trim().split('\n'));
+  assert.ok(examples.length >= 4, `${examples.length} examples`);
+  const device = new Simulator();
+  const file = scratch();
+  try {
+    const s = await strudel(device);
+    await s.evaluate(`${LOAD}${A2}.lino()`);
+    await s.connected();
+    for (const code of examples) {
+      await s.evaluate(`${LOAD}${code}\n$: note("a1*4").s("saw").gain(0).lino()`);
+      await wait(1000); // (notes already sent before the evaluation)
+      const from = device.time;
+      await device.record(file);
+      await wait(2300); // (more than a cycle, of 2 s)
+      await device.stopRecording();
+      const notes = sent(device, s.index, from);
+      const drums = notes.filter((n) => n.part === 0);
+      assert.ok(drums.length >= 4, `${code}: ${drums.length} hits`);
+      assert.deepEqual([...new Set(notes.filter((n) => n.part).map((n) => n.part))], [1], code);
+      assert.equal(drums.every((n) => n.duration === 0), !code.includes('clip'), code);
       assert.ok(recording.rms(recording.read(file).x) > 0.003, `${code}: it sounds`);
       assert.equal(await s.evalError(), undefined, code);
     }

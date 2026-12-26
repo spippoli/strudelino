@@ -16,6 +16,7 @@ LEVEL_SPREAD = 1.0                                 # between the notes of one so
 SLOPES = {"white": 0, "pink": -3, "brown": -6}     # of the noises, in dB an octave
 SLOPE_OFF = 0.3                                    # how far from it a noise may be
 BAND_OFF = 1.5                                     # and one of its octaves from the straight line
+DRUM_LEVEL_OFF = 1.0                               # how far a drum loop may be from the prototype's level
 SAME = -60                                         # a render this close to the approved one has not changed
 
 

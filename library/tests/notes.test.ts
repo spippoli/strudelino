@@ -57,10 +57,13 @@ test("the Synth's sounds, with Strudel's short aliases, and triangle without s",
   assert.deepEqual(sound({ s: 'white' }), { sound: 'white', pitch: 36, gain: 0.8 }, 'a noise needs no note');
 });
 
-test('any other sound is left out and named, and those of the first release are planned', () => {
-  for (const s of ['hh', 'bd', 'rd']) assert.deepEqual(sound({ note: 'a2', s }), { missing: s, planned: true });
-  assert.deepEqual(sound({ note: 'a2', s: 'BD' }), { missing: 'BD', planned: true }, 'named as it was written');
-  for (const s of ['gm_piano', 'crackle', 'constructor']) assert.deepEqual(sound({ note: 'a2', s }), { missing: s, planned: false });
+test('the drums, whose note, freq and octave count for nothing', () => {
+  for (const s of ['bd', 'sd', 'hh', 'oh', 'cp', 'rim', 'lt', 'mt', 'ht', 'cr', 'rd']) assert.deepEqual(sound({ s, gain: 0.5 }), { sound: s, pitch: 0, gain: 0.5 });
+  assert.deepEqual(sound({ s: 'BD', note: 'not one', octave: 'x', fmi: 3 }), { sound: 'bd', pitch: 0, gain: 0.8 });
+});
+
+test('any other sound is left out and named as it was written', () => {
+  for (const s of ['gm_piano', 'crackle', 'constructor', 'Perc']) assert.deepEqual(sound({ note: 'a2', s }), { missing: s });
 });
 
 test('a note that is not one is left out and named', () => {

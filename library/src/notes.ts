@@ -12,16 +12,18 @@ export interface Sound {
   gain: number;
 }
 
-/** A note the Device leaves out: a sound it lacks, `planned` if it will have it, or a value that is not a number or a note. */
-export type Left = { missing: string; planned: boolean } | { invalid: string };
+/** A note the Device leaves out: a sound it lacks, or a value that is not a number or a note. */
+export type Left = { missing: string } | { invalid: string };
 
-/** The names of the sounds in Strudel, its short aliases too, and in protocol.ts. To play one more: out of PLANNED. */
+/** The names of the sounds in Strudel, its short aliases too, and in protocol.ts. */
 const SOUNDS = new Map<string, SoundName>(Object.entries({
   sawtooth: 'sawtooth', saw: 'sawtooth', supersaw: 'supersaw', triangle: 'triangle', tri: 'triangle',
   square: 'square', sqr: 'square', sine: 'sine', sin: 'sine', pulse: 'pulse', white: 'white', pink: 'pink', brown: 'brown',
+  bd: 'bd', sd: 'sd', hh: 'hh', oh: 'oh', cp: 'cp', rim: 'rim', lt: 'lt', mt: 'mt', ht: 'ht', cr: 'cr', rd: 'rd',
 }));
-/** Sounds the Device will play (docs/spec/first-release.md, section 1), but does not yet. */
-const PLANNED = new Set('bd sd hh oh cp rim lt mt ht cr rd'.split(' '));
+/** The drums, which play on a Part of their own. */
+const DRUMS = new Set<string>('bd sd hh oh cp rim lt mt ht cr rd'.split(' '));
+export const isDrum = (sound: SoundName) => DRUMS.has(sound);
 const NOISES = new Set<SoundName>(['white', 'pink', 'brown']); // without a pitch that fm could move, as in Strudel
 const DEFAULT_SOUND = 'triangle'; // Strudel's, when a note has no s
 const DEFAULT_NOTE = 36; // Strudel's synths, when a note has neither note nor freq
@@ -43,19 +45,19 @@ export function sound(value: Record<string, unknown>, curve: Curve = linear): So
   const s = String(value.s ?? DEFAULT_SOUND);
   const name = s.toLowerCase(); // Strudel finds a sound in capitals too
   let kind = SOUNDS.get(name);
-  if (!kind) return { missing: s, planned: PLANNED.has(name) };
-  if (Number(value.fmi) && !NOISES.has(kind)) kind = 'fm'; // (whatever its sound: controls.ts says so)
+  if (!kind) return { missing: s };
+  const drum = isDrum(kind); // (without note, freq and octave: controls.ts says so)
+  if (Number(value.fmi) && !NOISES.has(kind) && !drum) kind = 'fm'; // (whatever its sound: controls.ts says so)
   let pitch: number | undefined;
-  const { note, freq } = value;
+  const { note, freq, octave } = drum ? { note: 0, freq: undefined, octave: 0 } : value;
   if (typeof note === 'string') pitch = midi(note);
   else if (typeof note === 'number') pitch = note;
   else if (typeof freq === 'number' && freq > 0) pitch = 69 + 12 * Math.log2(freq / 440);
   else if (note === undefined && freq === undefined) pitch = DEFAULT_NOTE;
   if (pitch === undefined || !Number.isFinite(pitch)) return { invalid: String(note ?? freq) };
-  for (const name of ['octave', 'gain', 'velocity'] as const) {
-    if (!Number.isFinite(number(value[name], 0))) return { invalid: String(value[name]) };
+  for (const v of [octave, value.gain, value.velocity]) {
+    if (!Number.isFinite(number(v, 0))) return { invalid: String(v) };
   }
-  const octave = number(value.octave, 0);
   const gain = curve(number(value.gain, 0.8)) * curve(number(value.velocity, 1));
-  return { sound: kind, pitch: Math.min(HIGHEST, Math.max(0, pitch + 12 * octave)), gain: Math.max(0, gain) };
+  return { sound: kind, pitch: Math.min(HIGHEST, Math.max(0, pitch + 12 * number(octave, 0))), gain: Math.max(0, gain) };
 }

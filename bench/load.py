@@ -33,11 +33,11 @@ class Bench:
     def __init__(self, d):
         self.d, self.wrong = d, []
 
-    def drums(self, *sounds, secs=0.8):
-        """The average load while these drums sound, each hit five times a second: a hit ends just before the next."""
+    def drums(self, *sounds, secs=0.8, **more):
+        """The average load while these drums sound, each hit five times a second: a hit ends just before the next. more: controls."""
         d = self.d
         at = d.ticks(0.35)
-        r = self.measured([note(at + 800 * k, 0, 0, 0.03, 0, s, **SILENT) for k in range(9) for s in sounds], at, " ".join(sounds), secs, 1.8)
+        r = self.measured([note(at + 800 * k, 0, 0, 0.03, 0, s, **SILENT, **more) for k in range(9) for s in sounds], at, " ".join(sounds), secs, 1.8)
         d.wait(3.5 if "cr" in sounds else 1)   # (the last ones ring on)
         return r
 
@@ -151,6 +151,9 @@ def costs(b):
     row("the drum Part", kick - idle - one - mix, ("DRUMS", 1))
     metal, metals = (b.drums(*s)["avg"] for s in (["rd"], ["oh", "cr", "rd"]))
     row("a hat or a cymbal", (metals - metal) / 2, ("METAL", 1), ("HIT", 1))
+    for name, amount, cost in (("hpf", 300, "HIT_HIGHPASS"), ("distort", 1, "HIT_DISTORT")):
+        row(f"{name} on a bd or a tom", (b.drums("bd", "lt", "mt", "ht", **{name: amount})["avg"] - kicks) / 4, (cost, 2))
+        row(f"{name} on a hat or a cymbal", (b.drums("oh", "cr", "rd", **{name: amount})["avg"] - metals) / 3, (cost, 1))
     d.switch("one_core", 2)
     d.wait(0.1)
     wide = {"sound": "supersaw", "unison": 2}

@@ -635,6 +635,9 @@ belongs to the Part: its pan, sends and ducking then come from the Part, not fro
   as long as it says. `duration` ends the hit with a fade of 10 ms, if that comes first.
 - `gain` 1 is a drum struck as hard as it goes. A softer hit is not only quieter: it is duller too, as each drum says.
 - `gain`, `postgain` and `pan` act before one gentle saturation of the whole drum Part, on each side.
+- `hpf`, then `distort` and `shape`, then `postgain`, `pan`, `delay` and `room` are each hit's own. `hpf` is at the default resonance.
+- A drum goes into `distort` as loud as a sample in Strudel, about 1 at `gain` 1. **The volume is kept** here too: from `distort` 0 to 3 a hit
+  has the energy that it has without, within 2.2 dB. As it falls below 1/8 the output fades with it.
 - `attack`, `sustain`, `release`, `pitch` and the controls whose Engines leave D out are ignored.
 
 `delaytime`, `delayfeedback` and `roomsize` belong to the single delay and reverb

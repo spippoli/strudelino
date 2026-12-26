@@ -40,7 +40,7 @@ def song(supersaws=True):
         *(note(60 * k, 50 + k, 0.05, 0.3, part=3, sound="square", distort=1, hpf=300, fuzz=0.3, pan=0.8) for k in range(10)),
         *(note(125 * k, 72 - k, 0.1, 0.3, part=4, sound=s, bpf=900, vib=5, ftype=1, lpf=3000) for k, s in
           enumerate(("sine", "triangle", "pulse", "pink", "white", "sawtooth"))),
-        *(hit(100 * k, s, 0.4, pan=0.2 + 0.1 * (k % 3)) for k, s in enumerate(("bd", "oh", "sd", "hh", "cp", "rim", "cr")))], key=lambda n: n[0])
+        *(hit(100 * k, s, 0.4, pan=0.2 + 0.1 * (k % 3), hpf=80, distort=1, delay=0.3) for k, s in enumerate(("bd", "oh", "sd", "hh", "cp", "rim", "cr")))], key=lambda n: n[0])
 
 
 class SoundAsOne(unittest.TestCase):
@@ -136,8 +136,8 @@ class Failure(unittest.TestCase):
         notes = sorted([n for n in song() if n[0] < 700] + turning, key=lambda n: n[0])
         whole, _ = record("exact", notes, 800, (FREE,))
         first, where = RATE * START_MS // 1000, set()
-        for ms in (300, 306, 420):
-            for n in (*range(1, 40), *range(40, 170, 6)):
+        for ms, all_of in ((300, 40), (306, 40), (420, 120)):   # (every step of a block, at one time)
+            for n in (*range(1, all_of), *range(all_of, 170, 6)):
                 with self.subTest(ms=ms, step=n):
                     x, out = record("exact_fails", notes, 800, (FREE,), during=[(ms, f"core2 fault {n}")], end=("core2_failed",))
                     at, what = re.search(r"failed (\d+) (\w+)", out).groups()
@@ -145,7 +145,7 @@ class Failure(unittest.TestCase):
                     self.assertGreater(end, RATE * ms // 1000)
                     self.assertTrue(all(p[:end] == q[:end] for p, q in zip(x, whole)), f"the block at {at} is not whole")
                     where.add(what)
-        self.assertEqual(where, {"voices", "fuzzes"})
+        self.assertEqual(where, {"voices", "fuzzes", "effects"})
 
     def test_in_the_middle_of_the_fuzzes(self):
         # two Parts with a fuzz and one note each: the second core has one voice and one fuzz, and refuses the fuzz

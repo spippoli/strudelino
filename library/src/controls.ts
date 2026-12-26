@@ -92,6 +92,11 @@ const PLAYED: readonly Rule[] = [
     },
   },
   {
+    from: ['hcutoff'], // (a drum's has no resonance of its own)
+    to: ([hcutoff]) => (hcutoff !== undefined && hcutoff > 0 ? { hpf: Math.min(hcutoff, HIGHEST_CUTOFF) } : undefined),
+    drums: 'only',
+  },
+  {
     from: ['bandf', 'bandq'],
     to: ([bandf, bandq]) => {
       if (bandf === undefined) return undefined;
@@ -131,6 +136,7 @@ const PLAYED: readonly Rule[] = [
       return sent;
     },
     kind: { name: 'distorttype', of: 'distort', played: ['scurve', 0] },
+    drums: 'too',
   },
   {
     from: ['pw'], // (Strudel's goes from -1 to 1, and the pulse of a negative one is the other upside down: it sounds the same)
@@ -182,6 +188,7 @@ const PLAYED: readonly Rule[] = [
       if (!(send > 0 && seconds > 0 && delayfeedback > 0)) return undefined;
       return { delay: send, delaytime: seconds, ...(delayfeedback !== 0.5 && { delayfeedback: Math.min(0.98, delayfeedback) }) };
     },
+    drums: 'too',
   },
   {
     from: ['room', 'roomsize', 'size'], // (Strudel's room("a:b") sets size. Its gain curve does not touch the send)
@@ -189,6 +196,7 @@ const PLAYED: readonly Rule[] = [
       const seconds = roomsize ?? size ?? 2;
       return room > 0 ? { room, ...(seconds !== 2 && { roomsize: seconds }) } : undefined;
     },
+    drums: 'too',
   },
 ];
 
@@ -306,7 +314,7 @@ export function controls(value: Record<string, unknown>, curve: Curve = linear, 
     for (const key of [...PITCH, ...RULED]) {
       if (value[key] === undefined || value[key] === null || has.has(key)) continue;
       const name = RENAMED.get(key) ?? key;
-      messages.push({ key: `drums ${name}`, message: `The Device does not play ${name} on drums: the hits play without it.` });
+      messages.push({ key: `drums ${name}`, message: `The Device does not play ${name} on drums: the hits play without it.${key === 'fuzz' ? ' Use distort, which each hit has for itself.' : ''}` });
     }
     const bank = value.bank;
     const kit = KITS.indexOf(String(bank ?? KITS[0]).toLowerCase()); // (Strudel finds a bank in capitals too)

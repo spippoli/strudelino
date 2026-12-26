@@ -351,8 +351,11 @@ test('a drum has its own envelope, level and pan, and names what it does not pla
     'The Device does not play n: the notes play without it.',
   ]);
   assert.deepEqual(drum({ attack: 0.1, cutoff: 500, fmi: 3, fuzz: 0.5, unison: 3 }).controls, {});
-  assert.deepEqual(messages({ attack: 0.1, cutoff: 500, fmi: 3, fuzz: 0.5, unison: 3 }),
-    ['attack', 'lpf', 'unison', 'fm', 'fuzz'].map((name) => `The Device does not play ${name} on drums: the hits play without it.`));
+  assert.deepEqual(messages({ attack: 0.1, cutoff: 500, bandf: 300, hresonance: 5, fmi: 3, unison: 3 }),
+    ['attack', 'lpf', 'hpq', 'bpf', 'unison', 'fm'].map((name) => `The Device does not play ${name} on drums: the hits play without it.`));
+  assert.deepEqual(messages({ fuzz: 0.5 }), ['The Device does not play fuzz on drums: the hits play without it. Use distort, which each hit has for itself.']);
+  assert.deepEqual(drum({ hcutoff: 300, distort: 2, distortvol: 0.5, delay: 0.5, delaytime: 0.2, room: 0.3 }),
+    { controls: { hpf: 300, distort: 2, distortvol: 0.5, delay: 0.5, delaytime: 0.2, room: 0.3 }, messages: [] });
   assert.deepEqual(messages({ bank: 'RolandTR909' }), ['The Device has no Kit "RolandTR909": its drums play with techno.']);
   for (const [bank, kit] of [['Techno', {}], ['trance', { kit: 1 }], ['Garage', { kit: 2 }], ['punk', { kit: 3 }]] as const) {
     assert.deepEqual(drum({ bank }), { controls: kit, messages: [] });
@@ -369,7 +372,11 @@ test('a send to the reverb goes with its size, unless it is 2, and the gain curv
 });
 
 // The values a pattern gives, and the example of protocol/examples.json that they become.
-const EXAMPLES: [string, Record<string, unknown>][] = [
+const DRUMS = 'a distorted kick, a hat through the high-pass, a clap into the delay and the reverb';
+const EXAMPLES: [string, Record<string, unknown>, number?][] = [
+  [DRUMS, { distort: 2, distortvol: 0.5 }],
+  [DRUMS, { hcutoff: 6000, shape: 0.5 }, 1],
+  [DRUMS, { bank: 'trance', delay: 0.5, delaytime: 0.375, delayfeedback: 0.25, room: 0.25, size: 4 }, 2],
   ['a slow start to the left, as attack, release and pan of a pattern give it', { attack: 0.1, release: 0.3, pan: 0.2 }],
   ['postgain, and pan at the centre, which is not the same as no pan', { postgain: 0.5, pan: 0.5 }],
   ['a supersaw with its oscillator controls and drift; pulse width', { unison: 7, detune: 0.3, spread: 0.8, drift: 10 }],
@@ -400,11 +407,11 @@ const EXAMPLES: [string, Record<string, unknown>][] = [
   ['a fuzz whose Part goes into the delay, with 3/16 of a cycle of 2 s', { fuzz: 0.5, delay: 0.25 }],
 ];
 const { examples } = JSON.parse(readFileSync(new URL('../../protocol/examples.json', import.meta.url), 'utf8'));
-for (const [name, value] of EXAMPLES) {
+for (const [name, value, record = 0] of EXAMPLES) {
   test(`${JSON.stringify(value)} becomes the shared example: ${name}`, () => {
     const example = examples.find((e: { name: string }) => e.name === name);
     assert.ok(example, 'the example exists');
-    const [{ sound, controls: want }] = example.meaning.records;
+    const { sound, controls: want } = example.meaning.records[record];
     // (in the numbers that travel: a kind has its limits)
     const sent = (c: Record<string, number>) => Object.fromEntries(
       Object.entries(c).map(([name, v]) => [name, protocol.KINDS[protocol.CONTROLS[name]!.kind](v)]));

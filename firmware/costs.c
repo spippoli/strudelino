@@ -31,6 +31,8 @@
     X(METAL, 150, ESTIMATED)      /* hh, oh, cr and rd */ \
     X(HIT, 40, ESTIMATED)         /* and of every one, the envelope of decay and clip */ \
     X(ONCE, 80, ESTIMATED)        /* back from twice the rate: not the metal ones */ \
+    X(HIT_HIGHPASS, 50, ESTIMATED)   /* hpf on a drum, at its own rate: twice this for those at 2x (as the next: issue 9) */ \
+    X(HIT_DISTORT, 50, ESTIMATED)    /* and distort */ \
     X(DRUMS, 100, ESTIMATED)      /* the drum Part's saturation, on both sides (1.0 there) */ \
     X(SIDES, 50, MEASURED)        /* a supersaw's second side, without its filters: the same for any unison */ \
     X(SLIDE, 30, MEASURED)        /* penv: the pitch's shorter lines */ \
@@ -94,11 +96,12 @@ static const uint16_t wave_cost[WAVES] = {
     [W_PULSE] = COST_PULSE, [W_SINE] = COST_SINE, [W_FM] = COST_FM, [W_WHITE] = COST_WHITE, [W_PINK] = COST_PINK, [W_BROWN] = COST_BROWN,
 };
 
-static uint32_t drum_cost(uint8_t wave)   /* a hit's, without its way into the mix */
+static uint32_t drum_cost(uint8_t wave, int high, int dirt)   /* a hit's, without its way into the mix */
 {
     static const uint16_t models[] = {[D_KICK] = COST_KICK, [D_SNARE] = COST_SNARE, [D_CLAP] = COST_CLAP, [D_METAL] = COST_METAL};
     const struct drum_sound *s = drum_of(wave);
-    return models[s->model] + COST_HIT + (drum_rate(s) == 2u ? COST_ONCE : 0u);
+    return models[s->model] + COST_HIT + (drum_rate(s) == 2u ? COST_ONCE : 0u) +
+           drum_rate(s) * ((high ? COST_HIT_HIGHPASS : 0u) + (dirt ? COST_HIT_DISTORT : 0u));
 }
 
 /* A voice's cost without its way into the mix or the fuzz, which it may share. wide: in stereo. For the main loop. */

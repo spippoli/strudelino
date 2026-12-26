@@ -215,6 +215,37 @@ test('what turns an orbit down goes with the notes, at its time, and a stop drop
   assert.deepEqual(fake.bundles().slice(1).map((b) => [b.ducks.length, b.releases]), [[0, 1]]);
 });
 
+const ROW = { row: 0, empty: false, soundOnly: false, group: 0, groups: 1, position: 0, name: 'lpf', block: 'bass', value: '1' };
+
+test('rows go at most 40 a second in all, and leave the notes their room', async (t) => {
+  const { fake, device, page, warned } = await playing(t);
+  const went = () => Array.from({ length: 100 }, () => device.row(ROW)).filter(Boolean).length;
+  assert.equal(went(), 40);
+  assert.equal(fake.frames(0x20).length, 40);
+  for (let i = 0; i < 55; i++) {
+    device.play({ at: 500, part: 1, sound: 'sawtooth', pitch: 45, duration: 0.25, gain: 0.8 });
+    await pass();
+  }
+  assert.equal(fake.bundles().length, 55);
+  page.now += 500;
+  assert.equal(went(), 0);
+  page.now += 500;
+  assert.equal(went(), 40, 'a second later');
+  assert.deepEqual(warned, []);
+});
+
+test('the page learns when it has the Device, once for each session, and then its rows arrive', async (t) => {
+  let connected = 0;
+  let row: (() => boolean) | undefined;
+  const { fake, device } = await playing(t, { hands: { connected: () => (connected++, row?.()) } });
+  row = () => device.row(ROW);
+  assert.equal(connected, 1);
+  fake.ask(0, 1);
+  await settle();
+  assert.equal(connected, 2);
+  assert.equal(fake.frames(0x20).length, 1);
+});
+
 test('notes that do not fit in one frame go in several, each at most 240 bytes', async (t) => {
   const { fake, device } = await playing(t);
   for (let i = 0; i < 40; i++) device.play({ at: 500 + i, part: 1, sound: 'sawtooth', pitch: 45, duration: 0.25, gain: 0.5 });

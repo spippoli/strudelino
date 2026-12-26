@@ -241,4 +241,21 @@ test('knobs keep their sliders when the code changes, and SELECT and HOME change
     assert.deepEqual(await cutoffs(), { d: 508, e: 512, a: 516, c: 500, b: 500 });
   });
 });
+
+test("the Device's screen shows the sliders of the page in control, as they turn", () => playing(`const cut = slider(500, 0, 1000), half = 500
+bass: note("a1*8").s("sawtooth").lpf(slider(800, 0, 1600)).gain(slider(.5)).lino()
+$: s("bd*4").room(slider(half, 0, 1000)).lino()
+$: note("a3*2").s("square").pan(slider(0.5, 0, 1)).lino()`, async (s) => {
+  assert.deepEqual(await s.device.rows(), ['1/2', 'slider|cut||500|8192', 'slider|lpf|bass|800|8192', 'slider|gain|bass|.5|8192', 'sound|room|bd|500|8192']);
+  await s.turn(2, 3, 260);
+  const [, , lit] = await s.device.rows();
+  assert.match(lit!, /^slider lit\|lpf\|bass\|8\d\d\|/);
+  assert.equal(lit!.split('|')[3], (await s.sliders())[1]!.text);
+  await s.turn(4, -2, 260);
+  assert.match((await s.device.rows())[4]!, /^sound lit\|room\|bd\|49\d/);
+  await s.turn('SELECT', 1);
+  assert.deepEqual(await s.device.rows(), ['2/2', 'slider|pan|square|0.5|8192', 'empty||||0', 'empty||||0', 'empty||||0']);
+  const rows = s.device.traffic.filter((t) => t.data[3] === 0x20);
+  assert.ok(rows.length < 40, `${rows.length} rows sent`);
+}));
 });

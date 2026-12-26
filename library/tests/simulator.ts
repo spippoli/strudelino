@@ -149,6 +149,13 @@ export class Simulator {
     return this.queue(() => this.command(`turn ${TURNED[encoder]} ${clicks}`, (line) => line === 'ok'));
   }
 
+  /** What the four rows of the screen hold: "slider|lpf|bass|800|3277", or "sound" for SOUND ONLY, or "empty". "slider lit" while its knob
+   * turns. Before them, the group. */
+  async rows() {
+    const [screen, ...rows] = await this.queue(() => this.command('expect rows', (line) => line === 'ok'));
+    return [screen!.split(' ').at(-1)!, ...rows.map((row) => row.replace(/^row \d /, ''))];
+  }
+
   /** Holds these buttons, and lets go of the others. */
   hold(...buttons: Button[]) {
     return this.queue(() => this.command(`buttons ${buttons.reduce((mask, b) => mask | (1 << PRESSED.indexOf(b)), 0)}`, (line) => line === 'ok'));

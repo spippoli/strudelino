@@ -21,6 +21,8 @@ const TICKS_PER_MS = 4;
 export const FIXED_LATENCY_MS = 3.5;
 /** Frames to the Device in any second, at most: on Linux, more than the Device reads are lost (section 10). */
 export const FRAMES_A_SECOND = 100;
+/** Slider rows in any second, at most: the notes and the knobs keep the rest. */
+export const ROWS_A_SECOND = 40;
 /** A Device that has said nothing for this long has let the page go (section 5). */
 const QUIET_MS = 5000;
 const DEFAULT_GAIN = protocol.KINDS.gain(0.8);
@@ -98,6 +100,8 @@ export interface Device {
   settings(at: number, controls: Record<string, number>): void;
   /** Turns an orbit down on the Device at `at`: it travels with the notes. */
   duck(at: number, duck: Duck): void;
+  /** One of the screen's rows. false: too many frames went in the last second, and it is to be tried again. */
+  row(row: protocol.Row): boolean;
   /** On stop: the Device forgets its waiting notes and releases the others, at once. Notes not yet sent are dropped. */
   release(): void;
 }
@@ -139,6 +143,7 @@ export function connect(options: Options): Device {
   let seq = 0;
   let pending: (Timed | { at: number; settings: Record<string, number> } | { at: number; duck: Duck })[] = [];
   const sentAt: number[] = []; // when the frames of the last second went
+  const rowsAt: number[] = []; // and which of them were slider rows
   const warn = options.warn ?? ((_key: string, message: string) => log(message));
 
   /** A port that has gone may throw before Chrome says so: what was sent is lost, and statechange follows. */
@@ -175,6 +180,7 @@ export function connect(options: Options): Device {
       log(mismatch);
       return;
     }
+    let begins = false;
     if (w.session !== session) return; // (a compatible hello always takes the session: not ours, a stale welcome)
     if (state !== 'connected') {
       state = 'connected';
@@ -183,9 +189,11 @@ export function connect(options: Options): Device {
       seq = 0;
       counted = undefined;
       front.begins(w.encoders);
+      begins = true;
     }
     clock.question({ ...w, roundtrip: null }, arrived);
     reply(w.question, arrived); // (also the welcome to another page's hello of another protocol: this page keeps the session)
+    if (begins) options.hands?.connected?.();
   }
 
   function question(q: protocol.Question, arrived: number) {
@@ -373,6 +381,15 @@ export function connect(options: Options): Device {
     },
     duck(at, duck) {
       if (state === 'connected') wait({ at, duck });
+    },
+    row(row) {
+      if (state !== 'connected') return true; // (the next welcome asks for them all)
+      const t = now();
+      while (rowsAt.length && t - rowsAt[0]! >= 1000) rowsAt.shift();
+      if (rowsAt.length >= ROWS_A_SECOND || !room()) return false;
+      rowsAt.push(t);
+      send(protocol.row(session, row));
+      return true;
     },
     release() {
       pending = [];

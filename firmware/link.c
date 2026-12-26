@@ -33,6 +33,7 @@ static int notes_wait(uint32_t clock, int at_once, uint32_t part, uint8_t wave, 
 static int settings_wait(uint32_t clock, int at_once, const struct controls *c);
 static int duck_wait(uint32_t clock, int at_once, uint32_t orbit, float attack, float depth);
 static void notes_release(void);
+static int row_read(const uint8_t *p, const uint8_t *end);   /* screen.c's */
 static void lowpass_knob(uint32_t binding, float hz);   /* lowpass.c's */
 static uint32_t cores_working(void);     /* cores.c's */
 static uint32_t voices_dropped(void), late_blocks(void);   /* late.c's */
@@ -260,7 +261,7 @@ static uint8_t answered, welcome_waits;  /* the last question has its answer; it
                                           * next question at once */
 static uint32_t roundtrip = NONE;        /* of the last question, for the next */
 static uint32_t counters[COUNTERS], damaged_seen, full_seen, status_sent[COUNTERS], cores_sent, status_ms;
-static uint8_t mismatch;                 /* the last hello's protocol: which side to update (shown in stage 4) */
+static uint8_t mismatch;                 /* the last hello's protocol: which side to update (screen.c) */
 static uint32_t seq_next;                /* the seq the next bundle should have; NONE: the first after a welcome */
 
 static void firmware_version(void)
@@ -531,7 +532,9 @@ static void act(const struct frame *f)
             counters[C_REFUSED]++;
         else if (type == T_BUNDLE)
             bundle(p, n);
-        break;                           /* (slider rows, page state, keys sounds: later stages) */
+        else if (type == T_SLIDER_ROW)
+            counters[C_DAMAGED] += (uint32_t)!row_read(p + 3, p + n);
+        break;                           /* (page state, keys sounds: later stages) */
     }
 }
 
@@ -552,6 +555,7 @@ static void link_poll(void)
     if (usb != usb_seen) {
         usb_seen = usb;                  /* a new connection, or none: the page is gone */
         session_end();
+        mismatch = MISMATCH_NONE;
     }
     counters[C_DAMAGED] += d - damaged_seen, damaged_seen = d;
     counters[C_FULL] += full - full_seen, full_seen = full;
@@ -582,6 +586,7 @@ static char notes_kept[64][512];
 static uint32_t notes_n;
 static int record_start(const char *path, int bytes, int usb);
 static void record_stop(void);
+static int screen_host_cmd(const char *what);
 
 static void note_read(uint32_t part, uint32_t time, uint32_t sound, uint32_t pitch, uint32_t duration,
                       const uint8_t *controls, uint32_t n)
@@ -635,6 +640,9 @@ static void note_read(uint32_t part, uint32_t time, uint32_t sound, uint32_t pit
  *                      interrupt comes in the middle of a pass, then "ok". 0, as at the start: none
  *   pass_every MS      from now on the main loop comes round every MS only, as when the screen keeps it that long, then "ok".
  *                      0, as at the start: always
+ *   rows               what the screen holds: "screen WHICH group N/OF", then for each row "row K KIND|NAME|BLOCK|VALUE|POSITION",
+ *                      KIND "slider", "sound" for SOUND ONLY or "empty", with " lit" while its knob turns, then "ok"
+ *   drawn              "drawn AREAS PIXELS": what was sent to the screen since the last time, then "ok"
  *   canvas             fails if a drawing since the start was taller than the canvas, else "ok"
  *   panic              app_panic, as before an update writes the flash, then "ok"
  *   queue HEX          a frame, F0 to F7 in hex without spaces, as the platform's own SysEx queue would hand it to the
@@ -689,7 +697,7 @@ int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, c
             printf("FAIL record: cannot write %s\n", value);
             return 1;
         }
-    } else if (!notes_host_cmd(what, value, more))
+    } else if (!screen_host_cmd(what) && !notes_host_cmd(what, value, more))
         return 0;
     printf("ok\n");
     return 1;

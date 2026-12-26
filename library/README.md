@@ -37,7 +37,8 @@ Without a Device, Strudel's log says why the Block is silent. The other Blocks p
 
 KNOB 1 to 4 of the Device turn the `slider()`s of the code, four at a time: the number, the control on the screen and the sound
 follow at once, and Ctrl+Z takes back a whole turn (`sliders.ts`, `knobs.ts`). Each knob keeps its slider when the code
-changes, SELECT goes to the next four and HOME to the first (`bindings.ts`). If Strudel changes something that this needs, the log
+changes, SELECT goes to the next four and HOME to the first (`bindings.ts`). The Device's screen shows the four sliders under its knobs, with their names,
+Blocks and values from the code (`rows.ts`, `code.ts`). If Strudel changes something that this needs, the log
 says so and the notes still play. Tested with the firmware in the simulator only.
 
 Each Block with a label, such as `bass:`, plays on one of the Device's four synth Parts, and Blocks without a label share

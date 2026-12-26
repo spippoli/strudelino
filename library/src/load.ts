@@ -10,6 +10,8 @@ import { Knobs } from './knobs.ts';
 import { isDrum, sound } from './notes.ts';
 import { Output } from './output.ts';
 import { byHand, type Line, name, Parts, PARTS, type Place } from './parts.ts';
+import type { Row } from './protocol.ts';
+import { Rows } from './rows.ts';
 import { SLIDER_NEEDS, type SliderPage, Sliders } from './sliders.ts';
 
 /** The parts of Strudel's page that the Library uses. They are not a versioned API: `load` checks them first. */
@@ -195,8 +197,8 @@ export function load(
 
   for (const name of OURS) Object.assign(page, page.registerControl(name)); // (Strudel's own controls are functions of the page too)
 
-  const knobs = turnSliders(global as SliderPage, version, (message) => page.logger(`[lino] ${message}`));
-  const found = device(page, warn, {
+  const knobs = turnSliders(global as SliderPage, version, (message) => page.logger(`[lino] ${message}`), (row) => found.row(row));
+  const found: Device = device(page, warn, {
     turned(encoder, clicks, at) {
       const k = ENCODERS.indexOf(encoder);
       if (k < KNOBS) knobs.turned(k, clicks, at);
@@ -205,6 +207,7 @@ export function load(
     pressed(button, down) {
       if (button === 'HOME' && down) knobs.select(-Infinity);
     },
+    connected: () => knobs.connected(),
   });
 
   // The Part of each line. Every note carries what is needed to choose it: the name of its Block, which Strudel tells
@@ -374,15 +377,17 @@ export function load(
 }
 
 /**
- * The knobs on the page's sliders. They depend on more of Strudel than the notes do: if something they need is missing, or
+ * The knobs on the page's sliders, and the rows of the Device's screen that show them. They depend on more of Strudel than the notes do: if something they need is missing, or
  * fails while they turn, the log says so once and they do nothing, and the notes still play.
  */
-function turnSliders(page: SliderPage, version: string, log: (message: string) => void) {
+function turnSliders(page: SliderPage, version: string, log: (message: string) => void, send: (row: Row) => boolean) {
   let sliders: Sliders | undefined;
   let bindings: Bindings | undefined;
   let knobs: Knobs | undefined;
+  let rows: Rows | undefined;
   const off = (why: string) => {
-    sliders = bindings = knobs = undefined;
+    rows?.stop();
+    sliders = bindings = knobs = rows = undefined;
     log(`Strudel has changed: the Device's knobs do not move sliders with Strudelino ${version}. ${why}. Look for a newer version of Strudelino.`);
   };
   const guarded = (what: () => void) => {
@@ -401,21 +406,34 @@ function turnSliders(page: SliderPage, version: string, log: (message: string) =
           if (sliders?.known() === false) off('Their values have other names');
           bindings?.evaluated();
           knobs?.evaluated(started);
+          rows?.evaluated();
         }),
-        edited: (ours) => guarded(() => bindings?.edited(ours)),
+        edited: (ours) => guarded(() => {
+          bindings?.edited(ours);
+          rows?.changed();
+        }),
         undone: () => guarded(() => knobs?.undone()),
       }, () => performance.now());
       sliders = followed;
       bindings = new Bindings(followed);
       knobs = new Knobs(followed, bindings);
+      rows = new Rows(bindings, send, guarded);
     } catch (e) {
       off(`Missing: ${(e as Error).message}`);
     }
   }
   return {
-    turned: (k: number, clicks: number, at: number) => guarded(() => knobs?.turned(k, clicks, at)),
+    turned: (k: number, clicks: number, at: number) => guarded(() => {
+      knobs?.turned(k, clicks, at);
+      rows?.changed();
+    }),
     /** Goes to the group of four sliders that is so many further, or as far as there are. */
-    select: (by: number) => bindings?.select(by),
+    select: (by: number) => {
+      bindings?.select(by);
+      rows?.changed();
+    },
+    /** The Device knows nothing of this page yet. */
+    connected: () => rows?.connected(),
     evaluating: (code: string) => guarded(() => sliders?.evaluating(code)),
   };
 }

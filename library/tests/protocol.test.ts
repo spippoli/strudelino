@@ -26,7 +26,7 @@ const noteBundles = () =>
   of('to device', 'bundle').filter((e) => e.meaning.records.every((r: any) => r.record === 'note' && !r.skipped));
 
 test('the examples hold every frame the Library uses', () => {
-  for (const type of ['hello', 'goodbye', 'answer', 'bundle']) assert.ok(of('to device', type).length, type);
+  for (const type of ['hello', 'goodbye', 'answer', 'bundle', 'slider']) assert.ok(of('to device', type).length, type);
   assert.ok(noteBundles().length >= 5, 'bundles of notes');
   for (const type of ['welcome', 'question', 'status', 'damaged']) assert.ok(of('to page', type).length, type);
 });
@@ -50,6 +50,19 @@ for (const e of noteBundles()) {
     assert.equal(frame.length, protocol.BUNDLE_EDGES + records.reduce((n: number, r: protocol.Note) => n + protocol.note(r).length, 0));
   });
 }
+
+for (const e of of('to device', 'slider')) {
+  test(`the Library writes: ${e.name}`, () => {
+    const { type, session, ...row } = e.meaning;
+    assert.deepEqual(protocol.row(session, row as protocol.Row), bytes(e.bytes));
+  });
+}
+
+test("a row's texts are cut to their places, and odd characters become ?", () => {
+  const row = { row: 0, empty: false, soundOnly: false, group: 0, groups: 1, position: 16383, name: 'è\u{1F941}delayfeedback', block: '', value: '123456789' };
+  const text = String.fromCharCode(...protocol.row(1, row).slice(12, -2));
+  assert.equal(text, '??delayfeedb\0\0' + '12345678\0');
+});
 
 test('the Library writes: the delay time without a note, after a change of tempo', () => {
   const e = examples.find((x) => kind(x) === 'bundle' && x.meaning.records[0].record === 'settings');

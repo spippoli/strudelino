@@ -10,11 +10,13 @@ export type Encoder = (typeof ENCODERS)[number];
 export const BUTTONS = ['PLAY', 'SAVE', 'HOME', 'FX', 'SEL', 'ENV', 'LFO', 'EDIT', 'GLO', 'OCT-', 'OCT+', 'ARP', 'SEQ', 'REC'] as const;
 export type Button = (typeof BUTTONS)[number];
 
-/** What the hands on the Device do, as it happens. */
+/** What happens on the Device's front panel, as it happens. */
 export interface Hands {
   /** clicks: clockwise positive. at: when they reached the page, on its clock in ms */
   turned?(encoder: Encoder, clicks: number, at: number): void;
   pressed?(button: Button, down: boolean): void;
+  /** This page is in control from now: the Device has nothing of it yet. */
+  connected?(): void;
 }
 
 const CHANNEL_16_CC = 0xbf;

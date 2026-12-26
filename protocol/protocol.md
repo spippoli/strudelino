@@ -375,7 +375,8 @@ A record of any other kind is skipped and counted.
 
 One of the screen's four rows, for KNOB `row + 1` (0 to 3).
 
-- `flags`: bit 0, the row is empty. Bit 1, the slider does not feed a control directly, and the row shows `SOUND ONLY`.
+- `flags`: bit 0, the row is empty. Bit 1, the code has no number for the slider, as in `slider(cut)`:
+  its knob changes the sound and leaves the code as it is, and the row shows `SOUND ONLY`.
 - `group`: the current group of four, from 0. `groups`: how many there are, 0 if the code has no slider.
 - `position`: where the slider stands between its minimum (0) and its maximum (16383), for a bar.
 - `name`: at most 12 characters, from the code around the slider. `block`: the Block's label, at most 12. `value`: the

@@ -822,6 +822,21 @@ bass: note("<a1 c2 g1 e2>*8").s("sawtooth").clip(.8)
 
 A turn is heard from the next note on.
 
+### The screen
+
+The screen has a row for each knob, in the same order: the control and the Block of its slider, its number, and a bar from its
+`min` to its `max`. The row of the knob that you turn lights up.
+
+- **Names come from the code**: `lpf` and `bass` in `bass: note("a1").lpf(slider(800))`. A slider in a variable, as in
+  `const cut = slider(800)`, has the variable's name. A `$:` Block goes by its first sound.
+- **`1/3` in the corner** says which four of the sliders the knobs are on, when there are more than four.
+- **`SOUND ONLY`** in a row: the slider has a variable or an expression for its number, so its knob does not change the code.
+- **`add slider() to your code`**: the code has none.
+- **`UPDATE THE FM-1` or `UPDATE THE CODE`**: the firmware and the Library do not speak the same protocol, and that is the older one.
+- Until the first evaluation, and with no page connected, the screen shows Strudelino and its version.
+
+Long names and numbers are cut to what fits: 12 characters, and 8 for the number.
+
 ### Keys
 
 Each key of the FM-1 plays a plain sawtooth, one note at a time, with or without strudel.cc. The buttons other than HOME do nothing
@@ -892,8 +907,8 @@ If the check fails, nothing is said.
 - The basic synth sounds, supersaws, FM and drums only, with level, envelope, pan, the filters, distortion, fuzz, delay, reverb,
   [ducking](#ducking) and the controls of [sounds](#5-sounds).
 - From about 4 to 44 notes at once, by [what each one uses](#how-many-notes-at-once).
-- The FM-1's screen does not show the sliders yet, its buttons other than HOME do nothing, and its keys play only their own
-  sawtooth. Knobs were tried in the simulator only.
+- The FM-1's buttons other than HOME do nothing yet, and its keys play only their own sawtooth. Knobs and the screen's rows were
+  tried in the simulator only.
 - No release: the firmware is installed with the developers' tools, and the only published Library is a trial.
 
 What comes next, and in which order: the [spec of the first release](spec/first-release.md).

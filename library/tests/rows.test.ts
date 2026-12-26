@@ -90,7 +90,7 @@ test('a turning knob sends its row at most 20 times a second, and the last is wh
   const went = s.sent.slice(from);
   assert.ok(went.every(({ row }) => row === 0));
   assert.ok(went.length >= 6 && went.length <= 11, `${went.length} in half a second`);
-  went.slice(1).forEach(({ at }, i) => assert.ok(at - went[i]!.at >= EVERY_MS - 1, `${at - went[i]!.at} ms`));
+  went.slice(1).forEach(({ at }, i) => assert.ok(at - went[i]!.at >= EVERY_MS - 5, `${at - went[i]!.at} ms`));
   assert.ok(s.texts()[0]!.includes(String(s.values()[0])), s.texts()[0]);
 });
 

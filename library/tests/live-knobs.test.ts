@@ -260,6 +260,55 @@ test('PLAY plays and stops, SAVE evaluates, ALGORITHM undoes typing, and the lig
   },
 ));
 
+test('the top buttons mute the Blocks of the Device and of the browser, in the code and in the sound', () => playing(
+  'bass: note("a1*4").s("sawtooth").lino()\n$: note("a3*2").s("square")\n_hh: note("a4*3").s("triangle").lino()', async (s) => {
+    const code = await s.code();
+    /** the Parts of the notes of each second Block from now on */
+    const parts = async (ms = 1500) => {
+      await wait(300);
+      const since = s.device.time;
+      await wait(ms);
+      return new Set(s.device.traffic.filter((t) => t.at >= since && t.data[0] === 0xf0 && t.data[3] === 0x10)
+        .flatMap((t) => readBundle(t.data).notes.map((n) => n.part)));
+    };
+    assert.deepEqual([await s.device.lights(), await s.haps()], [['PLAY-green', 'FX', 'SEL', 'ENV-dim'], 6]);
+    const [bass, ...others] = await parts();
+    assert.deepEqual(others, []);
+
+    await s.press(['ENV']);
+    assert.equal(await s.code(), code.replace('_hh', 'hh'));
+    assert.deepEqual([await s.device.lights(), await s.haps()], [['PLAY-green', 'FX', 'SEL', 'ENV'], 9]);
+    await s.press(['FX', 'SEL']);
+    assert.equal(await s.code(), code.replace('bass', '_bass').replace('$', '_$').replace('_hh', 'hh'));
+    assert.deepEqual([await s.device.lights(), await s.haps()], [['PLAY-green', 'FX-dim', 'SEL-dim', 'ENV'], 3]);
+    assert.ok(!(await parts()).has(bass!));
+    await s.press(['FX']);
+    assert.ok((await parts()).has(bass!), 'the Block has its Part again');
+    for (let i = 0; i < 3; i++) await s.page.keyboard.press('Control+z');
+    assert.equal(await s.code(), code.replace('_hh', 'hh'), 'one step for each press');
+    await s.press(['SAVE']);
+
+    // faster than evaluations
+    await s.press(['FX', 'SEL', 'FX', 'ENV', 'ENV', 'SEL', 'SEL', 'FX', 'FX', 'FX'], 15);
+    await wait(300);
+    assert.equal(await s.code(), code.replace('bass', '_bass').replace('$', '_$').replace('_hh', 'hh'));
+    assert.equal(await s.haps(), 3);
+    await s.press(['FX', 'SEL']);
+
+    // with a mistake
+    await s.page.keyboard.press('Control+End');
+    await wait(600);
+    await s.page.keyboard.type('.nothing(1)');
+    const wrong = await s.code();
+    await s.press(['FX']);
+    assert.equal(await s.code(), wrong);
+    assert.deepEqual([await s.device.lights(), await s.haps()], [['FX', 'SEL', 'ENV', 'SAVE', 'PLAY-red'], 9]);
+    for (let i = 0; i < 9 && (await s.code()).includes('.nothing'); i++) await s.page.keyboard.press('Control+z');
+    await s.press(['FX', 'SEL', 'ENV']);
+    assert.equal(await s.haps(), 0, 'all of them');
+  },
+));
+
 test('turning while typing spoils nothing, and the cursor stays', () => playing(`${SONG}\n// `, async (s) => {
   await s.page.evaluate(() => {
     const { editor } = (globalThis as any).strudelMirror;

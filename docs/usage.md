@@ -853,11 +853,18 @@ Long names and numbers are cut to what fits: 12 characters, and 8 for the number
 - **PLAY** plays the code in the editor, or stops. Every stop releases all notes. It lights green while the page plays, and red after a
   mistake in the code, until an evaluation works.
 - **SAVE** evaluates the code, as Ctrl+Enter does: also from a stop, and then it plays. It is lit while the code has changes that do not play.
+- **FX, SEL, ENV, LFO, EDIT and GLO** mute the first six Blocks, in the order of the code, also those that play in the browser. They write `_`
+  before the label, as in `_bass:` or `_$:`, and evaluate; a second press takes it away. Ctrl+Z takes back one press.
+  - **Full light**: the Block sounds. **Dim**: it is muted, also if you wrote the `_` by hand. **Off**: there is no such Block.
+  - A Block above the others shifts them all by one button. A Block that ends with `.keys()` has none.
+  - They evaluate your unfinished edits too. If those have a mistake, the `_` goes away again and the music goes on unchanged.
+  - While nothing plays, a mute does not start it.
+  - Strudel plays only the Blocks whose name starts with `S`, if there are any, such as `Synth:`. The lights do not show that.
 - **ALGORITHM** undoes one step of the code a click, and redoes it clockwise. It takes back typing too, and does not evaluate.
 - **PLAY without a page** releases all notes. The other buttons do nothing then, and the lights are off.
 - While the code is being evaluated, PLAY stops at once, and SAVE waits for the end. Many presses count as one.
 - **After a reload of the page** the buttons work again once you evaluate the code with Ctrl+Enter, because it is the code that loads the Library.
-- FX, SEL, ENV, LFO, EDIT, GLO, OCT-, OCT+, ARP, SEQ and REC do nothing yet.
+- OCT-, OCT+, ARP, SEQ and REC do nothing yet.
 
 ### Keys
 
@@ -908,7 +915,7 @@ evaluation, while a Block with `.lino()` plays.
 | `Strudelino X is already running. To use Y, reload the page.` | Another version was loaded earlier on this page. | Reload, then evaluate. |
 | `Strudel has changed, and Strudelino X cannot run on it. Missing: ...` | strudel.cc changed in a way this version cannot follow. | Look for a newer version of Strudelino. |
 | `Strudel has changed: the Device's knobs do not move sliders ...` | strudel.cc changed what the knobs need. Notes still play. | Look for a newer version of Strudelino. |
-| `Strudel has changed: with Strudelino X, PLAY and SAVE do nothing ...` / `... ALGORITHM does not undo ...` | strudel.cc changed what those buttons need. The rest works. | Look for a newer version of Strudelino. |
+| `Strudel has changed: with Strudelino X, PLAY, SAVE and the mute buttons do nothing ...` / `... ALGORITHM does not undo ...` / `... the mute buttons do nothing ...` | strudel.cc changed what those buttons need. The rest works. | Look for a newer version of Strudelino. |
 | `The browser lets Strudel play only after a click on the page ...` | PLAY or SAVE was pressed before the browser lets the page sound. | Click once on the page, then press again. |
 | `Strudelino X cannot start: something else on this page already uses the name lino` / `... the name drift` / `... the name fuzz` | Your code, or another library, defines `lino`, `drift` or `fuzz`. | Rename it, and reload the page. |
 
@@ -930,7 +937,7 @@ If the check fails, nothing is said.
 - The basic synth sounds, supersaws, FM and drums only, with level, envelope, pan, the filters, distortion, fuzz, delay, reverb,
   [ducking](#ducking) and the controls of [sounds](#5-sounds).
 - From about 4 to 44 notes at once, by [what each one uses](#how-many-notes-at-once).
-- The FM-1's mute, octave, ARP, SEQ and REC buttons and PRESETS do nothing yet, and its keys play only their own sawtooth. Knobs, buttons,
+- The FM-1's octave, ARP, SEQ and REC buttons and PRESETS do nothing yet, and its keys play only their own sawtooth. Knobs, buttons,
   lights and the screen's rows were tried in the simulator only.
 - No release: the firmware is installed with the developers' tools, and the only published Library is a trial.
 

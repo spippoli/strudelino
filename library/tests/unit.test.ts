@@ -117,7 +117,7 @@ function fakePage() {
     strudelMirror: {
       repl, editor: editor.view as unknown,
       get code() { return editor.code(); },
-      evaluate: async () => void (await repl.evaluate(editor.code())),
+      evaluate: async (autostart = true) => void (await repl.evaluate(editor.code(), autostart)),
       stop: async () => scheduler.stop(),
     },
     getClockBridge: () => ({ getPerformanceTime: (seconds: number) => seconds * 1000 + 7 }),
@@ -224,7 +224,7 @@ for (const [gone, named, remove] of [
     let hands: Hands = {};
     loadOn(page, '1.0.0', (_page, _warn, h) => ((hands = h), device('connected', undefined, played)));
     const said = log.length;
-    assert.equal(said, page.strudelMirror.editor?.contentDOM ? 1 : 2, 'and ALGORITHM, without the editor that it works in');
+    assert.equal(said, page.strudelMirror.editor ? (page.strudelMirror.editor.contentDOM ? 1 : 2) : 3, 'and ALGORITHM and the mutes, without the editor that they work in');
     assert.match(log[0]!, /^\[lino\] Strudel has changed: the Device's knobs do not move sliders/);
     assert.ok(log[0]!.includes(named), log[0]);
     hands.turned!('KNOB 1', 1, 0);
@@ -385,7 +385,7 @@ test("the Device's lights are told how the page is, at once or within a quarter 
 });
 
 for (const [gone, message, remove] of [
-  ['the evaluation', /PLAY and SAVE do nothing, and their lights stay off\. Missing: strudelMirror\.evaluate\./, (page) => delete page.strudelMirror.evaluate],
+  ['the evaluation', /PLAY, SAVE and the mute buttons do nothing, .* stay off\. Missing: strudelMirror\.evaluate\./, (page) => delete page.strudelMirror.evaluate],
   ['the undo', /ALGORITHM does not undo\. Missing: InputEvent\./, (page) => delete page.InputEvent],
 ] as [string, RegExp, (page: Record<string, any>) => void][]) {
   test(`without ${gone} the log says which buttons do nothing, and the rest works`, async () => {
@@ -400,6 +400,82 @@ for (const [gone, message, remove] of [
     else assert.deepEqual([repl.evaluated, states, editor.code()], [[], [], '']);
   });
 }
+
+/** The code as the buttons leave it, and which evaluations ran. */
+function written(code: string) {
+  const s = withButtons();
+  s.write(code);
+  return { ...s, now: () => s.editor.code(), blocks: () => s.states.at(-1)!.blocks.map((b) => b[0]).join('') };
+}
+
+test('a top button mutes its Block in the code and evaluates it, and one undo takes it back', async () => {
+  const s = written('bass: a\n$: b\n_hh: c\nSynth: d // e: f\nk: x.keys()\npad_: "g: h"\nl: m\nseventh: n');
+  await s.press('PLAY');
+  assert.equal(s.blocks(), 'ssmsms');
+  await s.press('FX', 'SEL', 'ENV', 'LFO', 'EDIT', 'GLO');
+  await s.settle(20);
+  assert.equal(s.now(), '_bass: a\n_$: b\nhh: c\n_Synth: d // e: f\nk: x.keys()\npad: "g: h"\n_l: m\nseventh: n');
+  assert.equal(s.repl.evaluated.at(-1), s.now());
+  assert.equal(s.blocks(), 'mmsmsm');
+  s.editor.undo();
+  assert.match(s.now(), /\nl: m\n/);
+  assert.match(s.now(), /^_bass/, 'one step each');
+  await s.press('FX');
+  assert.match(s.now(), /^bass: a/);
+});
+
+test('mutes pressed faster than evaluations end as asked, one evaluation at a time', async () => {
+  const s = written('a: x\nb: y\nc: z');
+  let running = 0, most = 0;
+  const run = async () => { most = Math.max(most, ++running); await new Promise((resolve) => setTimeout(resolve, 10)); running--; };
+  for (const text of ['_a: x\nb: y\nc: z', 'a: x\nb: y\nc: z', 'a: x\n_b: y\nc: z', '_a: x\n_b: y\nc: z', '_a: x\n_b: y\n_c: z']) s.programs[text] = run;
+  await s.press('PLAY');
+  await s.press('FX', 'FX', 'SEL', 'FX', 'FX', 'FX');
+  await s.press('ENV');
+  await s.settle(60);
+  assert.equal(s.now(), '_a: x\n_b: y\n_c: z');
+  assert.equal(s.repl.evaluated.at(-1), s.now());
+  assert.deepEqual([most, s.blocks(), s.scheduler.started], [1, 'mmm', true]);
+});
+
+test('a mute that finds a mistake in the code is taken back, and leaves no step of undo', async () => {
+  const s = written('a: x\nb: y');
+  await s.press('PLAY');
+  s.editor.view.dispatch({ changes: { from: 4, insert: '(' }, annotations: isolateHistory.of('full') });
+  const broken = s.now();
+  s.programs[broken.replace('b:', '_b:')] = () => { throw new Error('no'); };
+  await s.press('SEL');
+  assert.equal(s.now(), broken);
+  assert.deepEqual([s.blocks(), s.states.at(-1)!.mistake, s.scheduler.started], ['ss', true, true]);
+  s.editor.undo();
+  assert.equal(s.now(), 'a: x\nb: y');
+});
+
+test('it is taken back also if the user goes on typing', async () => {
+  const s = written('a: x\nb: y');
+  await s.press('PLAY');
+  s.programs['a: x\n_b: y'] = async () => { await new Promise((resolve) => setTimeout(resolve, 20)); throw new Error('no'); };
+  await s.press('SEL');
+  s.editor.type(0, 0, 'z: w\n');
+  await s.settle(30);
+  assert.equal(s.now(), 'z: w\na: x\nb: y');
+});
+
+test('a mute while nothing plays does not start it, and while it stops neither', async () => {
+  const s = written('a: x\nb: y');
+  await s.press('FX');
+  assert.deepEqual([s.now(), s.repl.evaluated.length, s.scheduler.started], ['_a: x\nb: y', 1, false]);
+  await s.press('PLAY');
+  await s.press('SAVE', 'PLAY', 'SEL');
+  await s.settle(20);
+  assert.deepEqual([s.now(), s.repl.evaluated.at(-1), s.scheduler.started], ['_a: x\n_b: y', '_a: x\n_b: y', false]);
+});
+
+test('a button without a Block does nothing', async () => {
+  const s = written('a: x\nk: y.keys()');
+  await s.press('SEL', 'GLO');
+  assert.deepEqual([s.now(), s.repl.evaluated], ['a: x\nk: y.keys()', []]);
+});
 
 test('the knobs turn the first four sliders, and stop with one message if the editor fails', async () => {
   const { page, editor, log } = fakePage();

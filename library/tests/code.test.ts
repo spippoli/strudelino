@@ -2,7 +2,7 @@
 // What the Device's panel reads in the code.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { read } from '../src/code.ts';
+import { muted, read, toggled } from '../src/code.ts';
 
 const blocks = (code: string) => read(code).blocks.map(({ label, at }) => (assert.ok(code.startsWith(label, at)), label));
 const sliders = (code: string) => [...read(code).sliders].map(([at, { block, call, alone, variable }]) =>
@@ -26,7 +26,7 @@ S$:
 all(x => x)`), ['bass', '$', '_hh', 'lead', '$_', 'S$']);
   assert.deepEqual(blocks(''), []);
   assert.deepEqual(blocks('note("a'), []);
-  assert.deepEqual(blocks("a: s('b)\n$: s('c')"), ['a'], 'half typed: as far as it goes');
+  assert.deepEqual(blocks("a: s('b)\n$: s('c')"), ['a', '$'], 'half typed: as far as it goes');
 });
 
 test('each slider is read with its Block, the call it is in and the variable it gives its value to', () => {
@@ -69,4 +69,28 @@ test('sliders are counted on their line', () => {
   assert.deepEqual([...read(code).sliders.values()].map(({ line, nth }) => [line, nth]), [
     ['a: x(slider(1)).y(slider(2))', 0], ['a: x(slider(1)).y(slider(2))', 1], ['b: x(slider(3))', 0],
   ]);
+});
+
+test('a bracket not yet closed hides no Block after it', () => {
+  assert.deepEqual(blocks("a: s('bd').lpf(\n  slider(5)\nb: s('x', { c: 1 })\n_$: stack(\n"), ['a', 'b', '_$']);
+  assert.deepEqual(blocks('a: s({\nb: 1 })'), ['a'], 'a closed one does');
+  assert.deepEqual(sliders('a: x(\nb: y(slider(5))'), [['5', 'b', 'y', true, undefined]]);
+});
+
+test('a label is muted by a _ at either end, and comes back without any', () => {
+  const labels = ['bass', '$', '_bass', 'bass_', '__hh_', '_$', '_', 'S$', '_Synth', 'a_b'];
+  assert.deepEqual(labels.map((label) => [muted({ label }), toggled({ label })]), [
+    [false, '_bass'], [false, '_$'], [true, 'bass'], [true, 'bass'], [true, 'hh'], [true, '$'], [true, '$'], [false, '_S$'], [true, 'Synth'], [false, '_a_b'],
+  ]);
+});
+
+test('a Block with .keys() is told from the others', () => {
+  const code = `a: note("c").s("saw").keys()
+b: note("c").s("keys").lpf(keys(1)) // .keys()
+_c: s("supersaw")
+  .keys( ).lpf(500)
+d: stack(x.keys(), y)
+keys: s("a")
+e: x.keys`;
+  assert.deepEqual(read(code).blocks.map(({ keys }) => !!keys), [true, false, true, false, false, false]);
 });

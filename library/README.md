@@ -40,7 +40,7 @@ follow at once, and Ctrl+Z takes back a whole turn (`sliders.ts`, `knobs.ts`). N
 their control gets (`held.ts`). Each knob keeps its slider when the code
 changes, SELECT goes to the next four and HOME to the first (`bindings.ts`). The Device's screen shows the four sliders under its knobs, with their names,
 Blocks and values from the code (`rows.ts`, `code.ts`). PLAY plays and stops, SAVE evaluates, ALGORITHM undoes and redoes, and the Device's
-lights show how the page is (`player.ts`). If Strudel changes something that this needs, the log
+lights show how the page is (`player.ts`). The six top buttons mute the first six Blocks with a `_` before their labels (`mutes.ts`). If Strudel changes something that this needs, the log
 says so and the notes still play. Tested with the firmware in the simulator only.
 
 Each Block with a label, such as `bass:`, plays on one of the Device's four synth Parts, and Blocks without a label share

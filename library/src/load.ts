@@ -5,14 +5,15 @@ import { type Curve, controls, movedBy, OURS } from './controls.ts';
 import { connect, type Device } from './device.ts';
 import { type Duck, ducks } from './ducks.ts';
 import { Effects, SYNC } from './effects.ts';
-import { ENCODERS, type Hands } from './front.ts';
+import { type Button, ENCODERS, type Hands } from './front.ts';
 import { type Fed, Held } from './held.ts';
 import { Knobs } from './knobs.ts';
+import { MUTE_NEEDS, Mutes, type MutesPage } from './mutes.ts';
 import { isDrum, levels, sound } from './notes.ts';
 import { Output } from './output.ts';
 import { byHand, type Line, name, Parts, PARTS, type Place } from './parts.ts';
 import { LOOK_EVERY as LOOK_AT_PAGE_EVERY, Player, PLAYER_NEEDS, type PlayerPage, undo } from './player.ts';
-import type { Knob, PageState, Row } from './protocol.ts';
+import type { BlockState, Knob, PageState, Row } from './protocol.ts';
 import { Rows } from './rows.ts';
 import { SLIDER_NEEDS, type SliderPage, Sliders } from './sliders.ts';
 
@@ -94,6 +95,8 @@ interface PatternState {
 
 type Lino = ((this: Pattern, part?: unknown) => Pattern) & { [VERSION]?: string };
 
+/** The buttons of the first six Blocks, in their order. */
+const MUTE_BUTTONS: Button[] = ['FX', 'SEL', 'ENV', 'LFO', 'EDIT', 'GLO'];
 /** How long after the audio clock the sound is heard, in ms: output.ts. */
 const DELAY_KEPT = 'strudelino.outputDelay';
 const LOOK_EVERY = 50; // ms
@@ -213,7 +216,9 @@ export function load(
     },
     pressed(button, down) {
       if (!down) return;
-      if (button === 'HOME') knobs.select(-Infinity);
+      const block = MUTE_BUTTONS.indexOf(button);
+      if (block >= 0) buttons.mute(block);
+      else if (button === 'HOME') knobs.select(-Infinity);
       else if (button === 'PLAY') buttons.play();
       else if (button === 'SAVE') buttons.save();
     },
@@ -223,7 +228,7 @@ export function load(
     },
   });
 
-  const buttons = pressButtons(global as PlayerPage, version, (message) => page.logger(`[lino] ${message}`), (state) => found.page(state));
+  const buttons = pressButtons(global as PlayerPage & MutesPage, version, (message) => page.logger(`[lino] ${message}`), (state) => found.page(state));
 
   // The Part of each line. Every note carries what is needed to choose it: the name of its Block, which Strudel tells
   // only to the pattern inside all(), and the Part chosen by hand.
@@ -303,10 +308,10 @@ export function load(
   let asked = 0;
   let latency = 0;
   follow(page.strudelMirror.repl, {
-    evaluating: (code) => {
+    evaluating: (code, starts) => {
       asked = 0;
       knobs.evaluating(code);
-      buttons.evaluating();
+      buttons.evaluating(starts);
     },
     ended: () => buttons.ended(),
     mayStart: () => buttons.mayStart(),
@@ -493,31 +498,47 @@ function turnSliders(
 }
 
 /**
- * What PLAY, SAVE and ALGORITHM do, and the lights. As for the knobs, what Strudel no longer has is said once, and the rest works.
+ * What PLAY, SAVE, ALGORITHM and the mute buttons do, and the lights. As for the knobs, what Strudel no longer has is said once, and the rest works.
  */
-function pressButtons(page: PlayerPage, version: string, log: (message: string) => void, send: (state: PageState) => boolean) {
+function pressButtons(page: PlayerPage & MutesPage, version: string, log: (message: string) => void, send: (state: PageState) => boolean) {
   let player: Player | undefined;
+  let mutes: Mutes | undefined;
   let undoes = true;
   let looking: ReturnType<typeof setInterval> | undefined;
-  const off = (which: keyof typeof PLAYER_NEEDS, why: string) => {
+  type Which = 'play' | 'undo' | 'mute';
+  const NEEDED: Record<Which, { what: string; needs: string[] }> = {
+    ...PLAYER_NEEDS,
+    mute: { what: 'the mute buttons do nothing', needs: MUTE_NEEDS },
+  };
+  const off = (which: Which, why: string) => {
+    if (which === 'undo') undoes = false;
+    else mutes = undefined;
     if (which === 'play') {
       clearInterval(looking);
       player = undefined;
-    } else undoes = false;
-    log(`Strudel has changed: with Strudelino ${version}, ${PLAYER_NEEDS[which].what}. ${why}. Look for a newer version of Strudelino.`);
+    }
+    log(`Strudel has changed: with Strudelino ${version}, ${NEEDED[which].what}. ${why}. Look for a newer version of Strudelino.`);
   };
-  const guarded = (which: keyof typeof PLAYER_NEEDS, what: () => void) => {
+  const guarded = (which: Which, what: () => void) => {
     try {
       what();
     } catch (e) {
       off(which, (e as Error).message);
     }
   };
-  for (const which of ['play', 'undo'] as const) {
-    const missing = PLAYER_NEEDS[which].needs.filter((path) => find(page, path) == null);
+  const takeBack = (steps: number) => guarded('undo', () => undoes && undo(page, -steps));
+  for (const which of ['play', 'undo', 'mute'] as const) {
+    if (which === 'mute' && !player) continue; // (no evaluation would follow)
+    const missing = NEEDED[which].needs.filter((path) => find(page, path) == null);
     if (missing.length) off(which, `Missing: ${missing.join(', ')}`);
+    else if (which === 'mute') mutes = new Mutes(page, takeBack);
     else if (which === 'play') {
-      const made = (player = new Player(page, send, log));
+      const states = () => {
+        let blocks: BlockState[] = [];
+        guarded('mute', () => (blocks = mutes?.states() ?? []));
+        return blocks;
+      };
+      const made = (player = new Player(page, send, log, states));
       looking = setInterval(() => guarded('play', () => made.look()), LOOK_AT_PAGE_EVERY);
       (looking as { unref?(): void }).unref?.(); // (in Node, for the tests)
     }
@@ -525,11 +546,18 @@ function pressButtons(page: PlayerPage, version: string, log: (message: string) 
   return {
     play: () => guarded('play', () => player?.play()),
     save: () => guarded('play', () => player?.save()),
+    mute: (k: number) => guarded('mute', () => mutes?.press(k) && player?.changed()),
     undo: (clicks: number) => guarded('undo', () => undoes && undo(page, clicks)),
     connected: () => guarded('play', () => player?.connected()),
     look: () => guarded('play', () => player?.look()),
-    evaluating: () => player?.evaluating(),
-    ended: () => guarded('play', () => player?.ended()),
+    evaluating: (starts?: boolean) => {
+      mutes?.evaluating();
+      player?.evaluating(starts);
+    },
+    ended: () => {
+      guarded('mute', () => mutes?.ended(page.strudelMirror.repl.state.evalError != null));
+      guarded('play', () => player?.ended());
+    },
     mayStart: () => player?.mayStart ?? true,
   };
 }
@@ -547,7 +575,7 @@ function pressButtons(page: PlayerPage, version: string, log: (message: string) 
  * If more than one of them works, none of their patterns plays: the code of the last is evaluated again, alone.
  */
 function follow(repl: Repl, on: {
-  evaluating(code: string): void; ended(): void; playing(pattern: unknown): unknown; mayStart(): boolean; stopped(): void; toggled(): void;
+  evaluating(code: string, starts?: boolean): void; ended(): void; playing(pattern: unknown): unknown; mayStart(): boolean; stopped(): void; toggled(): void;
 }) {
   const { scheduler } = repl;
   const evaluate = repl.evaluate;
@@ -562,7 +590,7 @@ function follow(repl: Repl, on: {
   repl.evaluate = function (this: Repl, ...args) {
     startedBefore = false;
     clearTimeout(reevaluation);
-    on.evaluating(args[0]);
+    on.evaluating(...args);
     const evaluation = evaluate.apply(this, args);
     void Promise.resolve(evaluation).then(on.ended, on.ended);
     return evaluation;

@@ -10,6 +10,8 @@ export interface Block {
   at: number;
   /** The first sound that it names, `bd` in `$: s("bd*4")`. Without one, Strudel's own, a triangle. */
   sound: string;
+  /** It ends with .keys(): it gives the Device's keys their sound, and has no button. */
+  keys?: true;
 }
 
 /** What is around a slider(). */
@@ -38,7 +40,22 @@ const WORD = /[\w$]+/y;
 const QUIET = /(?:\s+|\/\/[^\n]*|\/\*[^]*?(?:\*\/|$))+/y; // spaces and comments
 const TEXT = { "'": /'(?:\\[^]|[^'\\\n])*'?/y, '"': /"(?:\\[^]|[^"\\\n])*"?/y, '`': /`(?:\\[^]|[^`\\])*`?/y } as const;
 
+/** Whether Strudel leaves the Block out: `_bass` or `bass_`. */
+export const muted = ({ label }: Pick<Block, 'label'>) => /^_|_$/.test(label);
+
+/** The Block's label muted, or not any more. */
+export const toggled = ({ label }: Pick<Block, 'label'>) => (muted({ label }) ? label.replace(/^_+|_+$/g, '') || '$' : `_${label}`);
+
 export function read(code: string): Code {
+  const { left, ...found } = parse(code, false);
+  if (!left) return found;
+  // A bracket is still to be closed, and would hide every Block after it: a label at the start of a line begins one all the same.
+  const { left: _, ...typed } = parse(code, true);
+  return typed;
+}
+
+/** `left`: how many brackets are open at the end. `resume`: a label at the start of a line closes them all. */
+function parse(code: string, resume: boolean): Code & { left: number } {
   const blocks: Block[] = [];
   const sliders: Code['sliders'] = new Map();
   /** the brackets open here, with the name before each: `lpf` in `lpf(`. `whole`: the slider that is all it has so far */
@@ -66,6 +83,10 @@ export function read(code: string): Code {
       block = undefined;
       variable = undefined;
       word = last = '';
+    }
+    if (resume && open.length && w && (!i || code[i - 1] === '\n') && code[i + w.length + match(i + w.length, QUIET).length] === ':') {
+      open.length = 0;
+      last = '';
     }
     if (w) {
       const next = i + w.length + match(i + w.length, QUIET).length;
@@ -97,6 +118,7 @@ export function read(code: string): Code {
       continue;
     }
     if (c === '(' || c === '[' || c === '{') {
+      if (block && c === '(' && word === 'keys' && before === '.' && !open.length) block.keys = true;
       const around = open.at(-1);
       const bracket: (typeof open)[number] = c === '(' && word ? { call: word } : {};
       if (c === '(' && word === 'slider' && before !== '.') {
@@ -128,5 +150,5 @@ export function read(code: string): Code {
     last = c;
     i++;
   }
-  return { blocks, sliders };
+  return { blocks, sliders, left: open.length };
 }

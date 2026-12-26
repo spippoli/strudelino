@@ -663,7 +663,7 @@ static void note_read(uint32_t part, uint32_t time, uint32_t sound, uint32_t pit
  *                      KIND "slider", "sound" for SOUND ONLY or "empty", with " lit" while its knob turns, then "ok"
  *   drawn              "drawn AREAS PIXELS": what was sent to the screen since the last time, then "ok"
  *   canvas             fails if a drawing since the start was taller than the canvas, else "ok"
- *   lights             "lights" and those that are lit: PLAY-green, PLAY-red, SAVE; then "ok"
+ *   lights             "lights" and those that are lit: PLAY-green, PLAY-red, SAVE, FX, or FX-dim; then "ok"
  *   panic              app_panic, as before an update writes the flash, then "ok"
  *   queue HEX          a frame, F0 to F7 in hex without spaces, as the platform's own SysEx queue would hand it to the
  *                      app on the FM-1 (from_queue), then "ok" */

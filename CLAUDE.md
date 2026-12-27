@@ -14,6 +14,8 @@ None of them talks to an FM-1, except those in `bench/`.
 - `make test`: builds the simulator and runs every test. One file: `fm1-base/.venv/bin/python tests/test_simulator.py`, after `make simulator`.
 - `make approve-sounds`: keeps the changed renders of the reference sounds in `tests/approved/`. Only once the user has heard and approved them.
 - `make package`: builds `build/strudelino.fwsc`, says how much RAM is free, and fails past the RAM or flash limits or without the update loader.
+- `make release VERSION=X.Y.Z`: the package of a version, with that version's identity, and the files of its release in `build/release/`. For the workflow
+  `firmware-release.yml`, which a tag `firmware-vX.Y.Z` starts: `firmware/RELEASING.md`. Tags are the user's call.
 - `make package-bench`: `build/strudelino-bench.fwsc`, only for the checks on the FM-1: the same firmware with the switches of `bench.c`,
   which `bench/tell.py` moves while it plays. The simulator has them too.
 

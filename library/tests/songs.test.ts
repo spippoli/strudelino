@@ -17,6 +17,16 @@ import { open, render, sliders, type Song, SONGS } from './songs.ts';
 const NAMES = Object.keys(SONGS) as (keyof typeof SONGS)[];
 /** On one core: how many notes, in % of all, make way before their end. As measured, and one more. */
 const LOST_ON_ONE_CORE = { techno: 14, trance: 15, garage: 18, punk: 29 };
+/**
+ * How long the processor takes, in % of what firmware/costs.c says, while the songs are played. On 2026-12-27 an FM-1 (firmware 0.0.2, two cores) played each
+ * once with no hands on it, and cut short 4 notes of techno and 9 of trance as they were then. The simulator cuts 0 and 3 at 123, 15 and 10 at 124, 19 and 32
+ * at 125: at 124 in the same bars of techno, and from 125 in those of trance. This is a little more, for hands and for what else the FM-1 does.
+ */
+const SLOW = 128;
+/** How many notes are cut short at SLOW. The FM-1 cut none of garage and punk that day: there the simulator is too strict, and these only must not grow. */
+const CUT_SHORT = { techno: 0, trance: 0, garage: 16, punk: 36 };
+/** And in trance with a Block muted, or a slider at an end: in its break, where a wide chord fades into the next. At 124 they are two at most. */
+const WITH_HANDS: Partial<typeof CUT_SHORT> = { trance: 5 };
 /** How far the songs' loudness may be from each other, and from the example "knobs", in dB. */
 const APART = 1;
 /** How much a slider changes some octave of the whole song, from one end to the other, in dB. (Echoes fill what is between the notes: they change less.) */
@@ -31,18 +41,17 @@ let knobs: Song;
 before(async () => {
   const browser = await chromium.launch({ channel: 'chrome', args: ['--mute-audio'] });
   try {
-    const song = await open(browser);
-    knobs = await song('knobs');
-    for (const name of NAMES) {
-      const s = await song(name), all = sliders(s.code);
-      const each = all.map((_, k) => [k]), ends = [];
+    await Promise.all([...NAMES, 'knobs'].map(async (name) => {
+      const s = await (await open(browser))(name); // (a page for each)
+      if (name === 'knobs') return void (knobs = s);
+      const all = sliders(s.code), each = all.map((_, k) => [k]), ends = [];
       for (const some of [...each, each.flat()]) {
         const to = (end: 'min' | 'max') => s.turned(Object.fromEntries(some.map((k) => [k, all[k]![end]])));
         ends.push({ low: await to('min'), high: await to('max') });
       }
       songs.set(name, s);
       turned.set(name, ends);
-    }
+    }));
   } finally {
     await browser.close();
   }
@@ -56,12 +65,14 @@ const asItIs = (name: string) => {
   return whole.get(name)!;
 };
 
-/** Renders some notes of a song and checks what must be true whatever the hands do. */
-async function plays(song: Song, tag: string, notes: Sent[], cores = 2) {
-  const made = await render(join(dir, `${song.name}-${tag.replaceAll(' ', '-')}.wav`), notes, song.seconds, { cores });
+/** Renders some notes of a song and checks what must be true whatever the hands do: at SLOW too, for a song that loses nothing there. */
+async function plays(song: Song, tag: string, notes: Sent[], { cores = 2, hands = false } = {}) {
+  const name = song.name as keyof typeof SONGS, slow = cores === 2 && !CUT_SHORT[name] ? SLOW : 100;
+  const made = await render(join(dir, `${song.name}-${tag.replaceAll(' ', '-')}.wav`), notes, song.seconds, { cores, slow });
   const { loudness, peak } = recording.level(made.file);
   if (cores === 2) assert.deepEqual(made.held, [], `${tag}: no note makes way for another before its end`);
-  assert.deepEqual([made.late, made.dropped], [0, 0], `${tag}: late blocks, and notes cut short`);
+  assert.equal(made.late, 0, `${tag}: late blocks`);
+  assert.ok(made.dropped.length <= (hands && slow === SLOW ? WITH_HANDS[name] ?? 0 : 0), `${tag}: notes cut short at ${made.dropped} s`);
   assert.ok(peak < LIMITED, `${tag}: ${peak.toFixed(1)} dBFS, the limiter would hold it back`);
   assert.ok(Math.abs(loudness + 16) < 4, `${tag}: ${loudness.toFixed(1)} LUFS`);
   return { ...made, loudness, peak };
@@ -105,22 +116,29 @@ describe('each song', { concurrency: 2 }, () => {
         }
       });
 
+      test('on a slower processor than ours, as the FM-1 can be', async () => {
+        const song = songs.get(name)!, { late, dropped } = await render(join(dir, `${name}-slow.wav`), song.notes, song.seconds, { slow: SLOW });
+        console.log(`${name} at ${SLOW} %: ${dropped.length} notes cut short, in bars ${dropped.map((s) => (s * song.cps).toFixed(1)).join(' ')}`);
+        assert.equal(late, 0);
+        assert.ok(dropped.length <= CUT_SHORT[name], `${dropped.length}`);
+      });
+
       test('on one core it goes on, without some of its notes', async () => {
-        const song = songs.get(name)!, { held } = await plays(song, 'one', song.notes, 1), lost = (100 * held.length) / song.notes.length;
+        const song = songs.get(name)!, { held } = await plays(song, 'one', song.notes, { cores: 1 }), lost = (100 * held.length) / song.notes.length;
         console.log(`${name} on one core: ${held.length} of ${song.notes.length} notes make way, ${lost.toFixed(1)} %`);
         assert.ok(lost <= LOST_ON_ONE_CORE[name], `${lost} %`);
       });
 
       test('without any one of its Blocks', async () => {
         const song = songs.get(name)!;
-        for (const muted of song.blocks) await plays(song, `no ${muted}`, song.notes.filter(({ block }) => block !== muted));
+        for (const muted of song.blocks) await plays(song, `no ${muted}`, song.notes.filter(({ block }) => block !== muted), { hands: true });
       });
 
       test('with each slider at both its ends, and all of them: one can hear it', async () => {
         const song = songs.get(name)!, all = sliders(song.code);
         for (const [k, { low, high }] of turned.get(name)!.entries()) {
           const which = all[k] ? `${k + 1} ${all[k].control}` : 'all';
-          const [a, b] = await Promise.all([plays(song, `${which} low`, low), plays(song, `${which} high`, high)]);
+          const [a, b] = await Promise.all([plays(song, `${which} low`, low, { hands: true }), plays(song, `${which} high`, high, { hands: true })]);
           // four bars at a time, as its Block may not always play: how much an octave of the whole song changes
           const four = Math.round((4 * 44_100) / song.cps), [x, y] = [a, b].map(({ file }) => recording.read(file).x);
           const changes = Array.from({ length: song.cycles / 4 }, (_, k) => {

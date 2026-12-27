@@ -56,7 +56,8 @@ where the budget plans it (`voice_cost()`, and `load_at()` in `notes.c`) and, in
   `WHOLE=1` plays a minute instead of 12 s. Needs what `test:live-device` needs, and `npm ci` in `site/`.
 - `npm run test:songs`: the four songs of the site, whole, on the firmware in the simulator, faster than real time (`tests/offline.ts`): their shape, voices, late
   blocks, loudness and lows, on one core too, without each Block, and with each slider at both ends, which must be heard. `fuzz` comes after the filters and
-  fills in what they take away: `lpf` before it is no good for a knob. A new song goes in `SONGS`, in `tests/songs.ts`. Needs what `test:live-device` needs.
+  fills in what they take away: `lpf` before it is no good for a knob. `SLOW` is how much slower than `costs.c` the processor is there, from what an FM-1 did:
+  a tail that ends just before the next note costs nothing twice. A new song goes in `SONGS`, in `tests/songs.ts`. Needs what `test:live-device` needs.
 - `npm run render-songs -- DIR [NAME...]`: those songs, or any example, as WAV files to listen to. Needs the same. Only the user's ear approves them.
 - `npm run test:notice`: the bar above the code that says why the Device is silent (`src/notice.ts`), on the live strudel.cc, for each reason. `SHOTS=DIR` keeps its
   pictures: four of them are in `tests/pictures/`. Needs what `test:live-device` needs.

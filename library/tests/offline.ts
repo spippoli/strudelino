@@ -143,13 +143,16 @@ export interface Rendered {
   released: number;
   /** blocks of sound that were late, and notes cut short so that none was */
   late: number;
-  dropped: number;
+  /** these when, in seconds: just before */
+  dropped: number[];
+  /** the longest block of every moment: when it ends, in seconds, and how much of a block's time a core took, in %. From about 90 the Device drops voices, so as not to be late */
+  longest: [number, number][];
   /** the most that a block took of each core, in %: the Device plans up to 75 */
   most: [number, number];
 }
 
-/** The Device plays these notes for `seconds`. `file`: where the WAV goes. */
-export async function render(file: string, notes: Sent[], seconds: number, { cores = 2 } = {}): Promise<Rendered> {
+/** The Device plays these notes for `seconds`. `file`: where the WAV goes. `slow`: how long its processor takes, in % of what firmware/costs.c says. */
+export async function render(file: string, notes: Sent[], seconds: number, { cores = 2, slow = 100 } = {}): Promise<Rendered> {
   const dir = join(file, '..'), name = file.slice(dir.length + 1, -4);
   mkdirSync(dir, { recursive: true });
   const events: { at: number; line: string }[] = [{ at: 100, line: `sx ${hex(protocol.hello(SESSION))}` }];
@@ -168,10 +171,10 @@ export async function render(file: string, notes: Sent[], seconds: number, { cor
     }
     events.push({ at: Math.max(150, FIRST_MS + Math.floor(first) - LEAD_MS), line: `sx ${hex(protocol.bundle(SESSION, seq & 127, group))}` });
   }
-  const lines = [`expect cores ${cores}`];
+  const lines = [`expect cores ${cores}`, `expect slow ${slow}`];
   let now = 0;
   const until = (at: number) => {
-    if (at > now) lines.push(`run ${at - now}`, 'expect taken');
+    if (at > now) lines.push(`run ${at - now}`, 'expect taken', 'expect work');
     now = Math.max(now, at);
   };
   let recording = false;
@@ -199,15 +202,20 @@ export async function render(file: string, notes: Sent[], seconds: number, { cor
   rmSync(join(dir, 'midi_out.txt'), { force: true }); // (the simulator's own, not the sound)
   assert.equal(status, 0, stdout.slice(-500));
   assert.doesNotMatch(stdout, /^\s*FAIL/m);
-  let ms = 0, released = 0;
-  const held: string[] = [];
+  let ms = 0, released = 0, late = 0;
+  const held: string[] = [], dropped: number[] = [], longest: [number, number][] = [];
   for (const line of stdout.split('\n')) {
     ms = Number(/^ok (\d+)$/.exec(line)?.[1] ?? ms);
     const [, part, pitch, how] = /^\s*taken (\d+) (\S+) \S+ (\w+)/.exec(line) ?? [];
     if (how === 'released') released++;
+    const work = /^\s*work (\d+) (\d+) (\d+)/.exec(line)?.slice(1).map(Number);
+    if (work) {
+      longest.push([(ms - FIRST_MS) / 1000, work[0]! / 100]);
+      late = work[1]!;
+      while (dropped.length < work[2]!) dropped.push((ms - FIRST_MS) / 1000);
+    }
     if (how === 'held') held.push(`${((ms - FIRST_MS) / 1000).toFixed(1)} s: Part ${part}, note ${Math.round(Number(pitch))}`);
   }
-  const [, late, dropped] = /work \d+ (\d+) (\d+)/.exec(stdout)!.map(Number);
   const loads = [...stdout.matchAll(/^\s*load \d+ \d+ (\d+) (\d+)/gm)].map((m) => [Number(m[1]) / 100, Number(m[2]) / 100] as [number, number]);
-  return { file, held, released, late: late!, dropped: dropped!, most: loads.at(-1)! };
+  return { file, held, released, late, dropped, longest, most: loads.at(-1)! };
 }

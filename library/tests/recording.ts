@@ -141,13 +141,14 @@ export function level(file: string): { loudness: number; peak: number } {
   const steps = Array.from({ length: Math.floor(left.x.length / step) }, () => 0); // the energy of each 100 ms, both sides
   for (const { x } of [left, right]) {
     const heard = weighted(x, rate);
-    steps.forEach((_, k) => (steps[k]! += heard.subarray(k * step, (k + 1) * step).reduce((sum, v) => sum + v * v, 0) / step));
+    for (let i = 0; i < step * steps.length; i++) steps[Math.floor(i / step)]! += heard[i]! ** 2 / step;
   }
   const lufs = (energy: number) => -0.691 + 10 * Math.log10(energy);
   const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
   const blocks = steps.slice(3).map((_, k) => mean(steps.slice(k, k + 4))).filter((energy) => lufs(energy) > -70);
   const gate = lufs(mean(blocks)) - 10;
-  const peak = [left, right].reduce((most, { x }) => x.reduce((m, v) => Math.max(m, Math.abs(v)), most), 0);
+  let peak = 0;
+  for (const { x } of [left, right]) for (let i = 0; i < x.length; i++) peak = Math.max(peak, Math.abs(x[i]!));
   return { loudness: lufs(mean(blocks.filter((energy) => lufs(energy) > gate))), peak: 20 * Math.log10(peak) };
 }
 
@@ -163,13 +164,13 @@ function weighted(x: Float64Array, rate: number) {
 
 /** The energy in each octave from 22 Hz up: around 31 Hz, 62, 125 and so on to 8 kHz. */
 export function octaves(x: Float64Array, rate: number): number[] {
-  const size = 8192, all = Array.from({ length: 9 }, () => 0);
+  const size = 8192, all = Array.from({ length: 9 }, () => 0), window = Float64Array.from({ length: size }, (_, i) => Math.sin((Math.PI * i) / size) ** 2);
+  const octave = Array.from({ length: size / 2 }, (_, k) => Math.round(Math.log2((k * rate) / size / 31.25)));
   for (let at = 0; at + size <= x.length; at += size) {
-    const re = x.slice(at, at + size).map((v, i) => v * Math.sin((Math.PI * i) / size) ** 2), im = new Float64Array(size);
+    const re = x.slice(at, at + size).map((v, i) => v * window[i]!), im = new Float64Array(size);
     fourier(re, im);
     for (let k = 1; k < size / 2; k++) {
-      const octave = Math.round(Math.log2((k * rate) / size / 31.25));
-      if (octave >= 0 && octave < all.length) all[octave]! += (re[k]! ** 2 + im[k]! ** 2) / x.length / size;
+      if (octave[k]! >= 0 && octave[k]! < all.length) all[octave[k]!]! += (re[k]! ** 2 + im[k]! ** 2) / x.length / size;
     }
   }
   return all;
@@ -200,6 +201,9 @@ function fourier(re: Float64Array, im: Float64Array) {
 
 function filtered(x: Float64Array, [b0, b1, b2, a1, a2]: [number, number, number, number, number]) {
   const y = new Float64Array(x.length);
-  for (let i = 0; i < x.length; i++) y[i] = b0 * x[i]! + b1 * (x[i - 1] ?? 0) + b2 * (x[i - 2] ?? 0) - a1 * (y[i - 1] ?? 0) - a2 * (y[i - 2] ?? 0);
+  for (let i = 0, x1 = 0, x2 = 0, y1 = 0, y2 = 0; i < x.length; i++) {
+    const now = x[i]!, out = b0 * now + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+    x2 = x1, x1 = now, y2 = y1, y1 = y[i] = out;
+  }
   return y;
 }

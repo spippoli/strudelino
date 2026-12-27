@@ -47,7 +47,7 @@ def idle(d):
     """In hundredths of a percent of a block."""
     d.close()
     d.wait(1.5)
-    d.load()
+    before = d.load()                    # (late blocks count from power-on)
     d.wait(3)
     still = d.load()
     for k in range(1500):
@@ -57,7 +57,7 @@ def idle(d):
     busy = d.load()
     print(f"idle     {still['avg'] / 100:.1f} % of a block, {still['worst'] / 100:.1f} at worst (costs.c says 2.9 on one core and 4.9 on two); while MIDI "
           f"arrives {busy['avg'] / 100:.1f}, {busy['worst'] / 100:.1f}")
-    return {"still": still, "busy": busy}, still["late"] == busy["late"] == 0
+    return {"still": still, "busy": busy}, before["late"] == still["late"] == busy["late"]
 
 
 def hard(d, secs):

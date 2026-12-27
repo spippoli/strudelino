@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The pages that are written as text, in pages/*.md. Markdown, and six things of ours:
+// The pages that are written as text, in pages/*.md. Markdown, and seven things of ours:
 //   {{LIBRARY}}                     the version of the Library that is published. A page that shows it when there is none does not build
 //   {{if firmware}} … {{else}} … {{end}}   what to say with a published firmware, and without. Also {{if library}}, and {{if nothing}}: neither is published
 //   ```strudel                      code with a link that opens it on strudel.cc
@@ -7,7 +7,9 @@
 //                                   `js open NAME` when a heading has two: the link is called as the heading, or NAME
 //   {{example NAME}}                the code of examples/NAME.js, with that link. Without a published Library, the code without the line that loads it, and no link
 //   [text](/install/#leave)         a page of this site, from its front page, wherever the link is
+//   ![words](/panel)                the drawing of the FM-1's panel (panel.ts), and the same in words
 import { Marked, type Tokens } from 'marked';
+import { panel } from './panel.ts';
 
 export interface Published {
   firmware: boolean;
@@ -90,6 +92,7 @@ export function write(text: string, root: string, library?: string): Written {
       },
       image({ href, text }) {
         if (!text) throw new Error(`the picture ${href} has no words for who does not see it: ![words](${href})`);
+        if (href === '/panel') return panel(escape(text));
         return `<img src="${escape(ours(href))}" alt="${escape(text)}">`;
       },
       code({ text, lang }) {

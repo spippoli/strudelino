@@ -183,4 +183,23 @@ describe('leaving', { concurrency: 4 }, () => {
       await t.close();
     }
   });
+
+  test('before the first release the page installs nothing, and still goes back to the official firmware', async () => {
+    const empty = await serve(buildSite('unpublished'));
+    const t = await open(browser, empty.address, { id: 'FM-1_600', port: 'Felucca FM-1' }, all);
+    try {
+      await t.page.getByText('No version of Strudelino is published yet').waitFor();
+      await t.press(/^Find my FM-1$/);
+      await t.says(/Your FM-1 runs/);
+      assert.equal(await t.button.textContent(), 'Look again');
+      assert.ok(await t.page.locator('#consent').isHidden());
+      await t.choose(official.raw);
+      await t.page.getByLabel('I have a backup of what the FM-1 holds').check();
+      assert.ok(await t.page.locator('#official-go').isEnabled());
+      assert.deepEqual(t.errors, []);
+    } finally {
+      await t.close();
+      empty.close();
+    }
+  });
 });

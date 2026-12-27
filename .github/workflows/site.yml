@@ -10,6 +10,7 @@ on:
       - library/src/other.ts   # the names of the other firmwares
       - .gitmodules
       - .github/workflows/site.yml
+      - .github/workflows/site-deploy.yml
 
 permissions:
   contents: read

@@ -2,7 +2,7 @@
 // The page that installs, updates and leaves the firmware (docs/adr/0009-install-from-our-own-page.md). It says what the FM-1 runs before
 // anything is written, and one button goes on from wherever it is, also from an install that stopped.
 import { type Phase, Device, Stopped } from './device.ts';
-import { type Found, offer, takesOfficial, versionOf } from './found.ts';
+import { type Found, type Offer, offer, takesOfficial, versionOf } from './found.ts';
 import { bootloader, type Meta, official, ours, type Package } from './packages.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -57,9 +57,12 @@ function why(e: unknown): string {
   return FAILED[e.code] ?? `Something went wrong: ${e.detail || e.code}`;
 }
 
+/** What the page offers for what is connected. Nothing can be installed from a page without a package. */
+const what = (): Offer => (meta ? offer(found, version) : { says: offer(found, version).says });
+
 /** The button and the question before it, for what is connected. */
 function draw() {
-  const now = offer(found, version);
+  const now = what();
   if (!device) go.textContent = 'Find my FM-1';
   else go.textContent = now.button ?? 'Look again';
   const writes = Boolean(device && now.button);
@@ -157,8 +160,8 @@ const PHASES: Record<Phase, string> = {
   bootloader: 'Writing m-bootloader',
 };
 
-async function write(what: Package, thenBoot?: Package) {
-  if (!device || busy || (what !== pkg && !takesOfficial(found))) return;
+async function write(chosen: Package, thenBoot?: Package) {
+  if (!device || busy || (chosen !== pkg && !takesOfficial(found))) return;
   // Another FM-1 may be there by now, or the same one with something else on it.
   const before = JSON.stringify(found);
   await look();
@@ -178,7 +181,7 @@ async function write(what: Package, thenBoot?: Package) {
   $('screen').scrollIntoView({ block: 'nearest' });
   let trouble: unknown;
   try {
-    await device.write(what, found.kind === 'stopped' || found.kind === 'foreign', progress, thenBoot);
+    await device.write(chosen, found.kind === 'stopped' || found.kind === 'foreign', progress, thenBoot);
   } catch (e) {
     trouble = e;
   }
@@ -187,7 +190,7 @@ async function write(what: Package, thenBoot?: Package) {
   await look(); // what the page says at the end is what the FM-1 answers
   const runs = found.kind === 'ours' || found.kind === 'official' ? found.id : undefined;
   // Once its loader has started, an FM-1 runs a firmware again only when all of it is written. So one that came back late is done too.
-  const late = trouble instanceof Stopped && trouble.written && trouble.code !== 'bootrefused' && runs === what.product;
+  const late = trouble instanceof Stopped && trouble.written && trouble.code !== 'bootrefused' && runs === chosen.product;
   if (trouble && !late) complain(why(trouble));
   else say(`Done. ${runs ? offer(found, version).says.replace(' That is the version on this page.', '') : ''}`.trim());
 }
@@ -195,7 +198,7 @@ async function write(what: Package, thenBoot?: Package) {
 go.addEventListener('click', async () => {
   if (!device) {
     if (await open()) await look();
-  } else if (offer(found, version).button && pkg) await write(pkg, bootTick.checked ? boot : undefined);
+  } else if (what().button && pkg) await write(pkg, bootTick.checked ? boot : undefined);
   else {
     complain('');
     await look();
@@ -226,8 +229,8 @@ window.addEventListener('beforeunload', (e) => {
   if (busy === 'writing') e.preventDefault();
 });
 
-async function load(what: Meta) {
-  const response = await fetch(what.file);
+async function load({ file }: Meta) {
+  const response = await fetch(file);
   if (!response.ok) throw new Error(`the server answers ${response.status}`);
   return new Uint8Array(await response.arrayBuffer());
 }
@@ -238,6 +241,7 @@ async function start() {
     say('This browser cannot reach the FM-1. Open this page in Chrome or Edge, on a computer.');
     return;
   }
+  $('unpublished').hidden = Boolean(meta);
   draw();
   if (meta) {
     try {

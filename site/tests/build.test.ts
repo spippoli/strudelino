@@ -34,3 +34,13 @@ test("another firmware's package does not become a page", () => {
 test('without a package there is still a page', () => {
   assert.equal(metaIn(buildSite('empty')), null);
 });
+
+test('/update leads to the page, and /words has the file that the firmware names', () => {
+  const folder = buildSite('whole');
+  for (const [page, to] of [['update/index.html', '../install/'], ['index.html', 'install/']] as const)
+    assert.ok(readFileSync(`${folder}/${page}`, 'utf8').includes(`url=${to}"`), page);
+  const header = readFileSync(new URL('../../firmware/build/gen/ann_words.h', import.meta.url), 'utf8');
+  const [, address, file] = /"(https:\/\/spippoli\.github\.io\/strudelino\/words\/)(\w+\.json)"/.exec(header)!;
+  assert.ok(address);
+  assert.ok(JSON.parse(readFileSync(`${folder}/words/${file}`, 'utf8')));
+});

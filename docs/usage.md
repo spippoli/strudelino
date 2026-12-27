@@ -3,8 +3,7 @@
 How to play an M-VAVE FM-1 from [strudel.cc](https://strudel.cc) with Strudelino, as it works today, with examples.
 Each example in this guide was run on the live strudel.cc, with the firmware in the simulator standing in for the FM-1.
 
-> **Status: early, not released.** The firmware is not published: it is built from this repository and installed with
-> the developers' tools. The Device plays Strudel's basic synth sounds, supersaws and FM, with their own pitch, length, level,
+> **Status: early, not released.** The firmware is not published: it is built from this repository. The Device plays Strudel's basic synth sounds, supersaws and FM, with their own pitch, length, level,
 > envelope, pan, filters, distortion, fuzz, delay, reverb and Part. Its sounds, drums and effects were
 > measured and heard on one real FM-1 on 2026-12-26 and 27, through the USB audio; some details were tested in the simulator only.
 > What is planned is in the [spec of the first release](spec/first-release.md), not here.
@@ -40,17 +39,15 @@ as a line that starts with `$:`.
 
 ## 2. The firmware on the FM-1
 
-There is no release yet, so installing is for developers. The procedure, with the full backup that comes first and the
-way back to the official firmware, is in [`bench/README.md`](../bench/README.md#before-installing). In short:
+[The install page](https://spippoli.github.io/strudelino/install/) installs the firmware, updates it, and puts M-VAVE's official firmware back, from Chrome or Edge.
+It says what your FM-1 runs before it writes anything, and what to do if something goes wrong. An installation that stops goes on when you
+plug the cable in again and press the same button. The page was tried with a simulated FM-1 only, so far.
 
-```sh
-m-flasher backup ~/fm1-backups                    # first: a full backup, checked against the chip
-make -C firmware setup package                    # builds firmware/build/strudelino.fwsc, with the update loader
-m-flasher firmware firmware/build/strudelino.fwsc
-```
+**What another firmware saved on the FM-1 may be lost.** To keep it, first make a full copy with
+[M-Flasher](https://jvitkauskas.github.io/m-apps/flasher/).
 
-To go back, `m-flasher restore BACKUP.bin` restores the backup, and `m-flasher firmware FM-1.fwsc` installs M-VAVE's
-official package. Both work through the chip's download mode, which is in its ROM.
+No version is published yet, so for now the page has nothing to install. A package built from this repository is installed from the
+same page, served on your own computer: [`bench/README.md`](../bench/README.md#before-installing).
 
 Once installed, the FM-1 shows up on the computer as a MIDI device named **Strudelino FM-1**.
 
@@ -1000,7 +997,7 @@ evaluation, while a Block with `.lino()` plays.
 | `The Device renders sound on one core: a reduced mode, with fewer notes at once and supersaws in mono.` | The FM-1's second core did not start, or failed while playing: see [one core](#one-core). | Nothing: it plays. Switching the FM-1 off and on tries both cores again. |
 | `No Device is connected: patterns with .lino() are silent. The Device is an FM-1 running Strudelino, on USB.` | No Strudelino FM-1 among the MIDI devices, or the cable was pulled. | Plug it in: the Library finds it by itself. |
 | `An FM-1 is connected, but it runs the official firmware (V16), not Strudelino.` / `... "J6" ...` / `... another firmware ...` | What the FM-1 answered when the Library asked. | [Install Strudelino](#2-the-firmware-on-the-fm-1). |
-| `An FM-1 is connected, but an update of its firmware did not end.` | The FM-1 is waiting for the rest of an installation. | Start the installation again, with the tool you used. |
+| `An FM-1 is connected, but an update of its firmware did not end.` | The FM-1 is waiting for the rest of an installation. | Go on from [the install page](https://spippoli.github.io/strudelino/install/). If you were updating M-VAVE's own firmware, the page says so. |
 | `No Device is connected: an FM-1 was found but did not answer ... Is it running Strudelino?` | The MIDI device is there, but four hellos got no answer. | Check that the FM-1 runs Strudelino. It connects by itself once it answers. |
 | `No Device is connected: MIDI access was refused ...` | The MIDI permission was refused. | Allow MIDI devices for strudel.cc in Chrome's site settings, then reload. |
 | `No Device is connected: this browser has no Web MIDI ...` | The browser has no Web MIDI. | Use Chrome or Edge. |
@@ -1062,7 +1059,7 @@ If the check fails, nothing is said.
   [ducking](#ducking) and the controls of [sounds](#5-sounds).
 - From about 4 to 44 notes at once, by [what each one uses](#how-many-notes-at-once).
 - ARP, SEQ and REC do nothing.
-- No release: the firmware is installed with the developers' tools, and the only published Library is a trial.
+- No release: the firmware is built from this repository, and the only published Library is a trial.
 
 What comes next, and in which order: the [spec of the first release](spec/first-release.md).
 

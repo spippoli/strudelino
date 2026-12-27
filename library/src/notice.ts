@@ -14,8 +14,8 @@ export interface Why {
   firmware?: string;
 }
 
-/** Until there is a page that installs the firmware. */
-export const INSTALL = 'https://github.com/spippoli/strudelino/blob/main/docs/usage.md#2-the-firmware-on-the-fm-1';
+/** The page that installs and updates the firmware (site/). This address stays: published versions of the Library have it. */
+export const INSTALL = 'https://spippoli.github.io/strudelino/update/';
 export const NEW_VERSIONS = 'https://github.com/spippoli/strudelino/blob/main/docs/usage.md#15-new-versions';
 interface Text {
   text: string;

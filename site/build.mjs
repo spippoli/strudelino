@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Builds the site into dist/: the install page with the package it installs, which is checked here too.
 //   node build.mjs --package FILE.fwsc
-import { copyFileSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { build } from 'esbuild';
 import { productOf, sha256hex } from '../firmware/fm1-base/web/fm1pkg.js';
@@ -40,6 +42,7 @@ mkdirSync(`${out}/m-bootloader`);
 for (const file of [BOOT, 'LICENSE']) copyFileSync(`${BASE}m-bootloader/${file}`, `${out}/m-bootloader/${file}`);
 
 await build({
+  absWorkingDir: import.meta.dirname, // esbuild keeps the folder that this was started from
   entryPoints: ['src/install.ts'],
   outfile: `${out}/install/install.js`,
   bundle: true,
@@ -56,5 +59,22 @@ for (const file of ['style.css', 'icon.svg']) copyFileSync(`src/${file}`, `${out
 cpSync(`${BASE}fonts`, `${out}/fonts`, { recursive: true });
 copyFileSync('LICENSE', `${out}/install/LICENSE.txt`);
 copyFileSync('../firmware/fm1-base/LICENSE', `${out}/install/LICENSE-fm1-base.txt`);
+
+// The Library and old addresses lead to the install page. So does the front page, until the documentation has one.
+const redirect = readFileSync('src/redirect.html', 'utf8');
+mkdirSync(`${out}/update`);
+writeFileSync(`${out}/update/index.html`, redirect.replaceAll('{{TO}}', '../install/'));
+writeFileSync(`${out}/index.html`, redirect.replaceAll('{{TO}}', 'install/'));
+
+// The words that a screen reader says for the FM-1's screen (firmware/words.tsv). Each firmware names the file it was built with, so the files of every version
+// that was tagged stay, with those of this commit.
+const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
+const work = mkdtempSync(join(tmpdir(), 'strudelino-words-'));
+for (const ref of [undefined, ...git('tag', '--list', 'firmware-v*').split('\n').filter(Boolean)]) {
+  const words = ref ? git('show', `${ref}:firmware/words.tsv`) : readFileSync('../firmware/words.tsv', 'utf8');
+  writeFileSync(join(work, 'words.tsv'), words);
+  execFileSync('python3', ['../firmware/fm1-base/tools/gen_words.py', join(work, 'words.tsv'), `${out}/words`, join(work, 'words.h')]);
+}
+rmSync(work, { recursive: true });
 writeFileSync(`${out}/.nojekyll`, '');
 console.log(`${out}/install/: ${meta ? `${meta.product}, ${meta.size} bytes, SHA-256 ${meta.sha256}` : 'without a package'}`);

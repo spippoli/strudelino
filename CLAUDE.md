@@ -73,7 +73,7 @@ A page internal that the Library starts to use goes in `NEEDS`, in `src/load.ts`
 ### Install page, in `site/`
 
 The page that installs, updates and leaves the firmware (`docs/adr/0009-install-from-our-own-page.md`), on `fm1-base`'s update code (`web/fm1ota.js`), unmodified.
-Not published yet.
+`site-deploy.yml` puts it on GitHub Pages with the highest published firmware, once the user has turned Pages on.
 
 - `npm ci`: once per clone or worktree. Needs Node 24 or later.
 - `npm run check`: types.

@@ -60,6 +60,63 @@ The white keys all fit. Hold one, or a few together. OCT- and OCT+ move the keys
 
 {{example together}}
 
-The FM-1 has no piano. Strudel has a recorded one, so that line has no `.lino()` and plays in the browser. Bass and drums play on the FM-1, in time with it.
+The FM-1 has no piano. Strudel has a recorded one, so that line has no `.lino()` and plays in the browser. It is the [Salamander Grand Piano](https://archive.org/details/SalamanderGrandPianoV3) by Alexander Holm, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Bass and drums play on the FM-1, in time with it.
 
 The piano comes out of the computer and the rest out of the FM-1, so listen to both. The first chord can be missing, while the browser downloads the piano.
+
+## Four short songs
+
+One for each of the FM-1's four drum kits. Each lasts 32 bars, about a minute, changes on the way, and goes round again.
+
+The buttons FX, SEL, ENV, LFO, EDIT and GLO mute the parts of a song, in the order of the code. Take one away for a few bars, then bring it back. The knobs turn the `slider()`s.
+
+### Techno
+
+{{example techno}}
+
+One chord with long echoes, over a bass that never plays on the beat. From bar 9 an acid line comes in and opens a little more each time. FX takes the kick away.
+
+| Turn | It moves | You hear |
+|---|---|---|
+| KNOB 1 | `lpf` | the bass, from a rumble to a growl |
+| KNOB 2 | `lpf` | the chord, from far away to in your face |
+| KNOB 3 | `delay` | how loud the chord's echoes are |
+| KNOB 4 | `lpf` | how much the acid line screams |
+
+### Trance
+
+{{example trance}}
+
+Eight chords, first only as an arpeggio, then cut into a rhythm. In the middle the drums stop and the melody comes in, and then all of it plays together.
+
+| Turn | It moves | You hear |
+|---|---|---|
+| KNOB 1 | `lpf` | the bass gets darker, or brighter |
+| KNOB 2 | `fm` | the arpeggio, from water to glass |
+| KNOB 3 | `lpf` | the chords open |
+| KNOB 4 | `delay` | how loud the melody's echoes are |
+
+### Garage
+
+{{example garage}}
+
+The kick leaves out half of its beats, and `swingBy` makes everything limp a little. The bass answers the organ. The last four bars have a kick on every beat.
+
+| Turn | It moves | You hear |
+|---|---|---|
+| KNOB 1 | `lpf` | the bass, from a hum to a growl |
+| KNOB 2 | `fm` | the organ, from a flute to a bell |
+| KNOB 3 | `bpf` | the lead changes its vowel |
+| KNOB 4 | `delay` | how loud the lead's echoes are |
+
+### Synth punk
+
+{{example punk}}
+
+Fast and rude: a riff, a verse, a chorus, a break, and the chorus again. `song` says how many bars each one lasts.
+
+| Turn | It moves | You hear |
+|---|---|---|
+| KNOB 1 | `fuzz` | how angry the bass is |
+| KNOB 2 | `fm` | the lead, from hollow to metal |
+| KNOB 3 | `delay` | how loud the lead's echoes are |

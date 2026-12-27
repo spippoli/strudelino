@@ -98,6 +98,29 @@ describe('Examples', { concurrency: 4 }, () => {
     assert.ok(shown.every(({ code }) => code.includes(line)));
   }));
 
+  test('what the tables say that each knob moves is what the code has', () => on('both', 'examples/', async (page) => {
+    const parts = (await page.locator('main').innerHTML()).split('<h3').slice(1);
+    let tables = 0;
+    for (const part of parts) {
+      const said = [...part.matchAll(/<td>KNOB (\d)<\/td>\s*<td><code>(\w+)<\/code><\/td>/g)].map(([, knob, control]) => `${knob} ${control}`);
+      const code = part.split('</pre>')[0]!;
+      assert.deepEqual(said, [...code.matchAll(/\.(\w+)\(slider\(/g)].map(([, control], k) => `${k + 1} ${control}`), code.slice(0, 200));
+      tables += said.length ? 1 : 0;
+    }
+    assert.ok(tables >= 5);
+  }));
+
+  test('on a phone a long line of code scrolls, with the keyboard too, and none is broken', () => on('both', 'examples/', async (page) => {
+    const long = page.locator('pre', { hasText: '@title Techno' });
+    assert.ok(await long.evaluate((pre) => pre.scrollWidth > pre.clientWidth + 100));
+    const lines = await long.evaluate((pre) => [pre.textContent!.split('\n').length, (pre.firstElementChild as HTMLElement).getBoundingClientRect().height / parseFloat(getComputedStyle(pre).lineHeight)]);
+    assert.ok(Math.abs(lines[0]! - lines[1]!) < 1.5, `${lines[0]} lines take the room of ${lines[1]}`);
+    await long.focus();
+    for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight');
+    await page.waitForFunction(() => document.activeElement!.scrollLeft > 50);
+    assert.equal(await page.evaluate(() => scrollX), 0, 'the page itself stays');
+  }, { viewport: { width: 320, height: 640 } }));
+
   test('with only the Library: the links, and that the firmware is missing', () => on('library', 'examples/', async (page) => {
     assert.match(await words(page), /The firmware is not published yet/);
     assert.equal(await page.getByRole('link', { name: 'Open in Strudel' }).count(), files.length);

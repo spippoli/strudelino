@@ -63,6 +63,7 @@ where the budget plans it (`voice_cost()`, and `load_at()` in `notes.c`) and, in
   `firmware/tests/whole.json`, what the live strudel.cc and the built Library make of those lines. The firmware's tests play
   and measure it, and `test:live-device` fails if it is old. Needs the network and a build first.
 - `npm run test:published`: after a publication, the live strudel.cc loads this version from jsDelivr and unpkg.com, and both give the local build. Needs the network. How to publish: `library/PUBLISHING.md`.
+  A tag `library-vX.Y.Z` starts `library-release.yml`, which stages the version on npm. Tags are the user's call.
 
 The real firmware in the simulator is the reference Device. `tests/fake-device.ts` stands in only for what it cannot easily do: another protocol version, no answer, MIDI refused.
 

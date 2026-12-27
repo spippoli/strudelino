@@ -24,8 +24,13 @@ LINO on a phone keypad.
   sounds and projects may be lost, that returning to the official firmware does not bring them back, and that M-Flasher
   makes a full copy. Updates do not ask, because we save nothing (ADR 0008).
 - m-bootloader is offered as an option, off by default, with its risk explained.
-- The page has a recovery table, ordered by what the user sees. It must say that OCT- at power-on, the Hub's general
-  advice, opens the screen calibration here: the key is REC.
+- To go back, the page takes only the versions of M-VAVE's firmware whose SHA-256 `fm1-base` knows, V15 and V16. Any other
+  file can claim to be M-VAVE's. A new version needs an update of `fm1-base`.
+- An FM-1 that waits in our update loader, after an install that was cut, takes only Strudelino. Our loader writes the flash up to
+  `0x93000`, where our firmware ends, while V16 goes on to `0xA8071`: it would start without its end. The user finishes the
+  install first, then goes back. `fm1-base`'s own page has no such check.
+- The page has a recovery table, ordered by what the user sees. The key at power-on is REC, which opens the chip's download
+  mode. OCT- alone, the Hub's general advice, does nothing here, and OCT- with OCT+ opens the calibration of buttons and knobs.
 - The Hub offers everyone the newest release with a `.fwsc`, pre-releases included. Versions before 1.0 are therefore
   numbered 0.x, which the Hub marks as beta. After 1.0, a beta's GitHub release carries a zip and no `.fwsc`, and is
   installed from a separate page.

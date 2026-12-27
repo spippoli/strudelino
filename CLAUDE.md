@@ -53,7 +53,11 @@ where the budget plans it (`voice_cost()`, and `load_at()` in `notes.c`) and, in
 - `npm run test:live-device`: the built file on the live strudel.cc, playing a pattern on the firmware in the simulator, which records it. Needs the network, a build and the simulator.
 - `npm run test:examples`: the site's examples (`site/examples/`) and Start's own code, each opened by the page's link on the live strudel.cc and played on the
   firmware in the simulator: log, voices, level, and what only one of them must do (`OWN`). A new example needs no new test. `WAVS=DIR` keeps a WAV of each.
-  Needs what `test:live-device` needs, and `npm ci` in `site/`.
+  `WHOLE=1` plays a minute instead of 12 s. Needs what `test:live-device` needs, and `npm ci` in `site/`.
+- `npm run test:songs`: the four songs of the site, whole, on the firmware in the simulator, faster than real time (`tests/offline.ts`): their shape, voices, late
+  blocks, loudness and lows, on one core too, without each Block, and with each slider at both ends, which must be heard. `fuzz` comes after the filters and
+  fills in what they take away: `lpf` before it is no good for a knob. A new song goes in `SONGS`, in `tests/songs.ts`. Needs what `test:live-device` needs.
+- `npm run render-songs -- DIR [NAME...]`: those songs, or any example, as WAV files to listen to. Needs the same. Only the user's ear approves them.
 - `npm run test:notice`: the bar above the code that says why the Device is silent (`src/notice.ts`), on the live strudel.cc, for each reason. `SHOTS=DIR` keeps its
   pictures: four of them are in `tests/pictures/`. Needs what `test:live-device` needs.
 - `npm run test:away`: the page stopped and back on the live strudel.cc: a frozen or discarded tab, a computer that sleeps, a stopped browser. Needs what

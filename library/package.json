@@ -43,6 +43,7 @@
     "test:device": "node --test --test-concurrency=1 tests/other-firmware.test.ts tests/stops.test.ts tests/simulated.test.ts",
     "test:live-device": "node --test --test-concurrency=1 tests/live-device.test.ts tests/live-parts.test.ts tests/live-knobs.test.ts tests/live-alone.test.ts tests/live-midi.test.ts",
     "test:notice": "node --test tests/live-notice.test.ts",
+    "test:away": "node --test tests/live-away.test.ts",
     "test:everything": "node --test tests/live-everything.test.ts",
     "guide-sounds": "node tests/guide-sounds.ts",
     "test:published": "node --test tests/published.test.ts"

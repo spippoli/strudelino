@@ -39,6 +39,8 @@ export class Simulator {
   readonly traffic: Traffic[] = [];
   /** The simulator's time, in ms since it started. */
   time = 0;
+  /** The wall's clock when that was 0, in ms since 1970, by the system's steady clock, as in Chrome. It changes when the Device's time jumps. */
+  began = 0;
   /** How far it has ever been behind the wall's clock, in ms: on a computer that is too busy it plays later than the page thinks. */
   behind = 0;
   /** The most records and frames that ever waited on the Device at once, one more than there is room for if some were left out. */
@@ -52,9 +54,12 @@ export class Simulator {
   private readonly cut = new Set<number>();
   /** The Device's cable is out: nothing goes either way. */
   private unplugged = false;
+  private jumped = 0;
+  /** The wall's clock at which the simulator's steps began. */
+  private steppingSince = 0;
   /** What the Device sends the pages does not arrive: it is lost, or waits (`held`) until the silence ends. */
-  private silence?: 'lost' | 'held';
-  private readonly held: number[][] = [];
+  private silence?: 'lost' | 'held' | 'queued';
+  private readonly held: { data: number[]; left: number }[] = [];
   private process: ChildProcessWithoutNullStreams;
   private lines: string[] = [];
   private waiting?: () => void;
@@ -109,9 +114,28 @@ export class Simulator {
     return index;
   }
 
-  /** From now on, nothing that page sends reaches the Device. */
-  lose(index: number) {
-    this.cut.add(index);
+  /**
+   * So many ms pass on the Device, and none for the pages: they are those of a computer that sleeps, whose clock stops, while the Device goes on by its
+   * battery. What it says meanwhile reaches the pages afterwards.
+   */
+  async jump(ms: number) {
+    await this.queue(async () => {
+      const started = performance.now();
+      for (let left = ms; left > 0; left -= 100) {
+        const sent = (await this.command(`run ${Math.min(left, 100)}`, (line) => line.startsWith('ok '))).filter((l) => l.startsWith('sx '));
+        for (const line of sent) for (const page of this.pages) this.deliver(page, Array.from(Buffer.from(line.slice(3), 'hex')));
+      }
+      this.jumped += ms;
+      this.time += ms;
+      this.steppingSince += performance.now() - started; // (what the simulator took for it passes for nobody)
+      this.began += performance.now() - started - ms;
+    });
+  }
+
+  /** From now on, nothing that page sends reaches the Device, or it does again. */
+  lose(index: number, lost = true) {
+    if (lost) this.cut.add(index);
+    else this.cut.delete(index);
   }
 
   /**
@@ -136,13 +160,15 @@ export class Simulator {
 
   /**
    * From now on nothing the Device sends reaches the pages, while what they send still reaches it: lost on the way, or
-   * held, as when the computer stops reading USB. undefined ends it, and what was held arrives all at once.
+   * held, as when the computer stops reading USB, or queued by the browser for a page that does not run, each with the time when it came.
+   * undefined ends it, and what was held arrives all at once.
    */
-  silent(how?: 'lost' | 'held') {
+  silent(how?: 'lost' | 'held' | 'queued') {
     return this.queue(async () => {
+      const queued = this.silence === 'queued';
       this.silence = how;
       if (how) return;
-      for (const data of this.held.splice(0)) for (const page of this.pages) this.deliver(page, data);
+      for (const { data, left } of this.held.splice(0)) for (const page of this.pages) this.deliver(page, data, queued ? left : undefined);
     });
   }
 
@@ -206,16 +232,17 @@ export class Simulator {
 
   /** The simulator runs a step, then its SysEx and plain MIDI go to every page, as USB MIDI goes to every program. */
   private async pump() {
-    const start = performance.now();
+    this.steppingSince = performance.now();
+    this.began = performance.timeOrigin + this.steppingSince;
     let simulated = 0;
     while (this.running) {
       const started = Date.now();
-      const due = performance.now() - start - simulated;
+      const due = performance.now() - this.steppingSince - simulated;
       this.behind = Math.max(this.behind, due);
       const step = Math.max(1, Math.min(MOST_MS, Math.round(due)));
       simulated += step;
       await this.queue(async () => {
-        this.time = simulated;
+        this.time = simulated + this.jumped;
         const sent = (await this.command(`run ${step}`, (line) => line.startsWith('ok '))).filter((l) => l.startsWith('sx '));
         const plain = await this.command('expect plain_out', (line) => line === 'ok');
         const messages = [
@@ -225,7 +252,7 @@ export class Simulator {
         for (const data of messages) {
           if (this.unplugged) break;
           this.traffic.push({ from: 'device', data, at: this.time });
-          if (this.silence === 'held') this.held.push(data);
+          if (this.silence !== 'lost' && this.silence) this.held.push({ data, left: performance.timeOrigin + performance.now() });
           if (this.silence) continue;
           for (const page of this.pages) this.deliver(page, data);
         }
@@ -238,9 +265,8 @@ export class Simulator {
    * A message to a page, in order, without waiting for it: a busy page must not hold up the Device's time, which would
    * then jump ahead as it catches up with the wall. The message carries the moment it left, for its time stamp.
    */
-  private deliver(page: Page, data: number[]) {
+  private deliver(page: Page, data: number[], left = performance.timeOrigin + performance.now()) {
     const before = this.delivering.get(page) ?? Promise.resolve();
-    const left = performance.timeOrigin + performance.now();
     this.delivering.set(page, before.then(() =>
       page.isClosed() ? undefined : page.evaluate(([d, at]) => (globalThis as any).strudelinoDeliver?.(d, at), [data, left] as const).catch(() => {})));
   }

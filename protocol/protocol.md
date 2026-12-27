@@ -242,7 +242,10 @@ has arrived, then move towards each new best sample by at most 1 ms a second, so
 estimate more than 1 ms outside the best sample's uncertainty is wrong for sure, and moves that close at once. Once the
 last 20 seconds or more of samples show how fast the clocks drift apart, follow that drift, and choose the best sample
 among the last minute, each carried to the present by the drift. On the user's FM-1 the clocks drifted 44 ppm apart
-([test on the FM-1](https://github.com/spippoli/strudelino/issues/21)). Start again from scratch after a welcome that
+([test on the FM-1](https://github.com/spippoli/strudelino/issues/21)). After a sleep, a computer's
+time service may run the page's clock some percent too fast for a few seconds. So a sample that no drift explains waits
+for the next: if that one is not where those before were either, forget them, and while the steps go on take each at
+once. If it is, forget the one that waited. Start again from scratch after a welcome that
 gives the page the session, and whenever a question's `time` is not where the time since the last one puts it, since
 the Device has restarted.
 

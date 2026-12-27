@@ -8,6 +8,10 @@
 // last minute, each carried to now by the drift. Until a sample sure within 2 ms arrives, the estimate takes
 // the best sample as it is. After, an estimate that a sample proves wrong by more than a millisecond comes back that
 // close at once.
+//
+// The page's clock itself can run up to a tenth too fast or too slow for some seconds: so a computer's time service puts it right after
+// a sleep (spippoli/strudelino#176). A sample that no drift explains waits for the next: if that one is not where those before were either,
+// they say nothing any more, and are forgotten. If it is, only the one that waited was wrong. While the clock runs, each step is taken at once.
 
 const WRAP = 2 ** 28; // Device time wraps after 28 bits of ticks
 const TICKS_PER_MS = 4;
@@ -21,6 +25,8 @@ const AGEING = 200e-6;
 const AGEING_KNOWN = 20e-6;
 /** An estimate this far outside a sample's bounds is wrong for sure, and moves at once. */
 const PROVEN_WRONG = 1;
+/** No two crystals drift apart faster than this, as a rate: more is a clock that is being put right. */
+const DRIFT_MOST = 500e-6;
 /** Until a sample this sure arrives, or eight samples, the estimate takes the best sample as it is. */
 const SETTLED_DOUBT = 2;
 /** A question this far from where the last one and the time since put it: the Device restarted. */
@@ -47,6 +53,10 @@ export class Clock {
   private last?: { question: number; time: number; arrived: number };
   private wraps = 0;
   private history: Sample[] = [];
+  /** the last sample, if no drift explains how far it is from the history */
+  private odd?: Sample;
+  /** the last sample was a step, after another: the page's clock is being put right */
+  private runs = false;
   /** ms of drift a ms */
   private rate = 0;
   /** the estimate is `from` at `since`, then follows `rate`, and moves towards `target` (at `since`) by SLEW */
@@ -60,6 +70,8 @@ export class Clock {
     this.last = undefined;
     this.wraps = 0;
     this.history = [];
+    this.odd = undefined;
+    this.runs = false;
     this.rate = 0;
     this.target = undefined;
     this.settled = false;
@@ -99,6 +111,16 @@ export class Clock {
 
   private add(sample: Sample, now: number) {
     const before = this.target === undefined ? undefined : this.offset(now);
+    const odd = this.odd;
+    this.odd = undefined;
+    if (!this.history.slice(-BEST_OF).some((s) => stepped(s, sample))) this.runs = false;
+    else if (!odd && !this.runs) {
+      this.odd = sample;
+      return;
+    } else {
+      this.runs = !odd || stepped(odd, sample);
+      this.history = this.runs ? [] : [odd!];
+    }
     this.history = [...this.history.slice(1 - HISTORY), sample];
     this.rate = drift(this.history);
     // the best of the last few, each carried to now by the drift and less sure for its age
@@ -113,6 +135,11 @@ export class Clock {
     this.since = now;
     this.target = best.offset;
   }
+}
+
+/** Whether no drift explains how far apart two samples are. */
+function stepped(a: Sample, b: Sample) {
+  return Math.abs(b.offset - a.offset) - a.doubt - b.doubt - PROVEN_WRONG > (b.at - a.at) * DRIFT_MOST;
 }
 
 /** The drift between the clocks, in ms a ms: the slope of the offsets, each weighed by how sure it is. */

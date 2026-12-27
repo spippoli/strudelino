@@ -69,6 +69,40 @@ test('a hidden page, that looks once a second, stays close', () => {
   assert.ok(worst(run(output, 20_000, 60_000, { every: 1013 })) < 4);
 });
 
+/** As measured after a sleep: for five seconds the page's clock gains 70 ms in each on the audio clock, and Chrome's answers swing for half a minute. */
+const SLEPT = 3000;
+const woken = (from: number) => ({
+  step: (t: number) => (t < from ? 0 : SLEPT + 70 * Math.min(5, Math.max(0, (t - from) / 1000 - 2))),
+  answer: (t: number) => (t < from + 3000 || t > from + 30_000 ? 0 : 400 * Math.abs(Math.sin((t - from) / 1500)) * (1 - (t - from) / 30_000)),
+});
+
+for (const [what, kept, from] of [['a memory', 53, 20_000], ['a memory of another sound card', 220, 26_000], ['no memory yet', undefined, 26_000], ['no memory at first', undefined, 60_000]] as const) {
+  test(`a computer that slept, with ${what}: the notes keep to the audio clock while Chrome's answers swing`, () => {
+    const output = new Output(memory(kept));
+    run(output, 0, from);
+    const off = run(output, from, from + 90_000, woken(from)).filter((o) => o.t > from + 1000);
+    assert.ok(worst(off.filter((o) => o.t > from + 9000)) < 6, `${worst(off.filter((o) => o.t > from + 9000))}`);
+    assert.ok(worst(off) < 90, 'also while the page\'s clock runs');
+    assert.ok(worst(off.filter((o) => o.t > from + 60_000)) < 1.5);
+  });
+}
+
+test('what is learned after a sleep is not one of the swings', () => {
+  const kept = memory(53);
+  const output = new Output(kept);
+  run(output, 0, 50_000);
+  run(output, 50_000, 140_000, woken(50_000));
+  assert.ok(Math.abs(kept.kept! - 53) < 1.5, `${kept.kept}`);
+});
+
+test('another sound card while it plays: the notes stay until its answers have settled, then Strudel says when', () => {
+  const output = new Output(memory(53));
+  run(output, 0, 20_000);
+  const off = run(output, 20_000, 40_000, { answer: () => 160 });
+  assert.ok(off.filter((o) => o.t < 28_000).every((o) => Math.abs(o.off!) < 1.5));
+  assert.ok(off.filter((o) => o.t > 32_000).every((o) => o.off === undefined));
+});
+
 test('a page that slept starts again, and does not break', () => {
   const output = new Output(memory(53));
   run(output, 0, 20_000);

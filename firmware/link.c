@@ -266,7 +266,7 @@ static void send(void)
 static uint8_t firmware[3];              /* APP_VERSION's numbers; 0.0.0 for a development build ("DEV") */
 static volatile uint8_t encoders[ENCODERS];   /* running counts, modulo 128, which the audio interrupt moves (front.c) */
 static uint32_t session;                 /* the page in control, 0 for none */
-static uint32_t usb_seen;                /* plat_usb_session that the session belongs to */
+static uint32_t usb_seen;                /* the USB connection that the session belongs to */
 static uint32_t question;                /* the number of the last question */
 static uint32_t asked_at;                /* Device time when it left */
 static uint32_t asked_ms, answered_ms;   /* plat_ms of the last question, of the session's last answer */
@@ -580,10 +580,20 @@ static int status_due(void)
     return news && link_ms() - status_ms >= STATUS_MS;
 }
 
+#ifdef PLAT_HOST
+static int usb_idle;                     /* the simulator's own cable ends plat_usb_session at once: this one goes as on the FM-1 */
+#else
+#define usb_idle 0
+#endif
+
+/* A number for each connection to a computer, 0 for none. On the FM-1 plat_usb_session stays the same when the cable is pulled, until it is
+ * back: that the bus is idle says it, about 100 ms later. It is idle too while the computer sleeps. */
+static uint32_t usb_connection(void) { return plat_usb_alive() && !usb_idle ? plat_usb_session() : 0u; }
+
 /* main loop, every pass */
 static void link_poll(void)
 {
-    uint32_t now, usb = plat_usb_session(), d = rx_damaged, full = rx_full;
+    uint32_t now, usb = usb_connection(), d = rx_damaged, full = rx_full;
     PASS_BEGINS();
     time_update();
     if (usb != usb_seen) {
@@ -657,6 +667,7 @@ static void note_read(uint32_t part, uint32_t time, uint32_t sound, uint32_t pit
  *                      --serve prints SysEx, not plain MIDI
  *   notes_read         the note records read since the last time: a line "note part time sound pitch duration" each,
  *                      then "id=value" for each control the note carries, played or not, in its unit, then "ok"
+ *   usb_idle 0|1       1: the cable out as the FM-1 sees it, the bus idle and plat_usb_session as it was. 0: in again, then "ok"
  *   device_time TICKS  Device time from now on, as if the Device had been on that long, then "ok"
  *   record FILE        what the app plays into FILE (notes.c), "record stop" to end it, then "ok"
  *   record24 FILE      the same with the app's own 24 bits, for measurements
@@ -719,6 +730,8 @@ int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, c
     } else if (!strcmp(what, "device_time")) {
         time_update();
         time_now = (uint32_t)strtoul(value, 0, 10) & TICKS_28;
+    } else if (!strcmp(what, "usb_idle")) {
+        usb_idle = value[0] == '1';
     } else if (!strcmp(what, "stereo")) {
         supersaws_wide = value[0] == '1';
     } else if (!strcmp(what, "pass_ms")) {

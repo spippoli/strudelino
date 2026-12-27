@@ -217,7 +217,8 @@ The Device ends the session when:
 - the page in control says goodbye
 - no answer from that session has arrived for **5 seconds**. Any answer counts, also a late one. The Device then sends a question with session 0
   **at once**: a page that only slept reads all that waited for it in its order, and must know that the encoders and buttons that follow were not for it
-- USB is disconnected or reset (`plat_usb_session` changes)
+- USB is disconnected or reset, or the computer sleeps: `plat_usb_session` changes, or `plat_usb_alive` says that the bus is idle, as the first stays
+  the same while a cable is out
 
 Then the screen shows `NO STRUDEL` and the controls work as without Strudel
 ([ADR 0008](../docs/adr/0008-device-plays-alone-and-the-code-wins-on-return.md)). **The sound is never cut**: notes

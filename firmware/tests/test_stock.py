@@ -127,7 +127,7 @@ class Ends(unittest.TestCase):
 
     def test_what_releases_them_all(self):
         at = AT + 700
-        ways = {"play": ((at, "press PLAY"),), "stop": (midi(at, 0xFC, 0, 0),), "panic": ((at, "panic"),), "cable": ((at, "usb unplug"),)}
+        ways = {"play": ((at, "press PLAY"),), "stop": (midi(at, 0xFC, 0, 0),), "panic": ((at, "panic"),), "cable": ((at, "usb unplug"),), "bus_idle": ((at, "usb_idle 1"),)}
         for name, lines in ways.items():
             with self.subTest(name):
                 self.assertEqual(self.sounds(self.two(name, *lines)), [False, False])
@@ -141,8 +141,11 @@ class Ends(unittest.TestCase):
             self.assertEqual(self.sounds(self.two(f"cc_{cc}", midi(AT + 700, 0xB1, cc, 0))), [True, False])
 
     def test_a_note_from_the_jack_outlives_the_usb_cable(self):
-        x = play("jack", [midi(AT, ON, self.LOW, 100, port="TRS"), midi(AT, ON | 1, self.HIGH, 100), (AT + 700, "usb unplug")], [note(57, 0.05, sound="sine", part=p) for p in (1, 2)])
-        self.assertEqual(self.sounds(x), [True, False])
+        for out in "usb unplug", "usb_idle 1":
+            with self.subTest(out):
+                x = play(f"jack_{out[-1]}", [midi(AT, ON, self.LOW, 100, port="TRS"), midi(AT, ON | 1, self.HIGH, 100), (AT + 700, out)],
+                         [note(57, 0.05, sound="sine", part=p) for p in (1, 2)])
+                self.assertEqual(self.sounds(x), [True, False])
 
     def test_the_same_note_again_begins_anew_and_one_note_off_ends_it(self):
         x = play("again", [midi(AT, ON, 57, 100), midi(AT + 300, ON, 57, 100), *held(AT + 600, AT + 900)], [note(57, 0.05, attack=0.02)])

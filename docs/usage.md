@@ -778,7 +778,7 @@ The Library follows the FM-1 for as long as the page is open. No reload is neede
   goes on without waiting, and the browser's Blocks keep playing.
 - **Cable plugged back in:** the Library finds the Device again by itself, and the log says it is connected.
 - **FM-1 plugged in after the page loaded:** it connects by itself.
-- **A frozen tab or a sleeping computer:** after five seconds without the page, the Device lets the session go. When
+- **A frozen tab or a sleeping computer:** the Device lets the session go, after five seconds without the page or as soon as the computer sleeps. When
   the page wakes up, it connects again by itself, the log says why the Device had let it go, and the pattern goes on from
   where it is by then: what was missed is not played afterwards.
 - **A tab that Chrome discarded** to save memory: Chrome loads it again when you go back to it, so it is a new page. It has your code as it was at the
@@ -917,7 +917,7 @@ lead: s("supersaw").lpf(slider(2000, 100, 8000)).room(.4).keys()
 ### Without Strudel
 
 With no page connected the FM-1 goes on as a small synth: the keys play the last sounds of your code, and the knobs change them. It is so from
-when you switch it on, and as soon as the page closes or the cable is pulled. A computer that sleeps counts as gone after five seconds. What
+when you switch it on, and as soon as the page closes or the cable is pulled. A computer that sleeps counts as gone, and a frozen tab after five seconds. What
 sounds is never cut.
 
 | | KNOB 1 | KNOB 2 | KNOB 3 | KNOB 4 |

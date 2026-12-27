@@ -1,0 +1,58 @@
+# The install page in Chrome, installing the firmware's package on a simulated FM-1 that runs fm1-base's own update code and
+# loader (site/tests/fm1.ts). Nothing is published.
+name: site
+
+on:
+  pull_request:
+    paths:
+      - site/**
+      - firmware/**
+      - library/src/other.ts   # the names of the other firmwares
+      - .gitmodules
+      - .github/workflows/site.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  site:
+    name: Install page with the simulated FM-1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      # every action pinned to a commit, since a tag can be moved
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      # the same cache as the firmware's workflow; setup checks every download against the lock's hashes again
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
+        with:
+          path: |
+            firmware/fm1-base/.toolchain/downloads
+            firmware/fm1-base/.toolchain/ac79-sdk
+          key: toolchain-sdk-${{ runner.os }}-${{ hashFiles('firmware/fm1-base/tools/toolchain.lock') }}
+
+      - name: The firmware's package
+        working-directory: firmware
+        run: make setup package
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce   # v7.2.0
+        with:
+          node-version: 24
+
+      - run: npm ci --ignore-scripts
+        working-directory: site
+
+      - name: Types
+        working-directory: site
+        run: npm run check
+
+      - name: The page
+        working-directory: site
+        run: npm test

@@ -67,6 +67,20 @@ The real firmware in the simulator is the reference Device. `tests/fake-device.t
 A page internal that the Library starts to use goes in `NEEDS`, in `src/load.ts`, or in `SLIDER_NEEDS`, in `src/sliders.ts`, if notes can play without it.
 `tests/editor.ts` is the page's editor without a browser: CodeMirror's real text and undo, for the tests of what changes the code. A control that Strudel lacks goes in `OURS`, in `src/controls.ts`: the Library checks that its name is free, and registers it.
 
+### Install page, in `site/`
+
+The page that installs and updates the firmware (`docs/adr/0009-install-from-our-own-page.md`), on `fm1-base`'s update code (`web/fm1ota.js`), unmodified.
+Not published yet.
+
+- `npm ci`: once per clone or worktree. Needs Node 24 or later.
+- `npm run check`: types.
+- `npm run build -- --package FILE.fwsc`: builds `dist/`, with the package that the page installs. Without one, the page offers no install.
+- `npm run serve`: the built page at `http://127.0.0.1:8000/install/`. **It can write to a real FM-1 that is connected**, once its button is pressed.
+- `npm test`: the page in Chrome, on a simulated FM-1. Needs `make setup package` in `firmware/`, and a C compiler.
+
+`tests/fm1.ts` is that FM-1: `fm1-base`'s own update code and update loader, compiled for the computer, on a file that is its flash. A cable that comes
+out stops them wherever they are.
+
 ### Checks on the FM-1, in `bench/`
 
 The scripts that end a stage with a check on the user's FM-1, and the session's procedure: `bench/README.md`. They talk

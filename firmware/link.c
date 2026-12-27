@@ -33,7 +33,7 @@ static int notes_wait(uint32_t clock, int at_once, uint32_t part, uint8_t wave, 
                       const struct carried *r, uint32_t key);
 static void keys_hear(uint32_t part, uint8_t wave, const struct carried *r);   /* keys.c's, */
 static void keys_follow(uint32_t binding, uint32_t control, uint32_t value), keys_set(const struct carried *r), keys_update(void);   /* as these */
-static void keys_forget(void), knobs_forget(void), own_update(void);   /* and knobs.c's and alone.c's */
+static void keys_forget(void), knobs_forget(void), own_update(void), stock_update(void);   /* and those of knobs.c, alone.c and stock.c */
 static int settings_wait(uint32_t clock, int at_once, const struct controls *c);
 static int duck_wait(uint32_t clock, int at_once, uint32_t orbit, float attack, float depth);
 static void notes_release(void);
@@ -276,6 +276,7 @@ static uint32_t roundtrip = NONE;        /* of the last question, for the next *
 static uint32_t counters[COUNTERS], damaged_seen, full_seen, status_sent[COUNTERS], cores_sent, status_ms;
 static uint8_t mismatch;                 /* the last hello's protocol: which side to update (screen.c) */
 static volatile uint8_t plays_pressed, homes_pressed;   /* count the presses of PLAY and HOME: the audio interrupt's (front.c) */
+static volatile uint8_t stock_releases, usb_unplugs;   /* the page's releases, and the USB connections: the main loop's, for stock.c */
 static uint8_t plays_seen;
 static uint32_t seq_next;                /* the seq the next bundle should have; NONE: the first after a welcome */
 
@@ -510,6 +511,7 @@ static void bundle(const uint8_t *p, uint32_t n)
             break;
         case R_RELEASE:
             notes_release();
+            stock_releases++;
             break;
         case R_KNOB:
             knob(r);
@@ -585,7 +587,8 @@ static void link_poll(void)
     PASS_BEGINS();
     time_update();
     if (usb != usb_seen) {
-        usb_seen = usb;                  /* a new connection, or none: the page is gone */
+        usb_seen = usb;                  /* a new connection, or none: the page is gone, */
+        usb_unplugs++;                   /* and who sent plain notes too */
         session_end();
         mismatch = MISMATCH_NONE;
     }
@@ -603,10 +606,11 @@ static void link_poll(void)
     knobs_update();
     keys_update();
     own_update();
+    stock_update();
     if (plays_seen != plays_pressed) {
         plays_seen = plays_pressed;
         if (!session)
-            notes_release();             /* (with a page, it stops there, and the page sends the release) */
+            notes_release();             /* (with a page, it stops there, and the page sends the release. For stock.c any press is one) */
     }
     now = link_ms();                     /* (after the frames: a time set by one is never later than now) */
     if (session && now - answered_ms >= GONE_MS)

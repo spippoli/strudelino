@@ -929,6 +929,24 @@ sounds is never cut.
   their octave and their Part.
 - Nothing is saved: switching off forgets it.
 
+### Without the Library: `.midi()`
+
+Strudel's own `.midi()` plays the FM-1 too, with nothing to load, and so does any other sequencer or a keyboard in the FM-1's MIDI jack:
+
+```js
+$: note("a2 e3 c3 e3").velocity("1 .5").midi('Strudelino FM-1')
+$: note("36 42 38 42").midichan(10).midi('Strudelino FM-1')
+```
+
+- **Channels 1 to 4 are the Parts 1 to 4.** Each plays the last sound that your code or the knobs gave it, a `sawtooth` at first. `.midi()`
+  uses channel 1 unless you say another with `midichan`.
+- **Channel 10 is the drums**, by their General MIDI notes: 35 and 36 `bd`, 38 and 40 `sd`, 39 `cp`, 37 `rim`, 42 and 44 `hh`, 46 `oh`, 41 and 43
+  `lt`, 45 and 47 `mt`, 48 and 50 `ht`, 49, 52, 55 and 57 `cr`, 51, 53 and 59 `rd`. They need `note`: Strudel sends nothing for `s("bd sd")`.
+- **`velocity` is the level**, as `gain` from 0 to 1. The sound names and the other controls of the pattern stay in the browser: only `lino` sends them.
+- **Its timing is that of plain MIDI**: a note plays when it arrives, and a busy page can delay it. A note can also hang, if its end gets lost: PLAY
+  releases everything.
+- It works next to `lino` as well. The notes of both share [what fits at once](#how-many-notes-at-once), up to 32 of these.
+
 ## 14. Messages in Strudel's log
 
 Each message appears once. The ones about notes, and about why the Device cannot play them, appear again at each
@@ -998,7 +1016,7 @@ If the check fails, nothing is said.
 - The basic synth sounds, supersaws, FM and drums only, with level, envelope, pan, the filters, distortion, fuzz, delay, reverb,
   [ducking](#ducking) and the controls of [sounds](#5-sounds).
 - From about 4 to 44 notes at once, by [what each one uses](#how-many-notes-at-once).
-- What the knobs do [without Strudel](#without-strudel) was tried in the simulator only. ARP, SEQ and REC do nothing.
+- What the knobs do [without Strudel](#without-strudel), and [`.midi()`](#without-the-library-midi), were tried in the simulator only. ARP, SEQ and REC do nothing.
 - No release: the firmware is installed with the developers' tools, and the only published Library is a trial.
 
 What comes next, and in which order: the [spec of the first release](spec/first-release.md).

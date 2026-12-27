@@ -163,7 +163,7 @@ section 2, not from the research.
 - The Device never knows the tempo ([tempo](https://github.com/spippoli/strudelino/issues/32)).
 - After 1.0 the protocol only grows by additions.
 - **Stock `.midi()`**, without the Library: channels 1 to 4 are the synth Parts, channel 10 the drums with General MIDI
-  note numbers, plus a few common CCs.
+  note numbers, plus a few common CCs. Up to 32 of its notes are held: one more takes the place of the oldest.
 
 ### 5. Knobs, buttons, keys and screen
 

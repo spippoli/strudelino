@@ -296,7 +296,9 @@ function webMidi({ name, leaving }: { name: string; leaving: string }) {
     };
     const output: any = {
       id: 'device-out', name, type: 'output', state: 'connected', connection: 'open',
-      send(data: ArrayLike<number>) {
+      send(data: ArrayLike<number>, at = 0) {
+        // (as Chrome, which keeps a message until its time: Strudel's .midi() gives each its own)
+        if (at > performance.now()) return void setTimeout(() => output.send(data), at - performance.now());
         if (output.state !== 'connected') throw new DOMException('Port is not connected.', 'InvalidStateError');
         if (going) sessionStorage.setItem(leaving, JSON.stringify([...JSON.parse(sessionStorage.getItem(leaving) ?? '[]'), Array.from(data)]));
         else g.strudelinoSend(Array.from(data));

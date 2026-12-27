@@ -836,6 +836,9 @@ the release record release them.
   ([ADR 0008](../docs/adr/0008-device-plays-alone-and-the-code-wins-on-return.md)) at that note, with
   `gain = velocity / 127`, until its note off. It plays at once.
 - **Note off**, or note on with velocity 0, releases it. Drums ignore it and play the hit to its end.
+- The same note again on its channel ends the one that sounds, and begins anew: one note off is enough for both. Past 32 held notes, a new one
+  ends the oldest.
+- A pulled USB cable releases the notes that came over it, as their note off can no longer come. PLAY releases all of them, with a page or without.
 - Pitch bend, program change, aftertouch and other CCs are ignored.
 
 ### Drums, General MIDI notes

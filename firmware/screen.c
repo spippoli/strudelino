@@ -10,7 +10,7 @@
 #define TEXT_H 44                        /* a row's name, Block and value; under them, its bar */
 #define TAB_W 22                         /* the knob's number, in its colour */
 #define VALUE_X 126
-#define BAND_H 48                        /* the other screens, in five bands */
+#define BAND_H 24                        /* the other screens, in ten bands: one takes less than a block, as notes wait for it (stock.c) */
 #define KEYS_Y 200                       /* what the keys play, on those: in the last band */
 #define LIT_MS 1500u                     /* how long a row stays lit after its knob */
 #define SAY_MS 300u                      /* the screen reader says a value when the knob rests */
@@ -34,7 +34,7 @@ static uint32_t lit_ms[ROWS];
 
 static enum { S_START, S_OWN, S_ROWS, S_NO_SLIDER, S_UPDATE_FIRMWARE, S_UPDATE_LIBRARY, S_NONE } shown = S_NONE;
 /* areas: the header, then the text, the value and the bar of each row; or the five bands of another screen */
-enum { A_HEAD, A_ROW, AREAS = A_ROW + 3 * ROWS, BANDS = 5 };
+enum { A_HEAD, A_ROW, AREAS = A_ROW + 3 * ROWS, BANDS = 240 / BAND_H };
 #define ROW_AREAS(k) (7u << (A_ROW + 3u * (k)))
 static uint32_t dirty, area_last;
 #ifdef PLAT_HOST
@@ -364,7 +364,7 @@ static void screen_update(void)
     }
     if (named_now != named_before) {     /* (for a while, or another) */
         named_before = named_now;
-        dirty |= 1u << (shows_rows() ? (uint32_t)A_HEAD : BANDS - 1u);
+        dirty |= shows_rows() ? 1u << A_HEAD : 3u << (BANDS - 2);   /* (the last two bands have that line) */
         if (named_now && ann_on()) {
             char s[48] = "Keys: ";
             keys_name(s + 6, sizeof s - 6u);

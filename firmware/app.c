@@ -34,9 +34,8 @@
 #include "knobs.c"
 #include "keys.c"
 #include "alone.c"
+#include "stock.c"
 #include "speaker.c"
-
-#define MIDI_A_BLOCK 64u                 /* the most MIDI messages read in one audio block */
 
 /* ------------------------------------------------------------------ sound --- */
 static float gain_now;                   /* the audio interrupt's own */
@@ -44,13 +43,11 @@ static float mix_left[APP_BLOCK], mix_right[APP_BLOCK];
 
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
-    uint32_t i, packet;
-    int port;
+    uint32_t i;
     float gain_step;
     block_begins();
     front_begins();
-    for (i = 0; i < MIDI_A_BLOCK && plat_midi_in(&packet, &port); i++)
-        ;                                    /* not used yet, but a full queue would hold up the computer */
+    stock_begins();
     if (n > APP_BLOCK)
         n = APP_BLOCK;                       /* (never: the platform's blocks are APP_BLOCK frames) */
     gain_step = ((float)master_q12 / 4096.0f - gain_now) / (float)n;

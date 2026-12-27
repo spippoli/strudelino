@@ -21,6 +21,7 @@ Needs Node 24 with `npm ci` and `npm run build` in `library/`, `make setup packa
 | `listen.py` | all that is to be heard at the check of stage 3, step by step, each with its question |
 | `phrases.py` | the reference sounds of `firmware/tests/`, played on the FM-1 to hear them, also as a blind comparison |
 | `panel.py` | the keys, buttons, encoders, lights and screen, each in turn |
+| `woke.py` | what the time of the notes does when the computer sleeps, from the trace of `strudel.ts hands --trace` |
 | `plain.py` | without the Library: plain MIDI, its delay, what gets lost, and the hardest use |
 | `tell.py` | moves the switches of the package for the checks while Strudel plays, and reads the load |
 
@@ -202,6 +203,8 @@ A real suspend, in the song of step 5 with MASTER low:
 - Suspend the computer for a minute, with the FM-1 left connected, and turn a knob meanwhile. Wake it up. The song goes on by itself within a few
   seconds, on time and without a burst of notes, and the code has not changed. Note whether the FM-1 stayed on USB power, and what the log says.
 - The same, with the cable pulled during the sleep.
+- If the time of the notes is not right: `hands OUT --trace`, a minute before the sleep and two after it, then `python bench/woke.py OUT/trace-*.jsonl`
+  says, second by second, what the Device's notes and the page's clocks did.
 
 Then, without the FM-1, as after stage 4: the costs go into `firmware/costs.c` if they changed, and the simulator's tests run again. The FM-1 goes
 back to the package without switches: another write, with its own go-ahead.

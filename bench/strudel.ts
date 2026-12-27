@@ -22,6 +22,8 @@
 //   levels   acid, then gate, in the browser and on the Device together, S seconds each: the FM-1's USB audio goes into
 //            OUT/levels-*-device.wav and what the computer plays into OUT/levels-*-browser.wav
 //   stops    the bass line, stopped and played again for S seconds, with stops of 1, 5 and 7 s and of random lengths
+// --trace    with hands: every clock of the page, ten times a second, and every message to and from the Device go into OUT/trace-*.jsonl, for
+//            bench/woke.py: what the time of the notes does when the computer sleeps.
 // --ask      with play: Chrome asks for MIDI, as it does the first time. Say no, to see what the page says.
 // --secs S   how long clicks and delay record, and stops goes on (default 60). --heavy adds a heavy pattern, quiet, with visuals.
 // --dense    with clicks: the dense song under them, on the right side only and very quiet, so that the left one has only the clicks.
@@ -33,7 +35,7 @@
 // --sim      with play, song, clicks, hands and stock: the simulator instead of the FM-1 (`make simulator` in firmware/), and Chrome without its window,
 //            to try this script. What the Device plays goes into OUT, and play, song and stock end after S seconds.
 import { spawn } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -47,7 +49,7 @@ const { chromium } = createRequire(new URL('package.json', library))('playwright
 const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: {
-    secs: { type: 'string', default: '60' }, heavy: { type: 'boolean' }, dense: { type: 'boolean' }, latency: { type: 'string' }, block: { type: 'string' }, tabs: { type: 'string', default: '1' }, sim: { type: 'boolean' }, ask: { type: 'boolean' },
+    secs: { type: 'string', default: '60' }, heavy: { type: 'boolean' }, dense: { type: 'boolean' }, latency: { type: 'string' }, block: { type: 'string' }, tabs: { type: 'string', default: '1' }, sim: { type: 'boolean' }, ask: { type: 'boolean' }, trace: { type: 'boolean' },
   },
 });
 const [mode, out, ...feels] = positionals;
@@ -204,6 +206,44 @@ function timed() {
     return access;
   } });
 }
+/** In the page too: its clocks, and what goes to the Device and comes from it, each with performance.now(). */
+function traced() {
+  const g = globalThis as any;
+  const kept: unknown[] = (g.benchTrace = []);
+  const ask = navigator.requestMIDIAccess.bind(navigator);
+  const known = new WeakSet<MIDIPort>();
+  const ports = (access: MIDIAccess) => {
+    for (const port of access.inputs.values()) {
+      if (known.has(port)) continue;
+      known.add(port);
+      port.addEventListener('midimessage', (e: any) => {
+        if (e.data[0] === 0xf0) kept.push({ in: performance.now(), stamp: e.timeStamp, data: [...e.data] });
+      });
+    }
+    for (const port of access.outputs.values()) {
+      if (known.has(port)) continue;
+      known.add(port);
+      const send = port.send.bind(port);
+      port.send = (data: number[], at?: number) => {
+        kept.push({ out: performance.now(), data: [...data] });
+        send(data, at);
+      };
+    }
+  };
+  Object.defineProperty(navigator, 'requestMIDIAccess', { configurable: true, value: async (options: MIDIOptions) => {
+    const access = await ask(options);
+    ports(access);
+    access.addEventListener('statechange', () => ports(access));
+    return access;
+  } });
+  setInterval(() => {
+    const context = g.getAudioContext?.();
+    if (!context) return;
+    const { performanceTime, contextTime } = context.getOutputTimestamp();
+    kept.push({ look: performance.now(), wall: Date.now(), current: context.currentTime, heardAt: performanceTime, heard: contextTime,
+      state: context.state, hidden: document.hidden, latency: context.outputLatency });
+  }, 100);
+}
 /** What came of it since the last time, in ms. */
 async function times(page: Page) {
   const all = await page.evaluate(() => (globalThis as any).benchTimes.splice(0) as { waited: number; took: number; left?: number }[]);
@@ -238,6 +278,7 @@ async function play(page: Page, text: string) {
 async function open(tab: number) {
   const page = await context.newPage();
   await simulated?.attach(page);
+  if (values.trace) await page.addInitScript(traced);
   if (mode === 'hands') await page.addInitScript(timed);
   await page.addInitScript((n) =>
     document.addEventListener('strudel.log', (e) => (globalThis as any).benchLog(n, (e as CustomEvent).detail.message)), tab);
@@ -280,6 +321,10 @@ if (mode === 'hands') {
     if (feel && feel !== kept) {
       await page.evaluate((f) => Object.assign((globalThis as any).benchFeel, JSON.parse(f)), kept = feel).catch(() => {});
       console.log(`the knobs feel: ${feel}`);
+    }
+    if (values.trace) {
+      const kept = await page.evaluate(() => ((globalThis as any).benchTrace?.splice(0) ?? []) as unknown[]).catch(() => []);
+      appendFileSync(join(out, `trace-${name}.jsonl`), kept.map((line) => JSON.stringify(line) + '\n').join(''));
     }
     if (i % 50 === 0) await times(page).catch(() => {});
   }

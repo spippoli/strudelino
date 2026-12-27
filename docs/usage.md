@@ -6,7 +6,7 @@ Each example in this guide was run on the live strudel.cc, with the firmware in 
 > **Status: early, not released.** The firmware is not published: it is built from this repository and installed with
 > the developers' tools. The Device plays Strudel's basic synth sounds, supersaws and FM, with their own pitch, length, level,
 > envelope, pan, filters, distortion, fuzz, delay, reverb and Part. Its sounds, drums and effects were
-> measured and heard on one real FM-1 on 2026-12-26, through the USB audio; some details were tested in the simulator only.
+> measured and heard on one real FM-1 on 2026-12-26 and 27, through the USB audio; some details were tested in the simulator only.
 > What is planned is in the [spec of the first release](spec/first-release.md), not here.
 
 **Contents**
@@ -801,8 +801,9 @@ runs. To find out, the Library asks MIDI devices that are named as an FM-1, once
 That page does not take the Device back by itself, not even after the cable is pulled and plugged back in, so two tabs
 never fight over it. Reload it to take the Device back.
 
-Each of these cases was checked on an FM-1, except a sleeping computer and a discarded tab: a frozen Chrome, a jump of the clocks and a page loaded
-again stood in for them.
+After a computer has slept, the notes may be uneven for some seconds, while its time service puts its clock right: up to 11 seconds were seen.
+
+Each of these cases was checked on an FM-1, except a frozen and a discarded tab: those were tried with the simulator.
 
 ## 13. The FM-1's knobs and keys
 
@@ -1060,7 +1061,7 @@ If the check fails, nothing is said.
 - The basic synth sounds, supersaws, FM and drums only, with level, envelope, pan, the filters, distortion, fuzz, delay, reverb,
   [ducking](#ducking) and the controls of [sounds](#5-sounds).
 - From about 4 to 44 notes at once, by [what each one uses](#how-many-notes-at-once).
-- What the knobs do [without Strudel](#without-strudel), and [`.midi()`](#without-the-library-midi), were tried in the simulator only. ARP, SEQ and REC do nothing.
+- ARP, SEQ and REC do nothing.
 - No release: the firmware is installed with the developers' tools, and the only published Library is a trial.
 
 What comes next, and in which order: the [spec of the first release](spec/first-release.md).

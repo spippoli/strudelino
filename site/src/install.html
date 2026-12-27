@@ -1,0 +1,60 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Install Strudelino on the FM-1</title>
+<meta name="description" content="Install and update the Strudelino firmware for the M-VAVE FM-1, from the browser.">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="../fonts/fonts.css">
+<link rel="stylesheet" href="style.css">
+<script type="application/json" id="package">{{PACKAGE}}</script>
+<script type="module" src="install.js"></script>
+</head>
+<body>
+<header>
+  <p><a href="https://github.com/spippoli/strudelino">Strudelino</a></p>
+  <h1>Install Strudelino</h1>
+  <p>The firmware that lets <a href="https://strudel.cc">Strudel</a> play the M-VAVE FM-1. <strong>It is experimental</strong>, and unofficial: you install it at your own risk.</p>
+</header>
+<main>
+  <section aria-labelledby="install-title" id="install">
+    <h2 id="install-title" class="unseen">Install or update</h2>
+    <div id="screen">
+      <p id="status" role="status">Connect the FM-1 with a USB data cable, straight to the computer, and close strudel.cc.</p>
+      <p id="alert" role="alert"></p>
+      <p id="care" hidden><strong>Do not unplug the FM-1, and do not switch it off.</strong> Its screen may stay dark. It takes from half a minute to a few minutes.</p>
+      <progress id="bar" max="100" value="0" aria-label="Installation" hidden></progress>
+    </div>
+
+    <div id="consent" hidden>
+      <p>What is saved on the FM-1, such as sounds, projects and settings, <strong>may be lost</strong>, and going back to the official firmware does not bring it back.
+        To keep it, first make a full copy with <a href="https://jvitkauskas.github.io/m-apps/flasher/" target="_blank" rel="noopener">M-Flasher</a>, a program for Windows, macOS and Linux.</p>
+      <p class="tick"><input type="checkbox" id="kept"> <label for="kept">I have a backup, or nothing to keep</label></p>
+    </div>
+
+    <p id="actions"><button type="button" id="go">Find my FM-1</button></p>
+
+    <div id="ports" hidden>
+      <h3>Is it under another name?</h3>
+      <p>Only the ports with a name that an FM-1 usually has were asked. If yours is one of these, try it.</p>
+      <ul id="port-list"></ul>
+      <p id="port-status" role="status"></p>
+    </div>
+
+    <p>Works in Chrome and Edge, on a computer. The browser asks once to let this page use MIDI devices.</p>
+    <p>Tried only on an FM-1 with the flash chip <code>0xB36014</code>, sold since autumn 2026. The first ones have <code>0x856014</code>: <strong>nobody has tried it on those yet.</strong></p>
+    <details>
+      <summary>Details of the installation</summary>
+      <pre id="log" tabindex="0" aria-label="Details of the installation"></pre>
+    </details>
+  </section>
+</main>
+<footer>
+  <p>Built with the update code of <a href="https://github.com/charlesvestal/fm1-base">fm1-base</a> by Charles Vestal, Leo Kuroshita (Hügelton Instruments), Chris Farrell and others, MPL-2.0. This page: AGPL-3.0-or-later. The firmware: GPL-3.0-or-later, without warranty. Font: Barlow Semi Condensed, SIL OFL 1.1.
+    <a href="https://github.com/spippoli/strudelino">Source</a>. M-VAVE and FM-1 are trademarks of their owners.</p>
+</footer>
+</body>
+</html>

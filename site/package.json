@@ -1,0 +1,22 @@
+{
+  "name": "strudelino-site",
+  "private": true,
+  "description": "The page that installs, updates and leaves the Strudelino firmware",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "serve": "node serve.ts",
+    "check": "tsc",
+    "test": "node --test tests/found.test.ts tests/build.test.ts tests/install.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "esbuild": "0.28.2",
+    "playwright-core": "1.66.1",
+    "typescript": "7.1.2"
+  }
+}

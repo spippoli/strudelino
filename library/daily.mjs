@@ -47,6 +47,8 @@ function lines(tries) {
   return all.join('\n');
 }
 
+const STRUDEL = '[what Strudel changed](https://codeberg.org/uzu/strudel/commits/branch/main)';
+
 /** What it most likely is, and what to look at first. */
 function meaning(tries) {
   const { main, published } = Object.fromEntries(tries.map((t) => [t.library, t.how]));
@@ -56,8 +58,11 @@ function meaning(tries) {
   if (published === 'failed' && main === 'passed') {
     return ['The published Library fails on strudel.cc', '**People who use Strudelino have this problem now**, and `main` does not. Look first at whether `main` already has the fix: then a new version is all that it takes.'];
   }
+  if (main === 'failed' && !published) {
+    return ['Strudelino fails on strudel.cc', `strudel.cc changed something that the Library or the examples use, or the cause is on \`main\`: there is no published Library to tell which. Look first at the errors of the run, then at what was merged and at ${STRUDEL} since it last played.`];
+  }
   if (main === 'failed' || published === 'failed') {
-    return ['Strudelino fails on strudel.cc', `strudel.cc most likely changed something that the Library or the examples use${published === 'failed' ? ', and **people who use Strudelino have this problem now**' : ''}. Look first at the errors of the run, then at what Strudel changed since: <https://codeberg.org/uzu/strudel/commits/branch/main>.`];
+    return ['Strudelino fails on strudel.cc', `strudel.cc most likely changed something that the Library or the examples use${published === 'failed' ? ', and **people who use Strudelino have this problem now**' : ''}. Look first at the errors of the run, then at ${STRUDEL} since it last played.`];
   }
   if (main === 'broken' || published === 'broken') {
     return ['The daily try on strudel.cc does not run', 'This says nothing about Strudel: the run stopped before the examples were played, or npm did not answer. Look first at the step that is red in the run.'];

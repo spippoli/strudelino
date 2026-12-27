@@ -166,7 +166,9 @@ test('Strudel that is down, and a try that did not happen, are told from a Strud
     await aRun(day(0, 1.5), main);
     return issues[0]!;
   };
-  assert.match((await opened('failed')).title, /^Strudelino fails on strudel\.cc$/);
+  const failed = await opened('failed');
+  assert.match(failed.title, /^Strudelino fails on strudel\.cc$/);
+  assert.match(failed.body, /or the cause is on `main`: there is no published Library to tell which/);
   const down = await opened('down');
   assert.match(down.title, /does not answer/);
   assert.match(down.body, /Strudel is down/);

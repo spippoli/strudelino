@@ -12,7 +12,7 @@ call.
 
 | Title | What it is | What to do |
 |---|---|---|
-| Strudelino fails on strudel.cc | Most likely Strudel changed | Run it here, as below, and read which test fails and why. If the Library says that something of the page is missing, look for it in `NEEDS` (`src/load.ts`) and `SLIDER_NEEDS` (`src/sliders.ts`), then in [what Strudel changed](https://codeberg.org/uzu/strudel/commits/branch/main) |
+| Strudelino fails on strudel.cc | Most likely Strudel changed. While no Library is published, it may also be something merged on `main` | Run it here, as below, and read which test fails and why. If the Library says that something of the page is missing, look for it in `NEEDS` (`src/load.ts`) and `SLIDER_NEEDS` (`src/sliders.ts`), then in [what Strudel changed](https://codeberg.org/uzu/strudel/commits/branch/main) |
 | The published Library fails on strudel.cc | Users have the problem, and `main` does not | See whether `main` already has the fix. If so, [publish a version](PUBLISHING.md) |
 | The Library from main fails on strudel.cc | What users have still plays | Look at what was merged since it last played |
 | strudel.cc does not answer | Strudel is down, or GitHub cannot reach it | Open <https://strudel.cc>. If it is down, wait: the issue closes by itself |

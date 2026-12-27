@@ -43,10 +43,13 @@ Library has its own releases: [`library/PUBLISHING.md`](../library/PUBLISHING.md
    Then play with it: the song of `bench/strudel.ts hands`, and what changed.
 5. Write what changed and what was tested in the draft, and publish it. The public beta and 1.0 have
    [conditions of their own](../docs/spec/first-release.md#before-the-betas-and-10).
+6. The workflow `site-deploy` then puts that file on [the install page](https://spippoli.github.io/strudelino/install/), after checking where it came from. Open it, and
+   see that it names the new version.
 
 ## If something is wrong
 
 - **The workflow stopped, or the test on the FM-1 failed**: delete the draft, if there is one. Fix it on `main`, and tag the next version. A tag is never moved:
   someone may have it already.
-- **A published version is faulty**: publish a fixed one, with a higher number. Say so at the top of the faulty release's notes, and take its `.fwsc` away if it is
-  dangerous.
+- **A published version is faulty**: publish a fixed one, with a higher number. Say so at the top of the faulty release's notes. If it is
+  dangerous, take its `.fwsc` away at once, then
+  `gh workflow run site-deploy.yml`: the install page goes back to the version before.

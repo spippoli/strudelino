@@ -1,0 +1,119 @@
+# Puts the site on GitHub Pages: the install page, with the highest version of the firmware that is published, and the words for screen readers. When site/ changes on
+# main, and when a release of the firmware is published, changed or taken away.
+#
+# The firmware is the release's own file. Before it goes on the page, its attestation must say that firmware-release.yml of this repository built it, from that tag.
+# GitHub Pages is turned on by the maintainer, in the repository's settings (Pages, source: GitHub Actions). Until then this builds the site and puts it nowhere.
+name: site-deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - site/**
+      - firmware/words.tsv
+      - library/src/other.ts
+      - .gitmodules
+      - firmware/fm1-base
+      - .github/workflows/site-deploy.yml
+  release:
+    types: [published, edited, unpublished, deleted]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: site-deploy-${{ github.event_name == 'release' }}
+  cancel-in-progress: false
+
+jobs:
+  # GitHub lets only main deploy to Pages, and a release runs on its tag. So it starts this workflow again, on main.
+  release:
+    name: Start again on main
+    if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'firmware-v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run site-deploy.yml --repo "$GITHUB_REPOSITORY" --ref main
+
+  build:
+    name: Build the site
+    if: github.event_name != 'release' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      pages: ${{ steps.pages.outputs.on }}
+    steps:
+      # every action pinned to a commit, since a tag can be moved
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+          fetch-depth: 0   # the words of each version
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce   # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - run: npm ci --ignore-scripts
+        working-directory: site
+
+      - name: The firmware's highest published version, and where it came from
+        id: firmware
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases" | node site/release.mjs)
+          if [ -z "$tag" ]; then
+            echo "::notice::no firmware is published: the page installs none"
+            exit 0
+          fi
+          file="$RUNNER_TEMP/strudelino-${tag#firmware-v}.fwsc"
+          gh release download "$tag" --pattern "$(basename "$file")" --dir "$RUNNER_TEMP"
+          gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" --source-ref "refs/tags/$tag" --deny-self-hosted-runners \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/firmware-release.yml"
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+
+      - name: The site
+        env:
+          FILE: ${{ steps.firmware.outputs.file }}
+        run: node site/build.mjs ${FILE:+--package "$FILE"}
+
+      - name: Is GitHub Pages on?
+        id: pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/pages" --silent; then
+            echo "on=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::GitHub Pages is off: the site goes nowhere"
+          fi
+
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf   # v5.0.1
+        with:
+          path: site/dist
+
+  deploy:
+    name: Put it online
+    needs: build
+    if: needs.build.outputs.pages == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346   # v5.0.1

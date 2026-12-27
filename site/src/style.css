@@ -143,6 +143,7 @@ th, td { text-align: left; vertical-align: top; padding: 12px 16px 12px 0; borde
 #wrong tbody th { width: 38%; font-weight: 400; }
 @media (max-width: 560px) { #wrong thead { display: none; } #wrong tbody th, #wrong tbody td { display: block; width: auto; } #wrong tbody th { border: 0; padding-bottom: 0; font-weight: 600; } #wrong tbody td { padding-top: 4px; } }
 #log { max-height: 16em; overflow: auto; margin: 8px 0; padding: 10px; border: 1px solid var(--line); border-radius: 0; background: none; color: inherit; font-size: 13px; }
+#report { width: 100%; padding: 10px; border: 1px solid var(--line); background: none; color: inherit; font: 13px/1.45 ui-monospace, monospace; }
 #log:empty::after { content: "Nothing yet."; color: var(--soft); }
 footer { margin-top: 64px; padding-bottom: 40px; color: var(--soft); font-size: 14px; }
 footer p { max-width: 720px; }

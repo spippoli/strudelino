@@ -47,6 +47,8 @@ function part(raw: Uint8Array, type: 0 | 100): Uint8Array {
 const same = (a: Uint8Array, b: Uint8Array) => Buffer.compare(a, b) === 0;
 const BOOTLOADER = new Uint8Array(readFileSync(`${BASE}web/m-bootloader/fm1-uboot-2.4.fwsc`));
 
+/** "What do you remember?", to any firmware on fm1-base */
+export const READOUT = [0xf0, 0x7d, 0x4c, 0x47, 0xf7];
 const OFFICIAL = /^FM-1_0\d\d$/;
 let made = 0;
 
@@ -79,6 +81,8 @@ export class FM1 {
   onRequest: ((mode: 'running' | 'loader', count: number) => void) | undefined;
   /** what it starts as, each time */
   readonly starts: string[] = [];
+  /** What it answers to fm1-base's readout, a message for each line, as device/main_fm1.c does. undefined: nothing, as M-VAVE's. */
+  readout: string[] | undefined;
   /** every message it was sent */
   readonly sent: number[][] = [];
 
@@ -146,12 +150,20 @@ export class FM1 {
     await page.exposeFunction('toFM1', (bytes: number[]) => {
       if (!this.cable) return;
       this.sent.push(bytes);
+      if (this.readout && bytes.join() === READOUT.join()) {
+        for (const line of this.readout) this.answer([...READOUT.slice(0, 4), ...Buffer.from(line), 0xf7]);
+        return;
+      }
       this.program?.stdin?.write(Buffer.from(bytes));
     });
     await page.addInitScript(webMidi);
     page.on('framenavigated', (frame) => {
       if (frame === page.mainFrame()) void this.show();
     });
+  }
+
+  private answer(message: number[]) {
+    void this.page?.evaluate((bytes) => (globalThis as any).fm1?.receive(bytes), message).catch(() => {});
   }
 
   /** The page sees its port while the cable is in and it runs something. */
@@ -193,7 +205,7 @@ export class FM1 {
         if (this.program !== program) return;
         const whole = message;
         if (whole.length > 15 && whole.length < 25) this.onRequest?.(updating ? 'loader' : 'running', ++count);
-        if (this.program === program && this.cable) void this.page?.evaluate((bytes) => (globalThis as any).fm1?.receive(bytes), whole).catch(() => {});
+        if (this.program === program && this.cable) this.answer(whole);
       }
     });
     program.on('exit', (code) => {

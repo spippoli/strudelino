@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import limits
 import protocol
 import sound
 from protocol import bundle, goodbye, release
@@ -197,7 +198,141 @@ class Together(unittest.TestCase):
         self.assertAlmostEqual(ends(x)[-1] * 1000 / RATE, 420, delta=12)
 
 
+def cc(at, number, value, channel=0):
+    return midi(at, 0xB0 | channel, number, value)
+
+
+class Controls(unittest.TestCase):
+    """The CCs of the protocol's section 11 change the last sound of a Part."""
+
+    CURVES = {7: ("postgain", lambda v: v / 127), 10: ("pan", lambda v: v / 128 if v <= 64 else 0.5 + (v - 64) / 126),
+              71: ("lpq", lambda v: 50 * v / 127), 72: ("release", lambda v: 8 * (v / 127) ** 2), 73: ("attack", lambda v: 8 * (v / 127) ** 2),
+              74: ("lpf", lambda v: max(20, 20000 * (v / 127) ** 4)), 75: ("decay", lambda v: 8 * (v / 127) ** 2), 91: ("room", lambda v: v / 127)}
+    SOUND = {**STEADY, "gain": 1, "sustain": 0.3, "decay": 0.1, "lpf": 1500, "roomsize": 0.5, "sound": "sawtooth"}
+
+    def shape(self, x):
+        """How loud each side is every 20 ms from when the note begins, and its octaves."""
+        first = onsets([a + b for a, b in zip(*x)], 2000)[-1]
+        x = [side[first:first + RATE] for side in x]
+        return [[sound.rms(side[k:k + 882]) for k in range(0, 882 * 40, 882)] for side in x], sound.octaves([a + b for a, b in zip(*x)][:16384], RATE)
+
+    def same(self, name, ccs, controls, part=1):
+        """The note after those CCs sounds as one of the Library with those controls."""
+        said = note(57, 0.02, **{**self.SOUND, "gain": 0.1}, part=part)
+        mine = self.shape(play(f"cc_{name}", [*ccs, *held(AT + 100, AT + 400, channel=part - 1)], [said]))
+        its = self.shape(play(f"cc_{name}_said", [], [said, note(57, 0.3, at=AT + 100, **{**self.SOUND, **controls}, part=part)], page=True))
+        for a_side, b_side in zip(mine[0], its[0]):
+            for one, other in zip(a_side, b_side):
+                self.assertAlmostEqual(one, other, delta=0.012 + 0.06 * other)
+        for one, other in zip(mine[1], its[1]):
+            if other > max(its[1]) - 30:
+                self.assertAlmostEqual(one, other, delta=1)
+
+    def test_each_example_of_the_protocol(self):
+        done = set()
+        for name, frame, meaning in protocol.examples("to device", "stock"):
+            if meaning["action"] != "control" or not meaning["part"]:
+                continue
+            control, curve = self.CURVES[frame[1]]
+            done.add(frame[1])
+            with self.subTest(name):
+                self.assertIn(meaning["control"], (control, "volume"))
+                self.assertAlmostEqual(curve(frame[2]), meaning["value"], places=6)
+                self.same(f"{frame[1]}_{frame[2]}", [midi(AT, *frame)], {control: meaning["value"]}, part=meaning["part"])
+        self.assertEqual(done | {75}, set(self.CURVES))
+        self.same("75_16", [cc(AT, 75, 16)], {"decay": self.CURVES[75][1](16)})
+
+    def test_every_other_example_that_is_ignored_changes_nothing(self):
+        for name, frame, meaning in protocol.examples("to device", "stock"):
+            if meaning["action"] == "ignored":
+                with self.subTest(name):
+                    self.same(f"ignored_{frame.hex()}", [midi(AT, *frame, *[0] * (3 - len(frame)))], {})
+
+    def test_the_drums_take_those_they_have(self):
+        hit = [midi(AT + 100, 0x99, 38, 127)]
+        plain = window(play("drum_plain", hit), AT + 90, 32768 / RATE)
+        for number in self.CURVES:
+            x = window(play(f"drum_cc_{number}", [cc(AT, number, 20, 9), *hit]), AT + 90, 32768 / RATE)
+            with self.subTest(number):
+                if 71 <= number <= 74:
+                    self.assertEqual([list(s) for s in x], [list(s) for s in plain])
+                else:
+                    self.assertGreater(sound.difference(x, plain, RATE), -30)
+
+    def test_another_part_keeps_its_sound(self):
+        x, y = (window(play(f"other_{len(c)}", [*c, *held(AT + 100, channel=2)]), AT + 100) for c in ([cc(AT, n, 5, 1) for n in self.CURVES], []))
+        self.assertEqual(list(x[0]), list(y[0]))
+
+    def test_the_latest_wins_after_more_than_the_queue_holds(self):
+        device = Device("stock_latest")
+        send = lambda *m: device.command(f"midi {m[0] >> 4 | m[0] << 8 | m[1] << 16 | m[2] << 24:08X}", lambda line: line == "ok")
+        rows = lambda: [line.split("|")[3] for line in device.command("expect rows", lambda line: line == "ok")[0] if "|" in line]
+        try:
+            device.run(100)
+            for last in 30, 90, 1:
+                for k in range(250):
+                    send(0xB0, 74, k % 128)
+                    send(0xB0, 91, 127 - k % 128)
+                    if k % 50 == 49:
+                        device.run(5)
+                send(0xB0, 74, last)
+                send(0xB0, 71, last)
+                device.run(60)
+                lpf, lpq = (float(v.replace("k", "e3")) for v in rows()[:2])
+                self.assertAlmostEqual(lpf / self.CURVES[74][1](last), 1, delta=0.02)
+                self.assertAlmostEqual(lpq / self.CURVES[71][1](last), 1, delta=0.05)
+        finally:
+            device.close()
+
+    HELD = {7: (40, 100), 10: (30, 100), 71: (0, 20), 74: (30, 50), 91: (0, 127)}
+
+    def test_held_notes_follow_without_zipper_noise_or_clicks(self):
+        quiet = {**STEADY, "sound": "sine", "gain": 0.3, "lpf": 1000, "room": 0.2, "roomsize": 0.1}
+        for every in 10, 2:
+            still = play(f"zipper_still_{every}", held(AT, AT + 1000, 33), [note(57, 0.05, **quiet)])
+            for number, (low, high) in self.HELD.items():
+                with self.subTest(self.CURVES[number][0], every=every):
+                    jumps = [cc(AT + 150 + every * k, number, high if k % 2 else low) for k in range(800 // every)]
+                    x = play(f"zipper_{number}_{every}", [*held(AT, AT + 1000, 33), *jumps], [note(57, 0.05, **quiet)])
+                    part = lambda z: window(z, AT + 250, sound.WINDOW / RATE)
+                    self.assertGreater(sound.difference(part(x), part(still), RATE), -40, "it is heard")
+                    found = sound.zipper(part(x), part(still), RATE, limits.ZIPPER)
+                    print(f"\nzipper noise, CC {number} every {every} ms: {found:.0f} dB", end="")
+                    self.assertLess(found, limits.ZIPPER)
+
+    def test_a_held_note_goes_where_the_next_one_begins(self):
+        said = [note(57, 0.05, **{**self.SOUND, "sustain": 1, "room": 0.1, "gain": 0.5})]
+        for number, (_, to) in self.HELD.items():
+            with self.subTest(self.CURVES[number][0]):
+                moved = play(f"moved_{number}", [*held(AT, AT + 1000), cc(AT + 200, number, to)], said)
+                fresh = play(f"fresh_{number}", [cc(AT - 100, number, to), *held(AT, AT + 1000)], said)
+                for x, y in zip(window(moved, AT + 700, 0.2), window(fresh, AT + 700, 0.2)):
+                    self.assertAlmostEqual(sound.db(max(sound.rms(x), 1e-6) / max(sound.rms(y), 1e-6)), 0, delta=0.5)
+
+    def test_with_a_page_the_next_notes_bring_their_own(self):
+        pattern = [note(45 + k, 0.1, at=AT + 200 * k, lpf=2000) for k in range(4)]
+        ccs = [cc(AT + 50 + 7 * k, n, 3) for k, n in enumerate([*self.CURVES] * 9)]
+        x, y = (play(f"page_{len(c)}", c, pattern, page=True, ms=2400) for c in (ccs, []))
+        self.assertEqual(list(x[0][:RATE * 1900 // 1000]), list(y[0][:RATE * 1900 // 1000]))
+
+
 class Panel(unittest.TestCase):
+    def test_the_screen_shows_what_a_cc_changes(self):
+        device = Device("stock_screen")
+        try:
+            device.run(100)
+            for number, value in ((74, 64), (71, 127), (91, 32)):
+                device.command(f"midi {0x0B | 0xB0 << 8 | number << 16 | value << 24:08X}", lambda line: line == "ok")
+            device.run(50)
+            rows = lambda: [line.split("|") for line in device.command("expect rows", lambda line: line == "ok")[0] if "|" in line]
+            self.assertEqual([r[3] for r in rows()], ["1290", "50", "0.01", "0.252"])
+            device.turn("KNOB 1", 1)                   # it goes on from there
+            device.run(50)
+            value = float(rows()[0][3])
+            self.assertTrue(1290 < value < 1500, value)
+        finally:
+            device.close()
+
     def test_a_part_that_plain_notes_play_can_be_chosen(self):
         device = Device("stock_choice")
         try:

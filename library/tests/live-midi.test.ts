@@ -2,7 +2,7 @@
 // Strudel's own .midi() on the live https://strudel.cc, playing the firmware in the simulator without the Library (protocol/protocol.md, section 11). Needs
 // the network and `make setup simulator` in firmware/.
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
@@ -82,4 +82,30 @@ describe("Strudel's own .midi()", { concurrency: 3 }, () => {
       await device.hold();
       assert.equal(recording.rms((await heard(device, 300)).x), 0);
     }));
+});
+
+/** The first number on MIDI's scale that gives each value, by the curves of protocol.md, section 11. */
+const SENT: Record<number, number> = {
+  10: 32, 91: 32, // pan 0.25, room 0.25
+  71: Math.round((127 * 12) / 50), // lpq
+  72: Math.round(127 * Math.sqrt(0.5 / 8)), 73: Math.round(127 * Math.sqrt(0.02 / 8)), 75: Math.round(127 * Math.sqrt(0.2 / 8)),
+  74: Math.round(127 * (900 / 20000) ** 0.25),
+};
+
+test('the midimaps line of the protocol sends the units of Strudel, and they change the sound', () => {
+  const document = readFileSync(new URL('../../protocol/protocol.md', import.meta.url), 'utf8');
+  const map = /```js\n(midimaps\([\s\S]*?)```/.exec(document)![1]!;
+  const guide = readFileSync(new URL('../../docs/usage.md', import.meta.url), 'utf8');
+  assert.ok(guide.includes(map.trim()), 'the usage guide has the same line');
+  const line = `note("a2*2").pan(.25).room(.25).lpf(900).lpq(12).attack(.02).decay(.2).release(.5).midimap('lino').midi('${PORT_NAME}')`;
+  return playing(`${map}\n${line}`, async (_, device) => {
+    const sent = device.traffic.filter((t) => t.from === 0 && t.data[0] === 0xb0);
+    assert.ok(sent.length > 14, `${sent.length} CCs`);
+    const values = new Map(sent.map((t) => [t.data[1]!, t.data[2]!]));
+    assert.deepEqual(Object.fromEntries(values), SENT);
+    const [, ...rows] = await device.rows();
+    const shown = rows.map((r) => Number(r.split('|')[3]));
+    const near = [900, 12, 0.5, 0.25];
+    shown.forEach((value, k) => assert.ok(Math.abs(value / near[k]! - 1) < 0.04, `${value}, not ${near[k]}`));
+  });
 });

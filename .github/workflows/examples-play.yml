@@ -1,6 +1,6 @@
-# Plays the site's examples on the live strudel.cc, with the Library in Chrome and the firmware in the simulator, as one commit has them
-# (library/tests/live-examples.test.ts). It never fails because of them: it says how it went to the workflow that calls it, examples.yml on a PR and
-# examples-daily.yml every day. If it fails by itself, there is no `result`: nothing was tried.
+# Plays the site's examples on the live strudel.cc, with the Library in Chrome and the firmware in the simulator, as one commit has them: each from its link
+# (library/tests/live-examples.test.ts), and the songs whole (songs.test.ts). It never fails because of them: it says how it went to the workflow that calls it,
+# examples.yml on a PR and examples-daily.yml every day. If it fails by itself, there is no `result`: nothing was tried.
 name: examples-play
 
 on:
@@ -92,6 +92,16 @@ jobs:
         shell: bash   # (with pipefail)
         run: npm run test:examples 2>&1 | tee "$RUNNER_TEMP/examples.txt"
 
+      # (a commit from before the songs has no such test)
+      - name: The songs, whole
+        id: songs
+        if: steps.has.outputs.examples
+        continue-on-error: true
+        timeout-minutes: 5
+        working-directory: library
+        shell: bash
+        run: npm run --if-present test:songs 2>&1 | tee "$RUNNER_TEMP/songs.txt"
+
       - name: The Library by itself
         id: alone
         if: inputs.alone && steps.has.outputs.examples
@@ -106,13 +116,14 @@ jobs:
         env:
           HAS: ${{ steps.has.outputs.examples }}
           EXAMPLES: ${{ steps.examples.outcome }}
-          ALONE: ${{ steps.alone.outcome }}
+          SONGS: ${{ steps.songs.outcome }}
+          ALONE: ${{ steps.alone.outcome }}   # skipped, if it was not asked
         run: |
           if [ -z "$HAS" ]; then result=none
-          elif [ "$EXAMPLES" = success ] && { [ "$ALONE" = success ] || [ "$ALONE" = skipped ]; }; then result=passed
+          elif [ "$EXAMPLES $SONGS" = "success success" ] && { [ "$ALONE" = success ] || [ "$ALONE" = skipped ]; }; then result=passed
           elif curl --fail --silent --show-error --location --retry 3 --retry-all-errors --max-time 30 --output /dev/null https://strudel.cc/; then result=failed
           else result=down
           fi
-          failed=$(cat "$RUNNER_TEMP"/examples.txt "$RUNNER_TEMP"/alone.txt 2>/dev/null | sed -n 's/^ *✖ \(.*\) ([0-9.]*ms)$/\1/p' | sort -u | head -n 20 | tr '\n' '|' | head -c 2000)
+          failed=$(cat "$RUNNER_TEMP"/{examples,songs,alone}.txt 2>/dev/null | sed -n 's/^ *✖ \(.*\) ([0-9.]*ms)$/\1/p' | sort -u | head -n 20 | tr '\n' '|' | head -c 2000)
           echo "result=$result" | tee -a "$GITHUB_OUTPUT"
           echo "failed=$failed" | tee -a "$GITHUB_OUTPUT"

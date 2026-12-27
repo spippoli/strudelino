@@ -33,7 +33,8 @@ LINO on a phone keypad.
   mode. OCT- alone, the Hub's general advice, does nothing here, and OCT- with OCT+ opens the calibration of buttons and knobs.
 - The Hub offers everyone the newest release with a `.fwsc`, pre-releases included. Versions before 1.0 are therefore
   numbered 0.x, which the Hub marks as beta. After 1.0, a beta's GitHub release carries a zip and no `.fwsc`, and is
-  installed from a separate page.
+  installed from a separate page. It is numbered as a patch from 90 to 99 of the version before, 1.0.91 for a beta of 1.1.0:
+  the identity has only digits, so 1.1.0 itself would be the same for the beta and for the final version.
 - A `firmware-v…` tag makes GitHub build and sign the package and prepare a draft release. That exact file is tested on a
   real FM-1 before a person approves it.
 - We can only test on flash chip `0xB36014`, sold since autumn 2026. The first FM-1s have `0x856014`, so many owners may

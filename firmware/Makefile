@@ -7,7 +7,7 @@ BUILD := $(PYTHON) $(BASE)/tools/build.py .
 # only the toolchain pinned in fm1-base/tools/toolchain.lock, never another one found on the machine
 unexport JIELI_TOOLCHAIN AC79_SDK FM1B_TOOLCHAIN JIELI_DOCKER
 
-.PHONY: setup simulator test approve-sounds package package-bench clean
+.PHONY: setup simulator test approve-sounds package package-bench release clean
 
 setup:              ## fetch the pinned toolchain into fm1-base/.toolchain, each download checked by hash
 	git submodule update --init --recursive $(BASE)
@@ -37,6 +37,13 @@ package-bench:      ## build/strudelino-bench.fwsc: as the package, with switche
 	trap 'rm -f build/bench.h' EXIT; $(BUILD) && \
 	$(PYTHON) tools/check_package.py build/strudelino.fwsc build/loader/ota.bin && \
 	mv build/strudelino.fwsc build/strudelino-bench.fwsc
+
+# What a firmware-v… tag builds (RELEASING.md): the release's files are in build/release, its notes in build/notes.md.
+release:            ## VERSION=X.Y.Z: the package of a version, with that version's identity
+	rm -rf build/bench.h build/release
+	$(BUILD) --release $(VERSION)
+	$(PYTHON) tools/check_package.py build/strudelino-$(VERSION).fwsc build/loader/ota.bin
+	$(PYTHON) tools/release.py files $(VERSION)
 
 clean:
 	rm -rf build

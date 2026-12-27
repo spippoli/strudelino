@@ -1,0 +1,114 @@
+# A tag firmware-vX.Y.Z builds the firmware's package, signs where it came from, and prepares a draft release. Nobody sees a draft: a person tests that very
+# file on an FM-1, and publishes it (firmware/RELEASING.md).
+#
+# Three jobs, so that what can write or sign runs none of our code, nor any code that ours downloads:
+#   build    runs it all, and can only read
+#   attest   signs the files it gets, and can write nothing else
+#   draft    makes the release of the files it gets
+name: firmware-release
+
+on:
+  push:
+    tags: ["firmware-v*"]
+
+permissions: {}
+
+concurrency:
+  group: firmware-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Tests and package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      beta: ${{ steps.check.outputs.beta }}
+    defaults:
+      run:
+        working-directory: firmware
+    steps:
+      # every action pinned to a commit, since a tag can be moved
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+          fetch-depth: 0   # the other tags, and main
+
+      - name: The version, and that it is on main
+        id: check
+        run: |
+          git fetch --quiet origin +refs/heads/main:refs/remotes/origin/main
+          python3 tools/release.py check "$GITHUB_REF_NAME" | tee -a "$GITHUB_OUTPUT"
+
+      # no cache here: what goes to users comes from the lock's addresses, checked against its hashes
+      - name: The pinned toolchain
+        run: make setup
+
+      - name: Tests in the simulator
+        run: make test
+
+      - name: The package
+        run: make release VERSION=${{ steps.check.outputs.version }}
+
+      - name: The same bytes from another folder
+        run: |
+          cp -r "$GITHUB_WORKSPACE" "$RUNNER_TEMP/again"
+          make -C "$RUNNER_TEMP/again/firmware" clean release VERSION=${{ steps.check.outputs.version }}
+          diff -r build/release "$RUNNER_TEMP/again/firmware/build/release"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with:
+          name: release
+          path: |
+            firmware/build/release
+            firmware/build/notes.md
+          if-no-files-found: error
+
+  attest:
+    name: Sign where it came from
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          name: release
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8   # v4.2.2
+        with:
+          subject-path: release/*
+
+  draft:
+    name: Draft release
+    needs: [build, attest]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          name: release
+
+      # --verify-tag: never make the tag. A release of this tag that exists already, a draft too, stops it.
+      - name: Prepare the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+          BETA: ${{ needs.build.outputs.beta }}
+        run: |
+          if gh release list --limit 100 --json tagName --jq '.[].tagName' | grep -Fqx "$GITHUB_REF_NAME"; then
+            echo "::error::$GITHUB_REF_NAME has a release already. Delete its draft first, if it was never published."
+            exit 1
+          fi
+          kind=()
+          if [ "$BETA" = true ]; then kind=(--prerelease --latest=false); fi
+          gh release create "$GITHUB_REF_NAME" release/* --draft --verify-tag "${kind[@]}" --title "Strudelino firmware $VERSION" --notes-file notes.md

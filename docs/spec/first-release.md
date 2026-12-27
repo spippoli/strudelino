@@ -214,6 +214,7 @@ Details: [ADR 0009](../adr/0009-install-from-our-own-page.md), [ADR 0007](../adr
 - One page of ours installs, updates and leaves the firmware, with a recovery table. `/update` leads to it.
 - Identity `FM-1_5466` plus six version digits. Every package contains the update loader.
 - `firmware-v…` tags build a signed draft release, and `library-v…` tags stage an npm version. A person approves each.
+  After 1.0, betas of the firmware are numbered as patches 90 to 99 of the version before ([releasing](../../firmware/RELEASING.md)).
 - `fmhub.json` is in the repo root. The user submits to The Firmware Hub with 1.0.
 
 ### 8. Site, examples and self-test
@@ -376,7 +377,7 @@ when the cable was pulled, and after a real suspend the notes were out of time f
   were read in `fm1-base`'s sources, not tried.
 - That no other firmware uses `FM-1_5466`: check again before the first release.
 - That the Hub skips a release without a `.fwsc`.
-- A beta of 1.1.0 would report the same identity as the final 1.1.0.
+- The release workflows, until the first tag: they were checked piece by piece on a computer, never run on GitHub.
 
 **Stages 7 and 8**
 - Flash chip `0x856014`, any FM-1 other than the user's, and how many have a faulty second core.

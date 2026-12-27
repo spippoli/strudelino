@@ -1,0 +1,200 @@
+# A tag library-vX.Y.Z or library-vX.Y.Z-beta.N tests and builds the Library, stages the package on npm, and prepares a draft release with the same file.
+# Staged is not published: a person approves it on npm with two-factor authentication, then publishes the draft (library/PUBLISHING.md). That starts the
+# last two jobs, which check what jsDelivr and unpkg.com serve, and that the firmware's release stays the repository's latest one.
+#
+# No token of npm is kept here: npm trusts this file of this repository (trusted publishing), only to stage. So its name cannot change.
+# The jobs that can stage or write run none of our code.
+name: library-release
+
+on:
+  push:
+    tags: ["library-v*"]
+  release:
+    types: [published]
+
+permissions: {}
+
+concurrency:
+  group: library-release-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Tests and package
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      label: ${{ steps.check.outputs.label }}
+    defaults:
+      run:
+        working-directory: library
+    steps:
+      # every action pinned to a commit, since a tag can be moved
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0   # to see that the tag is on main
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce   # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: The version, its npm label, and that it is on main
+        id: check
+        run: |
+          git fetch --quiet origin +refs/heads/main:refs/remotes/origin/main
+          git merge-base --is-ancestor HEAD origin/main || { echo "::error::this commit is not on main"; exit 1; }
+          node release.mjs "$GITHUB_REF_NAME" | tee -a "$GITHUB_OUTPUT"
+
+      - run: npm ci --ignore-scripts
+      - run: npm run check
+      - run: npm test
+
+      - name: The package
+        run: |
+          npm pack
+          mkdir out
+          mv "strudelino-${{ steps.check.outputs.version }}.tgz" out/package.tgz
+          cp dist/strudelino.min.js dist/strudelino.min.js.map out/
+
+      - name: The Library on the live strudel.cc
+        run: npm run test:live
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with:
+          name: library
+          path: library/out
+          if-no-files-found: error
+
+  stage:
+    name: Stage on npm
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      id-token: write   # npm's trusted publishing
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          name: library
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce   # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      # staging came with npm 11.15. --ignore-scripts: the package's own scripts have no part here
+      - name: Stage the package
+        env:
+          LABEL: ${{ needs.build.outputs.label }}
+        run: |
+          npm --version
+          npm stage publish ./package.tgz --tag "$LABEL" --access public --ignore-scripts
+
+  draft:
+    name: Draft release
+    needs: [build, stage]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          name: library
+
+      - name: Prepare the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+          LABEL: ${{ needs.build.outputs.label }}
+        run: |
+          kind=()
+          if [ "$LABEL" != latest ]; then kind=(--prerelease); fi
+          cat > notes.md <<END
+          <!-- A draft. Approve the version on npm first, then write what changed and publish this (library/PUBLISHING.md). -->
+
+          ## What changed
+
+          - …
+
+          ## Use it
+
+          In Strudel, as the first line of the code:
+
+          \`\`\`js
+          await import('https://cdn.jsdelivr.net/npm/strudelino@$VERSION')
+          \`\`\`
+
+          The file is the one attached here.
+          END
+          gh release create "$GITHUB_REF_NAME" strudelino.min.js strudelino.min.js.map --draft --verify-tag --latest=false "${kind[@]}" \
+            --title "Strudelino Library $VERSION" --notes-file notes.md
+
+  published:
+    name: What jsDelivr and unpkg.com serve
+    if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'library-v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: library
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.release.tag_name }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce   # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - run: npm ci --ignore-scripts
+
+      - name: The release has the file that is built here
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          npm run build
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/release.js" \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/strudelino.min.js"
+          cmp "$RUNNER_TEMP/release.js" dist/strudelino.min.js
+
+      # npm and the two addresses take some minutes to have a new version
+      - name: The live strudel.cc loads it from both, and it is the same file
+        run: |
+          for try in 1 2 3 4 5 6; do
+            if npm run test:published; then exit 0; fi
+            echo "::notice::try $try of 6 failed"
+            sleep 180
+          done
+          exit 1
+
+  latest:
+    name: The firmware stays the latest release
+    if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'library-v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      # GitHub's page for a draft offers to make it the latest release, and the box is ticked
+      - name: Give the label back to the firmware, if the Library took it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          latest=$(gh release list --limit 100 --json tagName,isLatest --jq '.[] | select(.isLatest) | .tagName')
+          case "$latest" in library-v*) ;; *) echo "the latest release is ${latest:-none}"; exit 0 ;; esac
+          firmware=$(gh release list --limit 100 --exclude-drafts --exclude-pre-releases --json tagName,publishedAt \
+            --jq '[.[] | select(.tagName | startswith("firmware-v"))] | sort_by(.publishedAt) | last | .tagName // empty')
+          if [ -n "$firmware" ]; then gh release edit "$firmware" --latest; else gh release edit "$latest" --latest=false; fi

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // What the build refuses, and what it makes.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { anchorsOf } from '../markdown.ts';
 import { ours } from '../src/packages.ts';
 import { asVersion, buildSite } from './site.ts';
 
@@ -46,4 +47,23 @@ test('/update leads to the page, and /words has the file that the firmware names
 
 test('a version of the Library that is not published does not become a page', () => {
   for (const version of ['0.0.1-trial.1', '0.0.0-stage', 'latest', '1.0']) assert.throws(() => buildSite('trial', undefined, version), /not a published version/, version);
+});
+
+test('the READMEs and the guide lead to pages, files and headings that exist', () => {
+  const site = buildSite('linked'), root = new URL('../../', import.meta.url);
+  for (const text of ['README.md', 'library/README.md', 'docs/usage.md']) {
+    const at = new URL(text, root), links = [...readFileSync(at, 'utf8').matchAll(/\]\(([^)\s]+)\)/g)].map(([, link]) => link!);
+    assert.ok(links.length > 5, text);
+    for (const link of links) {
+      const page = /^https:\/\/spippoli\.github\.io\/strudelino\/([^#]*)(?:#(.+))?$/.exec(link);
+      if (page) {
+        const html = readFileSync(`${site}/${page[1]}index.html`, 'utf8');
+        assert.ok(!page[2] || html.includes(` id="${page[2]}"`), `${text}: ${link}`);
+      } else if (!/^[a-z]+:/.test(link)) {
+        const to = new URL(link, at);
+        assert.ok(existsSync(new URL(to.pathname, 'file:')), `${text}: ${link}`);
+        assert.ok(!to.hash || anchorsOf(readFileSync(new URL(to.pathname, 'file:'), 'utf8')).has(to.hash.slice(1)), `${text}: ${link}`);
+      }
+    }
+  }
 });

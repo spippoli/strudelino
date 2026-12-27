@@ -10,6 +10,8 @@ on:
       - library/src/other.ts   # the names of the other firmwares
       - library/src/newer.ts   # which version is newer
       - docs/**   # the pages link to its headings
+      - README.md   # and these to theirs
+      - library/README.md
       - .gitmodules
       - .github/workflows/site.yml
       - .github/workflows/site-deploy.yml

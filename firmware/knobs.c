@@ -83,6 +83,27 @@ static void knob_moves(uint32_t binding, uint32_t control, uint32_t value)
     }
 }
 
+static void effects_forget(struct effects_note *e) { e->delay.time_binding = e->delay.feedback_binding = e->size_binding = NO_BINDING; }
+
+/* Another page is in control: its Bindings are not those of the notes that are there. (These keep one, as it is in what they cost.) */
+static void knobs_forget(void)
+{
+    uint32_t k, c;
+    for (k = 0; k < KEPT; k++)
+        for (c = 1; c <= CTL_LAST; c++)
+            if (kept[k].controls.binding[c] != NO_BINDING)
+                kept[k].controls.binding[c] = OWN_BINDING;
+    for (k = 0; k < WAITING_ROOM; k++)   /* (what they bring to the effects when they begin; a setting has none) */
+        if (room[k].kind == A_NOTE)
+            effects_forget(&room[k].sound.effects);
+    PUBLISH();
+    for (k = 0; k < VOICES; k++)
+        effects_forget(&voices[k].sound.effects);
+    PUBLISH();
+    time_binding = feedback_binding = size_binding = NO_BINDING;
+    keys_forget();
+}
+
 /* A knob without Strudel has moved a control of a Part: the notes under its keys do too, if they can (alone.c). Those of a page that has
  * gone end as they were. */
 static void part_moves(uint32_t part, uint32_t control, uint32_t value)

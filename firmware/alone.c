@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* The knobs without Strudel (docs/adr/0008): with no page in control they move the sound that the keys play, through controls
- * that are always the same. SELECT goes to the other group of four, HOME back to the first. What they change is the last sound itself
- * (keys.c), until the next note of the code brings its own; nothing is saved.
+ * that are always the same. SELECT goes to the other group of four, HOME back to the first; the drums have one, for all eleven. What they
+ * change is the last sound itself (keys.c), until the next note of the code brings its own; nothing is saved.
  *
  * They feel as they do on a slider: FEEL in library/src/knobs.ts. All of it is the main loop's own. Included by app.c, after keys.c. */
 
@@ -15,14 +15,19 @@ struct own_control {
     uint8_t control, grows;
     float least, most;
     const char *name;
+    const char *none;                    /* what the screen says for a sound without the control, which the knob gives at the end where */
+    float none_at;                       /* that is, 0 or 1. Without a text, no end is that */
 };
 #define OWN_GROUPS 2u
 static const struct own_control own_controls[OWN_GROUPS][ROWS] = {
-    {{CTL_lpf, BY_RATIO, 20.0f, 20000.0f, "lpf"}, {CTL_lpq, EVEN, 0.0f, 50.0f, "lpq"},
-     {CTL_release, BY_SQUARE, 0.01f, 8.0f, "release"}, {CTL_room, EVEN, 0.0f, 1.0f, "room"}},
-    {{CTL_attack, BY_SQUARE, 0.001f, 8.0f, "attack"}, {CTL_decay, BY_SQUARE, 0.001f, 8.0f, "decay"},
-     {CTL_delay, EVEN, 0.0f, 1.0f, "delay"}, {CTL_fuzz, EVEN, 0.0f, 1.0f, "fuzz"}},
+    {{CTL_lpf, BY_RATIO, 20.0f, 20000.0f, "lpf", "OFF", 1.0f}, {CTL_lpq, EVEN, 0.0f, 50.0f, "lpq", 0, 0.0f},
+     {CTL_release, BY_SQUARE, 0.01f, 8.0f, "release", 0, 0.0f}, {CTL_room, EVEN, 0.0f, 1.0f, "room", 0, 0.0f}},
+    {{CTL_attack, BY_SQUARE, 0.001f, 8.0f, "attack", 0, 0.0f}, {CTL_decay, BY_SQUARE, 0.001f, 8.0f, "decay", 0, 0.0f},
+     {CTL_delay, EVEN, 0.0f, 1.0f, "delay", 0, 0.0f}, {CTL_fuzz, EVEN, 0.0f, 1.0f, "fuzz", 0, 0.0f}},
 };
+static const struct own_control drum_controls[ROWS] = {
+    {CTL_decay, BY_SQUARE, 0.01f, 2.0f, "decay", "WHOLE", 1.0f}, {CTL_distort, EVEN, 0.0f, 3.0f, "distort", "OFF", 0.0f},
+    {CTL_delay, EVEN, 0.0f, 1.0f, "delay", 0, 0.0f}, {CTL_room, EVEN, 0.0f, 1.0f, "room", 0, 0.0f}};
 static uint8_t own_group;
 static uint8_t own_seen[ENCODERS], homes_seen;
 static struct own_knob {
@@ -33,17 +38,21 @@ static struct own_knob {
     uint32_t ms;                         /* when it turned last */
 } own_knobs[ROWS];
 
-/* What the sound has, in its unit, also if it does not say it. */
-static float own_value(const struct own_control *o, const struct said *s)
+static uint32_t own_raw(const struct own_control *o)   /* as the sound carries it */
 {
-    uint32_t raw = s->wave ? s->controls.value[o->control] : NO_VALUE;
+    const struct said *s = said_by(keys_choice());
+    return s->wave ? s->controls.value[o->control] : NO_VALUE;
+}
+
+/* What the sound has, in its unit, also if it does not say it. */
+static float own_value(const struct own_control *o)
+{
+    uint32_t raw = own_raw(o);
     if (raw != NO_VALUE)
         return from_kind(control_kind[o->control], raw);
-    switch (o->control) {
-    case CTL_lpf: return o->most;        /* (no filter) */
-    case CTL_decay: return DECAY;
-    default: return ((const float *)&controls_unset)[control_place[o->control] - 1u];
-    }
+    if (o->none)
+        return o->none_at > 0.0f ? o->most : o->least;
+    return o->control == CTL_decay ? DECAY : ((const float *)&controls_unset)[control_place[o->control] - 1u];
 }
 
 static float bent(const struct own_control *o, float x)   /* the value on a line where every click is as long */
@@ -63,8 +72,7 @@ static float own_at(const struct own_control *o, float place)
     return fm_clampf(o->grows == BY_RATIO ? fm_exp2f(y) : o->grows == BY_SQUARE ? y * y : y, o->least, o->most);
 }
 
-/* The control of knob k now, or 0: with the drums it has none. */
-static const struct own_control *own_control(uint32_t k) { return keys_part() ? &own_controls[own_group][k] : 0; }
+static const struct own_control *own_control(uint32_t k) { return keys_part() ? &own_controls[own_group][k] : &drum_controls[k]; }
 
 /* how much further each click goes, from how fast they come */
 static float own_speed(struct own_knob *k, uint32_t clicks)
@@ -81,12 +89,10 @@ static void own_turned(uint32_t n, int32_t clicks)
     struct own_knob *k = &own_knobs[n];
     const uint32_t choice = keys_choice();
     float further = own_speed(k, (uint32_t)(clicks < 0 ? -clicks : clicks));
-    if (!o)
-        return;
-    if (k->choice != choice || k->control != o->control || said_by(choice)->controls.value[o->control] != k->value)
-        k->choice = (uint8_t)choice, k->control = o->control, k->place = own_place(o, own_value(o, said_by(choice)));
+    if (k->choice != choice || k->control != o->control || own_raw(o) != k->value)
+        k->choice = (uint8_t)choice, k->control = o->control, k->place = own_place(o, own_value(o));
     k->place = fm_clampf(k->place + (float)clicks * further / SWEEP, 0.0f, 1.0f);
-    k->value = o->control == CTL_lpf && k->place >= 1.0f ? NO_VALUE : (uint16_t)to_kind(control_kind[o->control], own_at(o, k->place));
+    k->value = o->none && k->place == o->none_at ? NO_VALUE : (uint16_t)to_kind(control_kind[o->control], own_at(o, k->place));
     keys_say(choice, o->control, k->value);
     part_moves(keys_part(), o->control, k->value);
 }
@@ -105,7 +111,7 @@ static void own_update(void)             /* every pass, after the keys */
     }
     if (session)
         return;
-    if (home || clicks[E_SELECT])
+    if (keys_part() && (home || clicks[E_SELECT]))
         own_group = !home && clicks[E_SELECT] > 0 ? OWN_GROUPS - 1u : 0u;
     for (k = 0; k < ROWS; k++)
         if (clicks[k])
@@ -154,16 +160,12 @@ static void number(char *to, float x)
 static void own_row(uint32_t k, struct row *r)
 {
     const struct own_control *o = own_control(k);
-    float value;
-    *r = (struct row){.flags = ROW_EMPTY};
-    if (!o)
-        return;
-    r->flags = 0;
-    value = own_value(o, said_by(keys_choice()));
+    float value = own_value(o);
+    *r = (struct row){0};
     add(r->name, sizeof r->name, o->name);
     keys_who(r->block, sizeof r->block);
-    if (o->control == CTL_lpf && value >= o->most)
-        add(r->value, sizeof r->value, "off");
+    if (o->none && own_raw(o) == NO_VALUE)
+        add(r->value, sizeof r->value, o->none);
     else
         number(r->value, value);
     r->position = (uint16_t)(own_place(o, value) * 16383.0f + 0.5f);
@@ -171,6 +173,6 @@ static void own_row(uint32_t k, struct row *r)
 
 static uint32_t own_groups(uint32_t *now)
 {
-    *now = own_group;
-    return OWN_GROUPS;
+    *now = keys_part() ? own_group : 0u;
+    return keys_part() ? OWN_GROUPS : 1u;
 }

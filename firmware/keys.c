@@ -75,11 +75,28 @@ static void keys_follow(uint32_t binding, uint32_t control, uint32_t value)
 static void keys_say(uint32_t choice, uint32_t control, uint32_t value)
 {
     struct said *s = said_by(choice);
+    uint32_t k;
     if (!s->wave) {                      /* nothing said: what the keys play then is one from now on */
         (void)controls_read(&s->controls, 0, 0);
-        s->wave = W_SAWTOOTH;
+        s->wave = choice ? W_SAWTOOTH : W_BD;
     }
     s->controls.value[control] = (uint16_t)value;
+    for (k = 0; !choice && k < DRUMS; k++) {   /* all the drums, also those that nobody has struck */
+        if (!(drums_known >> k & 1u))
+            (void)controls_read(&drums_said[k], 0, 0);
+        drums_said[k].value[control] = (uint16_t)value;
+    }
+    drums_known |= choice ? 0u : (1u << DRUMS) - 1u;
+}
+
+/* Another page is in control: its Bindings are not those of the sounds that are there. */
+static void keys_forget(void)
+{
+    uint32_t k;
+    for (k = 0; k < CHOICES; k++)
+        memset(said_by(k)->controls.binding, NO_BINDING, sizeof slots[0].said.controls.binding);
+    for (k = 0; k < DRUMS; k++)
+        memset(drums_said[k].binding, NO_BINDING, sizeof drums_said[k].binding);
 }
 
 /* A settings record: the sounds with the delay's time go along with the tempo. (Those with another time asked for that.) */

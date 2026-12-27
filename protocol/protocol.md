@@ -349,7 +349,7 @@ follow ([tempo](https://github.com/spippoli/strudelino/issues/32)).
 A knob moved the slider of Binding `binding` (0 to 126, numbered by the Library) to `value`, in the kind of `control`.
 Every note, held or waiting, that has `7F control binding` takes the new value at once, smoothed. Other notes are
 unchanged, and the next notes carry the new value themselves. A knob record with a control the Device does not know is
-skipped.
+skipped. The numbers are those of one session: when another one takes control, no knob record moves what an earlier one left.
 
 A held note ends where a note that comes with the new value begins: the same sound, but for what the note has done so far. It
 gets there within 12 ms, the cutoff within 30.

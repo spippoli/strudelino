@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Finds the FM-1 on Web MIDI and writes a package to it, with fm1-base's update code (web/fm1ota.js, MPL-2.0, unmodified).
+import { IS_MVAVE_LOADER, Updater } from '../../firmware/fm1-base/web/fm1ota.js';
+import { livePorts } from '../../firmware/fm1-base/web/fm1ports.js';
+import { ufwEntries } from '../../firmware/fm1-base/web/fm1pkg.js';
+import { type Found, type Identity, whatRuns } from './found.ts';
+import type { Package } from './packages.ts';
+
+export type Phase = 'checking' | 'restarting' | 'writing' | 'coming back';
+
+/** An install that did not end. `code` is fm1-base's (web/fm1ota.js), `written` tells whether the FM-1 was touched. */
+export class Stopped extends Error {
+  readonly code: string;
+  readonly detail: string;
+  readonly written: boolean;
+  constructor(code: string, detail: string, written: boolean) {
+    super(code);
+    this.code = code;
+    this.detail = detail;
+    this.written = written;
+  }
+}
+
+const PICKED = 'strudelino-ports'; // the ports of unusual names that turned out to be an FM-1, for the next visits
+
+export class Device {
+  private readonly midi: MIDIAccess;
+  private readonly log: (line: string) => void;
+  private readonly picked: Set<string>;
+
+  constructor(midi: MIDIAccess, log: (line: string) => void) {
+    this.midi = midi;
+    this.log = log;
+    let kept: unknown = [];
+    try {
+      kept = JSON.parse(localStorage.getItem(PICKED) ?? '[]');
+    } catch {} // (storage may be off)
+    this.picked = new Set(Array.isArray(kept) ? kept.filter((name) => typeof name === 'string') : []);
+  }
+
+  private updater() {
+    const up = new Updater(this.midi, this.log);
+    for (const name of this.picked) up.allow(name);
+    return up;
+  }
+
+  private keep(names: Iterable<string>) {
+    for (const name of names) this.picked.add(name);
+    try {
+      localStorage.setItem(PICKED, JSON.stringify([...this.picked]));
+    } catch {}
+  }
+
+  /** On Windows an open port keeps every other program out, strudel.cc too. */
+  private async release() {
+    await Promise.allSettled([...this.midi.inputs.values(), ...this.midi.outputs.values()].map((port) => port.close()));
+  }
+
+  /** What is connected. The question it asks changes nothing on the FM-1. */
+  async look(): Promise<Found> {
+    try {
+      const up = this.updater();
+      const ask = async (names: string[]) => {
+        const found: Found[] = [];
+        for (const name of names) {
+          const dev = await up.find(null, name);
+          if (!dev) continue;
+          dev.link.close();
+          found.push(whatRuns(dev.id as Identity, name, IS_MVAVE_LOADER));
+          if (livePorts(this.midi.inputs).filter((port: MIDIInput) => port.name === name).length > 1) found.push({ kind: 'several' });
+        }
+        return found;
+      };
+      let found = await ask(up.ports().filter((name: string) => up.askable(name)));
+      if (!found.length) {
+        const answered: string[] = await up.answering(); // (an app of fm1-base whose port has a name of its own)
+        found = await ask(answered);
+        if (found.length) this.keep(answered);
+      }
+      if (found.length > 1) return { kind: 'several' };
+      return found[0] ?? { kind: (await this.taken(up)) ? 'taken' : 'none' };
+    } finally {
+      await this.release();
+    }
+  }
+
+  /** On Windows only one program at a time can open a port. */
+  private async taken(up: Updater) {
+    for (const port of livePorts(this.midi.inputs) as MIDIInput[]) {
+      if (!up.askable(port.name)) continue;
+      try {
+        await port.open();
+      } catch {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** The ports that were not asked, as their names are not an FM-1's. */
+  others(): string[] {
+    const up = this.updater();
+    return up.ports().filter((name: string) => !up.askable(name));
+  }
+
+  /** Asks one of them, chosen by the user. */
+  async tryPort(name: string): Promise<boolean> {
+    try {
+      if (!(await this.updater().probe(name))) return false;
+      this.keep([name]);
+      return true;
+    } finally {
+      await this.release();
+    }
+  }
+
+  /**
+   * Writes a package, and waits until the FM-1 answers with its identity. `resume`: the FM-1 is already in its update loader.
+   * Gives the identity the FM-1 came back with. Throws Stopped.
+   */
+  async write(pkg: Package, resume: boolean, progress: (phase: Phase, percent: number) => void): Promise<string> {
+    const up = this.updater();
+    let phase: Phase = 'checking', back = pkg.product;
+    // The bar follows the bytes that the FM-1 reads, against those that it reads for this package: first the head and the loader, by the running
+    // firmware, then everything, by the loader. A loader that knows how to skip what is already there gives its share by itself.
+    const { 0: flash, 100: loader } = ufwEntries(pkg.image) as Record<number, { off: number; len: number } | undefined>;
+    const first = resume ? 0 : 0x800 + (loader?.len ?? 0);
+    const second = 0x400 + (flash ? 2 * flash.len : pkg.image.length);
+    const at = (bytes: number) => progress(phase, Math.min(99, (100 * bytes) / (first + second)));
+    const step = (name: string, a?: unknown, bytes = 0, percent?: number) => {
+      if (name !== 'write' && name !== 'verify') this.log(`${name} ${a ?? ''}`);
+      if (name === 'loader') phase = 'restarting';
+      if (name === 'mode' || name === 'write') phase = 'writing';
+      if (name === 'reboot') phase = 'coming back';
+      if (name === 'done') back = String(a);
+      if (name === 'verify') at(Math.min(bytes, first));
+      else if (name === 'write') at(first + (percent === undefined ? Math.min(bytes, second) : (percent / 100) * second));
+      else progress(phase, phase === 'coming back' ? 99 : (100 * first * Number(phase !== 'checking')) / (first + second));
+    };
+    try {
+      if (!resume) await up.install(pkg.image, pkg.product, step, pkg.sha256);
+      else if (!(await up.resume(pkg.image, step, pkg.product))) throw Object.assign(new Error('the loader stopped'), { code: 'stopped' });
+      return back;
+    } catch (e) {
+      const { code = 'error', detail = '', message = String(e) } = e as { code?: string; detail?: string; message?: string };
+      this.log(message);
+      throw new Stopped(code, detail || message, resume || phase !== 'checking');
+    } finally {
+      this.keep(up.answered);
+      await this.release();
+    }
+  }
+}

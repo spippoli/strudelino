@@ -122,6 +122,23 @@ test('a first sample that took long is put right by the next better one at once'
   assert.ok(Math.abs(second) <= 1 + 0.2 + 1, `within a millisecond of the second's bounds: ${second} ms`);
 });
 
+test("a page's clock that a time service puts right is followed, and is no drift", () => {
+  for (const seed of [1, 2, 3, 4, 5]) {
+    for (const [from, rate] of [[5_000, 0.07], [90_000, 0.08], [40_000, -0.05]] as const) {
+      const l = link({ ppm: 44, seed });
+      const lasts = 5_000; // ms, in which the Device falls behind the page by `rate`
+      let lost = 0;
+      for (let t = 0; t < from + 90_000; t += 1000) {
+        const now = rate * Math.min(lasts, Math.max(0, t - from));
+        l.jump(lost - now);
+        lost = now;
+        l.ask(t);
+        if (t > from + lasts + 3000) for (const at of [100, 500, 900]) assert.ok(Math.abs(l.error(t + at)) < 2.5, `${seed}, ${rate}, ${t - from}: ${l.error(t + at)}`);
+      }
+    }
+  }
+});
+
 test('the 28-bit wrap-around of Device time does not move the estimate', () => {
   const start = (WRAP - 5 * 4000) / 4;            // wraps 5 s in, in ms
   const l = link({ start, spikes: false });

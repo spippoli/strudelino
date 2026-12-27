@@ -8,8 +8,9 @@
 // from one page to the next, once Chrome's answers have settled. Without a memory that agrees with them, as the first time
 // or on another sound card, `at` gives nothing, and Strudel's own conversion is used.
 //
-// After a computer has slept Chrome's answers swing for half a minute, up to 400 ms off, and so does Strudel's conversion, while the audio
-// clock is steady after a few seconds (spippoli/strudelino#176). So the delay from before stays until the answers have settled on another.
+// After a sleep a computer's time service may run the page's clock up to a tenth too fast for some seconds. The audio clock does not go along,
+// and Chrome's answers swing for half a minute, up to 400 ms off, and so does Strudel's conversion (spippoli/strudelino#176). So the delay
+// from before stays until the answers have settled on another.
 
 /** One look at Chrome's clocks, in ms: the page's now, the context's currentTime, and getOutputTimestamp's two. */
 export interface Look {

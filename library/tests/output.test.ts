@@ -69,7 +69,7 @@ test('a hidden page, that looks once a second, stays close', () => {
   assert.ok(worst(run(output, 20_000, 60_000, { every: 1013 })) < 4);
 });
 
-/** As measured after a sleep: for five seconds the audio clock loses 70 ms in each, and Chrome's answers swing for half a minute. */
+/** As measured after a sleep: for five seconds the page's clock gains 70 ms in each on the audio clock, and Chrome's answers swing for half a minute. */
 const SLEPT = 3000;
 const woken = (from: number) => ({
   step: (t: number) => (t < from ? 0 : SLEPT + 70 * Math.min(5, Math.max(0, (t - from) / 1000 - 2))),
@@ -82,7 +82,7 @@ for (const [what, kept, from] of [['a memory', 53, 20_000], ['a memory of anothe
     run(output, 0, from);
     const off = run(output, from, from + 90_000, woken(from)).filter((o) => o.t > from + 1000);
     assert.ok(worst(off.filter((o) => o.t > from + 9000)) < 6, `${worst(off.filter((o) => o.t > from + 9000))}`);
-    assert.ok(worst(off) < 90, 'also while it loses time');
+    assert.ok(worst(off) < 90, 'also while the page\'s clock runs');
     assert.ok(worst(off.filter((o) => o.t > from + 60_000)) < 1.5);
   });
 }

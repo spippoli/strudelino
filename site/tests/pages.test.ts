@@ -282,6 +282,11 @@ describe('every page', { concurrency: 4 }, () => {
       }
     }, { viewport: { width: 320, height: 640 } }));
 
+    test(`${name}: no key is told by its colour, as the FM-1's 27 are all of one`, () => on('both', path, async (page) => {
+      const said = [await words(page), ...await page.locator('[aria-label], [alt]').evaluateAll((all) => all.map((at) => at.getAttribute('aria-label') ?? at.getAttribute('alt')!))].join('\n');
+      assert.doesNotMatch(said, /\b(white|black) (keys?|ones?)\b/i);
+    }));
+
     test(`${name}: experimental comes before any way to the install`, () => on('both', path, async (page) => {
       assert.ok(await page.evaluate(() => {
         const said = document.querySelector('.experimental')!, link = document.querySelector('a[href*="install"], a[aria-current][href="./"], #go')!;

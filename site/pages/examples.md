@@ -54,7 +54,7 @@ The FM-1's screen shows the same four names and numbers. Ctrl+Z in the code take
 
 Chords, bass and drums play by themselves. The FM-1's keys are yours: they play the sound of `lead`, because that line ends with `.keys()`. By itself it plays nothing.
 
-The white keys all fit. Hold one, or a few together. OCT- and OCT+ move the keys by an octave.
+The keys of the lower row all fit. Hold one, or a few together. OCT- and OCT+ move the keys by an octave.
 
 ### Together
 

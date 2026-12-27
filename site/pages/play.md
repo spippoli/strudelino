@@ -23,7 +23,7 @@ What every knob, button and key of the FM-1 does, with Strudel and without, and 
 {{end}}
 {{end}}
 
-![The panel of the FM-1. On the left, from the top: the knobs MASTER and SELECT, under them PRESETS and ALGORITHM, and under those the buttons OCT- and OCT+. In the middle, the screen. On the right, from the top: KNOB 1 to KNOB 4 in a row, then the buttons FX, SEL, ENV, LFO, EDIT and GLO, and under them HOME, SAVE, ARP, SEQ, PLAY and REC. Along the bottom, 27 keys in two rows, as those of a piano from F to G: 16 in the lower row, where the white ones are, and 11 above them. What each does is in the table "Every control".](/panel)
+![The panel of the FM-1. On the left, from the top: the knobs MASTER and SELECT, under them PRESETS and ALGORITHM, and under those the buttons OCT- and OCT+. In the middle, the screen. On the right, from the top: KNOB 1 to KNOB 4 in a row, then the buttons FX, SEL, ENV, LFO, EDIT and GLO, and under them HOME, SAVE, ARP, SEQ, PLAY and REC. Along the bottom, 27 keys in two rows, as those of a piano from F to G: 16 in the lower row and 11 above them. What each does is in the table "Every control".](/panel)
 
 - [Start here](#start-here), with a pattern
 - [Every control](#every-control), in a table

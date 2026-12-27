@@ -255,5 +255,20 @@ class OldFuzz(unittest.TestCase):
         self.assertLess(max(apart), 1)
 
 
+class Plain(unittest.TestCase):
+    """bench/plain.py: what it measures in the simulator is what is known of it."""
+
+    def test_every_step(self):
+        with tempfile.TemporaryDirectory() as out:
+            r = subprocess.run([sys.executable, ROOT / "bench" / "plain.py", out, "--sim"], capture_output=True, text=True, timeout=120)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            found = json.loads((Path(out) / "plain.json").read_text())
+        self.assertAlmostEqual(found["idle"]["still"]["avg"], sum(int(c) for name, c, _ in COSTS if name in ("FIXED", "BEFORE", "LIMITER", "SECOND")), delta=10)
+        self.assertEqual([found["hard"][cores]["cores"] for cores in ("2", "1")], [2, 1])
+        self.assertGreater(min(r["worst"] for r in found["hard"].values()), 6000, "it is hard")
+        self.assertLess(max(found["delay"][screen]["most"] for screen in ("still", "moving", "whole")), 14)
+        self.assertEqual(found["lost"]["notes"], found["lost"]["of"])
+
+
 if __name__ == "__main__":
     unittest.main()

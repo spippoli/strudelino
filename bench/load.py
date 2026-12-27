@@ -106,7 +106,10 @@ def costs(b):
     d.wait(0.3)
     print("one core, shares of it in %")
     d.load()                             # (what was counted before this check)
-    idle = b.measure([])["avg"]
+    # (a delay or a reverb of what played before may still be fading, which costs several times what is measured here)
+    last, idle = None, b.measure([])["avg"]
+    while last is None or abs(idle - last) > 5:
+        last, idle = idle, b.measure([])["avg"]
     d.switch("limited", 0)
     d.wait(0.1)
     bare = b.measure([])["avg"]

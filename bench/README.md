@@ -20,10 +20,12 @@ Needs Node 24 with `npm ci` and `npm run build` in `library/`, `make setup packa
 | `silent.py` | all the measures of stage 3 that make no sound, one after the other |
 | `listen.py` | all that is to be heard at the check of stage 3, step by step, each with its question |
 | `phrases.py` | the reference sounds of `firmware/tests/`, played on the FM-1 to hear them, also as a blind comparison |
+| `panel.py` | the keys, buttons, encoders, lights and screen, each in turn |
+| `plain.py` | without the Library: plain MIDI, its delay, what gets lost, and the hardest use |
 | `tell.py` | moves the switches of the package for the checks while Strudel plays, and reads the load |
 
-`load.py`, `phrases.py`, `tell.py` and `listen.py` run with `uv run --with mido --with python-rtmidi python`. With `--sim` they talk to the
-simulator, which is how they were tested: `device.py` has both. `silent.py` and `strudel.ts` with `play`, `song` and `clicks` take `--sim` too.
+`load.py`, `phrases.py`, `tell.py`, `listen.py`, `panel.py` and `plain.py` run with `uv run --with mido --with python-rtmidi python`. With `--sim` they talk to the
+simulator, which is how they were tested: `device.py` has both. `silent.py` and `strudel.ts` with `play`, `song`, `clicks`, `hands` and `stock` take `--sim` too.
 
 `analyse.py` needs NumPy and SciPy: `uv run --with numpy --with scipy python bench/analyse.py ...`. Keep OUT outside the
 repo.
@@ -154,6 +156,55 @@ What to try with the hands, in the song of step 7:
 
 Then, without the FM-1, as after stage 3: the costs measured go into `firmware/costs.c`, the simulator's tests run again, and the guide's
 table follows them. The FM-1 goes back to the package without switches: another write, with its own go-ahead.
+
+## Stage 5: on its own and back
+
+Issue [#176](https://github.com/spippoli/strudelino/issues/176), with the list of what waits for the user.
+
+`make -C firmware package-bench` and `npm run build` in `library/` first, from the last branch of the stack, then everything in
+[Before installing](#before-installing), and with the go-ahead `m-flasher firmware firmware/build/strudelino-bench.fwsc`. `PY` and OUT are
+as in stage 3. Each command was tried with `--sim`.
+
+| | Acceptance criterion | How |
+|--:|---|---|
+| 1 | It starts, also after power-off, and can be played at once | Switch the FM-1 off and on. The screen shows `NO STRUDEL` and four controls, a key plays, `PY bench/tell.py show` lists the switches |
+| 2 | The costs again; worst and late blocks | MASTER at zero, headphones off, Strudel closed, about ten minutes: `uv run --with mido --with python-rtmidi --with numpy --with scipy python bench/silent.py OUT --only costs full`. Then `OUT/summary.txt`: `late` must be 0 |
+| 3 | Without the Library: an idle block, late blocks at the hardest use, the time from a MIDI note to its sound, nothing lost in dense MIDI | MASTER at a quarter, headphones off: `PY bench/plain.py OUT`. A minute and a half, with very quiet clicks in the second half. It says by itself what is not as it should be |
+| 4 | The knobs without Strudel | the list below, with the cable out: the FM-1 on its battery |
+| 5 | The code wins on return, and the notices | `PY bench/load.py set OUT`, MASTER at zero, `node bench/strudel.ts hands OUT`, then MASTER up slowly: the list below |
+| 6 | Stock `.midi()` | MASTER at zero, `node bench/strudel.ts stock OUT`, then MASTER up slowly: the list below |
+| 7 | A real suspend | in the song of step 5, the list below |
+| 8 | No late block in all of this | during each list: `PY bench/tell.py load --secs 20`, from another terminal. `late` and `dropped` must be 0 |
+
+On its own, headphones low at first:
+
+- **KNOB 1 to 4** move `lpf`, `lpq`, `release` and `room`. SELECT goes to `attack`, `decay`, `delay` and `fuzz`, HOME comes back. The sound
+  goes along while a key is held, all but `fuzz`, that comes with the next key. Can the names and numbers be read? Does turning feel right?
+- **PRESETS** goes to the drums: `decay`, `distort`, `delay` and `room` move all eleven.
+
+In the song of step 5, which has the drums, `bass`, `chords` and `bells` on the FM-1:
+
+- Pull the cable: the yellow bar comes above the code. The knobs move the sounds of the song on the Device. Plug it back in: the bar goes, the song
+  plays as the code says, and the numbers in the code have not changed.
+- Load the page again with F5, turn some knobs, then Ctrl+Enter: the same.
+- Close the bar with its `×`, with the cable out: it stays away until there is another reason.
+- A second tab, with MASTER low, as this line is louder: `node bench/strudel.ts play OUT --tabs 2`. After 15 seconds the first says that another page has the Device.
+- The MIDI permission: `node bench/strudel.ts play OUT --ask`, and say no when Chrome asks. The bar says what to do.
+
+In the song of step 6, without the Library:
+
+- The FM-1 plays it with the last sounds of its Parts, the filter of the bass moves, and the screen shows it.
+- KNOB 1 moves the sound of the Part that the keys play. A key plays along.
+- Stop in the page: nothing hangs. Pull the cable while it plays: nothing hangs.
+
+A real suspend, in the song of step 5 with MASTER low:
+
+- Suspend the computer for a minute, with the FM-1 left connected, and turn a knob meanwhile. Wake it up. The song goes on by itself within a few
+  seconds, on time and without a burst of notes, and the code has not changed. Note whether the FM-1 stayed on USB power, and what the log says.
+- The same, with the cable pulled during the sleep.
+
+Then, without the FM-1, as after stage 4: the costs go into `firmware/costs.c` if they changed, and the simulator's tests run again. The FM-1 goes
+back to the package without switches: another write, with its own go-ahead.
 
 ## The first seconds after play
 

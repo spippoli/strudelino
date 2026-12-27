@@ -170,6 +170,10 @@ class Fm1(Device):
     def send(self, frame):
         self.out.send(self.mido.Message("sysex", data=list(frame[1:-1])))
 
+    def plain(self, *message):
+        """A plain MIDI message, as from another program. A channel message without its last byte has 0 there."""
+        self.out.send(self.mido.Message.from_bytes(message if message[0] >= 0xF0 else (*message, 0)[:3]))
+
     def record(self, path):
         """The FM-1's USB audio into a WAV, until the function that this returns is called: it says what went wrong at the computer."""
         tape = subprocess.Popen(["arecord", "-D", "hw:CARD=FM1,DEV=0", "-f", "S16_LE", "-r", "44100", "-c", "2", str(path)],
@@ -219,6 +223,11 @@ class Simulated(Device):
 
     def send(self, frame):
         self.p.stdin.write(f"sx {bytes(frame).hex().upper()}\n")
+
+    def plain(self, status, first=0, second=0):
+        self.p.stdin.write(f"midi {status >> 4 | status << 8 | first << 16 | second << 24:08X}\n")
+        if (said := self.p.stdout.readline().strip()) != "ok":
+            sys.exit(f"midi: {said}")
 
     def record(self, path):
         short = Path(self.folder.name) / "usb.wav"        # (it takes 63 letters)

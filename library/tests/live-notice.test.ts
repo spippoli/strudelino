@@ -165,6 +165,22 @@ describe('the notice', { concurrency: 4 }, () => {
     await s.says('', 2500);
   });
 
+  test('names what an FM-1 with another firmware runs', async () => {
+    // F0, 00 59 11 with "FM-1_015" in 27 bytes and its sum in groups of seven bits, F7
+    const answer = write.identity('FM-1_015');
+    const s = await open(midi(`async () => {
+      const heard = new Set();
+      const port = { name: 'FM-1', state: 'connected', open: async () => {}, close: async () => {}, addEventListener: (_, l) => heard.add(l), removeEventListener: (_, l) => heard.delete(l) };
+      const output = { ...port, send: (data) => { (globalThis.asked ??= []).push([...data]); setTimeout(() => heard.forEach((l) => l({ data: new Uint8Array(${JSON.stringify([...answer])}) })), 20); } };
+      return { inputs: new Map([['a', port]]), outputs: new Map([['a', output]]), addEventListener() {} };
+    }`));
+    await s.evaluate(SONG);
+    await s.says(/^The FM-1 runs the official firmware \(V15\), not Strudelino.* How to install it$/);
+    await s.inItsPlace('other');
+    assert.deepEqual(await s.page.evaluate(() => (globalThis as any).asked.length), 1);
+    assert.deepEqual(s.errors, []);
+  });
+
   for (const [name, theme, more] of [
     ['light', 'githubLight', {}],
     ['narrow', 'strudelTheme', { viewport: { width: 420, height: 700 } }],

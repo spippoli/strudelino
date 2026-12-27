@@ -26,6 +26,13 @@ export const write = {
     const values = [...Object.values(m.counters), ...(m.extra ?? [])];
     return frame(0x43, [...u14(m.session), m.cores, values.length, ...values.flatMap(u14)]);
   },
+  /** Who another firmware says that it is (other.ts): 00 59 11, the length, the text and the complement of its sum, their bits in groups of seven. */
+  identity: (text: string) => {
+    const said = Array.from({ length: 27 }, (_, k) => text.charCodeAt(k) || 0);
+    const bytes = [0x00, 0x59, 0x11, said.length, 0, 0, ...said, ~said.reduce((a, b) => a + b, 0) & 0xff];
+    const bits = bytes.map((b) => b.toString(2).padStart(8, '0').split('').reverse().join('')).join('');
+    return Uint8Array.from([0xf0, ...(bits.match(/.{1,7}/g) ?? []).map((g) => parseInt(g.split('').reverse().join(''), 2)), 0xf7]);
+  },
 };
 
 /** A bundle's notes, with the low 14 bits of their time and their controls. */

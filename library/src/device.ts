@@ -7,6 +7,7 @@ import { Clock } from './clock.ts';
 import type { Duck } from './ducks.ts';
 import { Front, type Hands } from './front.ts';
 import type { Why } from './notice.ts';
+import { Others } from './other.ts';
 import * as protocol from './protocol.ts';
 import { Silence } from './silence.ts';
 
@@ -156,6 +157,11 @@ export function connect(options: Options): Device {
   let counted: Record<string, number> | undefined; // the Device's counts in the last status
   const clock = new Clock();
   const silence = new Silence();
+  const others = new Others(() => {
+    const { found } = others;
+    if (found) log(found.firmware ? `An FM-1 is connected, but it runs ${found.firmware}, not Strudelino.` : 'An FM-1 is connected, but an update of its firmware did not end.');
+    options.changed?.();
+  });
   const front = new Front(options.hands ?? {});
   let heard = 0; // when the last message from the Device came
   let quiet: number | undefined; // when a note first found it silent
@@ -286,6 +292,7 @@ export function connect(options: Options): Device {
     const all = <T extends MIDIPort>(ports: ReadonlyMap<string, T>) =>
       [...ports.values()].filter((port) => port.name?.startsWith(PORT_NAME) && (port.state ?? 'connected') === 'connected');
     const inputs = all(access.inputs), outputs = all(access.outputs);
+    others.look(access, !inputs.length && !outputs.length);
     // (the one in use stays, whatever else is plugged in)
     const found = {
       input: inputs.find((port) => port === input) ?? inputs[0],
@@ -419,6 +426,7 @@ export function connect(options: Options): Device {
       state === 'looking' ? state
       : state === 'connected' ? (unheard ? { cause: 'quiet' } : undefined)
       : state === 'mismatch' ? { cause: state, update }
+      : state === 'absent' && others.found ? { cause: 'other', ...others.found }
       : { cause: state === 'absent' && lost ? 'lost' : state },
     goodbye() {
       if (state === 'connected') send(protocol.goodbye(session));

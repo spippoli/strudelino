@@ -6,6 +6,7 @@ import random
 import re
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import protocol
 import sound
@@ -16,7 +17,7 @@ from test_late import work
 from test_link import SESSION, sysex
 
 RATE, BLOCK = 44100, 256
-# Notes cut while held, in % of all, at most: what the guide and the issues tell. A better budget lowers them
+# Notes cut while held, in % of all, at most: what the issues tell. A better budget lowers them
 LOST = {("techno", 2): 21, ("trance", 2): 23, ("garage", 2): 32, ("punk", 2): 28, ("everything", 2): 63,
         ("techno", 1): 40, ("trance", 1): 44, ("garage", 1): 53, ("punk", 1): 60, ("everything", 1): 75}
 
@@ -133,7 +134,7 @@ FILTERED = {"lpf": 1200, "lpenv": 1}
 SENT = {"delay": 0.4, "room": 0.4}
 FILTER_FX = {**FILTERED, **SENT, "hpf": 200}
 # How many held notes fit: with nothing else, and with delay, reverb and five drums that sound together, on two cores and on one. The
-# first six rows are the guide's ("How many notes at once"), the others the table of spippoli/strudelino#30
+# first six rows are those of the site's Reference page ("How many notes at once"), the others the table of spippoli/strudelino#30
 MOST = {
     "sawtooth": ({"sound": "sawtooth"}, (44, 30), (39, 13)),
     "supersaw": ({"sound": "supersaw"}, (14, 8), (10, 3)),
@@ -148,6 +149,17 @@ MOST = {
 }
 
 
+def on_the_page():
+    """The table of the Reference page, as MOST has it."""
+    text = (Path(__file__).parents[2] / "site/pages/reference.md").read_text().split("### How many notes at once\n")[1]
+    rows = [line.strip("|").split("|") for line in text.splitlines() if line.startswith("|")][2:]
+    found = {}
+    for name, *cells in rows[:next(k for k, row in enumerate(rows + [[""]]) if len(row) != 5)]:
+        two, two_full, one, one_full = (int(re.match(r"\s*(\d+)", cell)[1]) for cell in cells)
+        found[name.strip().lower().replace("`", "").replace(" with ", ", ")] = (two, one), (two_full, one_full)
+    return found
+
+
 class HowMany(unittest.TestCase):
     DRUMS = [note(400, 0, 0, 0.5, sound=s, part=0, room=0.1) for s in ("bd", "sd", "cp", "oh", "cr")]
 
@@ -156,7 +168,10 @@ class HowMany(unittest.TestCase):
         _, out = record(f"most_{name.replace(' ', '_')}_{cores}_{full}", notes + (self.DRUMS if full else []), 600, (f"cores {cores}",))
         return "held" not in [t[3] for t in taken_in(out)]
 
-    def test_so_many_notes_fit_as_the_guide_says(self):
+    def test_the_reference_page_says_these_numbers(self):
+        self.assertEqual(on_the_page(), {name: (alone, beside) for name, (_, alone, beside) in list(MOST.items())[:6]})
+
+    def test_so_many_notes_fit_as_the_reference_page_says(self):
         for name, (controls, alone, beside) in MOST.items():
             for full, both in enumerate((alone, beside)):
                 for cores, most in zip((2, 1), both or ()):

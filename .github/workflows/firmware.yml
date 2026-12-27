@@ -11,6 +11,7 @@ on:
       - LICENSE
       - .gitmodules
       - docs/spec/first-release.md   # the sound's limits
+      - site/pages/reference.md   # how many notes fit
       - .github/workflows/firmware.yml
   push:
     branches: [main]

@@ -55,7 +55,13 @@ nav a[aria-current] { border-bottom-color: var(--button); }
 }
 
 img { max-width: 100%; }
-.wide { overflow-x: auto; }
+/* A shadow on the right while there is more to scroll to: the paper that hides it goes along with the table. */
+.wide { overflow-x: auto; background: linear-gradient(to left, var(--paper) 14px, transparent) right / 40px 100% no-repeat local,
+  linear-gradient(to left, light-dark(#0004, #fff5), transparent) right / 14px 100% no-repeat; }
+/* A table of many columns takes the whole width, and scrolls where there is less. What a row is about stays in sight. */
+.text > .wide:has(th:nth-child(5)) { max-width: 1080px; }
+.wide:has(th:nth-child(5)) table { min-width: 800px; }
+.wide:has(th:nth-child(5)) :is(th, td):first-child { position: sticky; left: 0; background: var(--paper); }
 code { font: .9em ui-monospace, monospace; }
 pre { margin: 12px 0 16px; padding: 16px 18px; border-radius: 6px; background: #000; color: #fff; font: 15px/1.45 ui-monospace, monospace; overflow-x: auto; } /* a long line scrolls: broken in two it is hard to read */
 pre code { font: inherit; }

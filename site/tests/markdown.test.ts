@@ -44,6 +44,22 @@ test('tables, code, links and pictures', () => {
   assert.match(write('# T\n[s](/)', '').opening, /href="\.\/"/);
 });
 
+test('a table can be reached with the keyboard, and says what it is about', () => {
+  const table = '| A |\n|---|\n| b |';
+  assert.match(write(`# T\n\n## The \`x\`\n\n${table}`, '').body, /<div class="wide" tabindex="0" role="group" aria-label="Table: The x"><table>/);
+});
+
+test('code that opens with the line that loads the Library, which is not in the code', () => {
+  const text = '# T\n\n### A `b`\n\n```js open\ns("bd").lino()\n```\n\n```js open Another\ns("sd").lino()\n```\n';
+  assert.doesNotMatch(write(text, '').body, /href|import/);
+  const { body } = write(text, '', '1.2.3');
+  const links = [...body.matchAll(/href="https:\/\/strudel\.cc\/#([^"]+)"[^>]*>(.*?)<\/a>/g)];
+  assert.deepEqual(links.map(([, link]) => Buffer.from(decodeURIComponent(link!), 'base64').toString()),
+    ['bd', 'sd'].map((s) => `await import('https://cdn.jsdelivr.net/npm/strudelino@1.2.3')\ns("${s}").lino()\n`));
+  assert.deepEqual(links.map(([, , words]) => words), ['A b', 'Another'].map((title) => `Open in Strudel<span class="unseen">: ${title}</span>`));
+  assert.match(body, /<code>s\(&quot;bd&quot;\)\.lino\(\)<\/code>/);
+});
+
 test('code for Strudel has a link that opens it there', () => {
   const code = 'note("c2 é")\n  .lino()';
   const link = /href="https:\/\/strudel\.cc\/#([^"]+)"/.exec(write(`# T\n\n\`\`\`strudel\n${code}\n\`\`\``, '').opening)![1]!;

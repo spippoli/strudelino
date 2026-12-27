@@ -5,6 +5,8 @@ import { after, before, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { type Browser, chromium } from 'playwright-core';
+import { read, sent } from './offline.ts';
+import { blocks, names, section, table } from './reference.ts';
 import { openStrudel, VERSIONS } from './strudel-page.ts';
 
 const FILE = fileURLToPath(new URL('../dist/strudelino.min.js', import.meta.url));
@@ -139,5 +141,42 @@ test('a check that fails says nothing', async () => {
   await s.evaluate(`${LOAD}${line(LOW)}.lino()`);
   assert.equal(await s.evalError(), undefined);
   assert.deepEqual((await s.lino()).filter((message) => !NO_DEVICE.test(message)), []);
+  assert.deepEqual(s.errors, []);
+});
+
+test("Strudel has every control of the Reference by all its names, and what the Reference says that the Device does not play", async () => {
+  const s = await strudel();
+  await s.evaluate(`${LOAD}${line(LOW)}.lino()`); // (drift and fuzz are there too)
+  /** Which controls of a note each of these sets, with 1 for its value. */
+  const sets = (all: string[]) => s.page.evaluate((all) => all.map((name) => {
+    const g = globalThis as any, value = g.pure({})[name]?.(1).queryArc(0, 1)[0].value;
+    return value && Object.keys(value).join();
+  }), all);
+  for (const row of table(section('Every control'))) {
+    const [name] = names(row.Control!) as [string], all = [name, ...names(row.Also!)];
+    const found = await sets(all);
+    assert.ok(found[0] && found.every((key) => key === found[0]), `${all}: ${found}`);
+  }
+  const missing = [...new Set(table(section('What the FM-1 does not play')).flatMap((row) => names(row['In your code']!)))].filter((name) => /^[a-z]\w*(\(\))?$/.test(name) && name !== 'gm_piano').map((name) => name.replace('()', ''));
+  assert.ok(missing.length > 50, `${missing.length} names`);
+  const found = await sets(missing);
+  assert.deepEqual(missing.filter((name, k) => !found[k] && name !== 'scale' && name !== 'supersaw' && name !== 'sine'), []);
+  assert.deepEqual(s.errors, []);
+});
+
+test("every pattern of the Reference has notes for the Device, and it plays all that they ask", async () => {
+  const s = await strudel();
+  // (a blank line divides the patterns, and Blocks with a label go together)
+  const codes = blocks(section('Reference')).flatMap((block) => (/^\$?\w*: /m.test(block) ? [block] : block.split('\n\n')));
+  assert.ok(codes.length > 90, `${codes.length} patterns`);
+  let silent = 0;
+  for (const code of codes) {
+    const { haps, cps } = await read(s, LOAD + code, 2);
+    const notes = sent(haps, cps); // (a message of the Library's stops it)
+    assert.equal(notes.length, haps.length, code);
+    assert.ok(notes.length || code.includes('.keys()'), `no notes: ${code}`);
+    if (!notes.length) silent++;
+  }
+  assert.ok(silent <= 1, `${silent} without notes`);
   assert.deepEqual(s.errors, []);
 });

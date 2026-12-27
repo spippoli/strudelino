@@ -8,6 +8,8 @@ on:
   pull_request:
     paths:
       - library/**
+      - site/pages/reference.md   # its tables and its patterns are tested here
+      - protocol/protocol.md   # and compared with its controls
       - .github/workflows/library.yml
       - .github/workflows/examples-*.yml   # daily.test.ts reads them
 

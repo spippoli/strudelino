@@ -16,7 +16,7 @@ export interface Sound {
 export type Left = { missing: string } | { invalid: string };
 
 /** The names of the sounds in Strudel, its short aliases too, and in protocol.ts. */
-const SOUNDS = new Map<string, SoundName>(Object.entries({
+export const SOUNDS = new Map<string, SoundName>(Object.entries({
   sawtooth: 'sawtooth', saw: 'sawtooth', supersaw: 'supersaw', triangle: 'triangle', tri: 'triangle',
   square: 'square', sqr: 'square', sine: 'sine', sin: 'sine', pulse: 'pulse', white: 'white', pink: 'pink', brown: 'brown',
   bd: 'bd', sd: 'sd', hh: 'hh', oh: 'oh', cp: 'cp', rim: 'rim', lt: 'lt', mt: 'mt', ht: 'ht', cr: 'cr', rd: 'rd',

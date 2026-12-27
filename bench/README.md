@@ -53,7 +53,7 @@ Issue [#48](https://github.com/spippoli/strudelino/issues/48). Close every other
 |---|---|
 | The pattern is heard from the Device, a key plays a sawtooth | `node bench/strudel.ts play OUT`, then a key, by ear |
 | Frames all read in the interrupt, none in the platform's queue | `uv run --with mido --with python-rtmidi python bench/frames.py`, at the default 100 frames a second and again with `--rate 250`. Repeat after any update of `fm1-base` |
-| Gap between time-stamped notes, against the prototype's 0.05 ms | MASTER at a quarter or more: the USB recording is taken after it, and the notes are hardly heard. `node bench/strudel.ts clicks OUT`, then `analyse.py clicks`: `gap sd` |
+| Gap between time-stamped notes, against the prototype's 0.05 ms | MASTER where you like: the USB recording is taken before it. `node bench/strudel.ts clicks OUT`, then `analyse.py clicks`: `gap sd` |
 | Shared clock, worst error over ten minutes, idle and with a heavy page | `node bench/strudel.ts clicks OUT --secs 600` and again with `--heavy`, then `analyse.py clicks`: `worst` against the line |
 | The fixed correction against Strudel's own sound | The FM-1 beside the computer's speakers, MASTER at half: `node bench/strudel.ts delay OUT --secs 60`, three fresh runs, then `analyse.py delay`. The median should be within about 1 ms of 0. `FIXED_LATENCY_MS` in `library/src/device.ts` is the one place to change |
 | No note hangs after stop, closing the page, pulling the cable | `node bench/strudel.ts hang OUT` each time: press stop, close the tab, pull the cable while a note sounds. The notes last 8 s, so a note that stops at once was released |

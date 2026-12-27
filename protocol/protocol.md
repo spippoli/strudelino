@@ -188,7 +188,8 @@ to the Device 03 session·2 question held·2                           11 bytes
 ```
 
 - The Device sends a question **every second** while USB is connected, with or without a session. After the answer
-  to a welcome, it sends the next question at once, so that the clock is aligned within milliseconds of a hello.
+  to a welcome, it sends the next question at once, so that the clock is aligned within milliseconds of a hello. It does so too when it
+  [gives up on a page](#when-the-page-counts-as-gone).
 - `question` counts questions, 0 to 127 and round again.
 - `time` is the Device time when the question left, all 28 bits.
 - `roundtrip` is for the **previous** question: the ticks from sending it to receiving its answer, minus the answer's
@@ -214,7 +215,8 @@ The Library sends it on `pagehide`.
 The Device ends the session when:
 
 - the page in control says goodbye
-- no answer from that session has arrived for **5 seconds**. Any answer counts, also a late one
+- no answer from that session has arrived for **5 seconds**. Any answer counts, also a late one. The Device then sends a question with session 0
+  **at once**: a page that only slept reads all that waited for it in its order, and must know that the encoders and buttons that follow were not for it
 - USB is disconnected or reset (`plat_usb_session` changes)
 
 Then the screen shows `NO STRUDEL` and the controls work as without Strudel

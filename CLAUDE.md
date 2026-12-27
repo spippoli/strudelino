@@ -51,6 +51,9 @@ where the budget plans it (`voice_cost()`, and `load_at()` in `notes.c`) and, in
   pictures: four of them are in `tests/pictures/`. Needs what `test:live-device` needs.
 - `npm run test:away`: the page stopped and back on the live strudel.cc: a frozen or discarded tab, a computer that sleeps, a stopped browser. Needs what
   `test:live-device` needs.
+- `npm run test:leaving`: a page that leaves the Device and comes back in every way, at random, while hands and plain MIDI use it alone: in the end it
+  must be as if nothing had happened. `STEPS=20 SEED=2` for more. Needs what `test:live-device` needs. The firmware's own is
+  `tests/test_leaving.py`, `LEAVING=60` for more.
 - `npm run test:everything`: the built file on the live strudel.cc with the firmware in the simulator: a minute of knobs, buttons, keys and typing at
   random over a dense song, then a pulled cable, a restarted Device, a second tab and a slow page. `MINUTES=5 SEED=1` for more. Needs what
   `test:live-device` needs. `tests/hands.ts` has what the tests with hands on the Device share.

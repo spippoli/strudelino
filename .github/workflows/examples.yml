@@ -1,0 +1,61 @@
+# Plays the eight examples on the live strudel.cc, when a PR changes the examples, the Library, the firmware or the protocol. If they fail, main's own are played too, with
+# main's Library and firmware. When those fail as well, the cause is not in the PR: Strudel changed or is down, so the PR is not blocked.
+name: examples
+
+on:
+  pull_request:
+    paths:
+      - site/**
+      - library/**
+      - firmware/**
+      - protocol/**
+      - .gitmodules
+      - .github/workflows/examples.yml
+      - .github/workflows/examples-play.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pr:
+    name: The PR's
+    uses: ./.github/workflows/examples-play.yml
+
+  main:
+    name: Main's
+    needs: pr
+    if: contains(fromJSON('["failed", "down"]'), needs.pr.outputs.result)
+    uses: ./.github/workflows/examples-play.yml
+    with:
+      ref: main
+
+  verdict:
+    name: Who is to blame
+    needs: [pr, main]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          PR: ${{ needs.pr.outputs.result }}
+          MAIN: ${{ needs.main.outputs.result }}   # empty when they were not needed, or could not be tried
+        run: |
+          case "$PR" in
+            passed) echo "the examples play"; exit 0 ;;
+            failed|down) ;;
+            *) echo "::error::The examples were not played: see why in the other job."; exit 1 ;;
+          esac
+          case "$MAIN" in
+            passed) echo "::error::The examples fail, and main's play: the cause is in this PR."; exit 1 ;;
+            failed) why="and so do main's: strudel.cc changed, or Chrome does not work here" ;;
+            down) why="and so do main's: strudel.cc does not answer" ;;
+            none) why="and main has no examples yet to compare with. Look at why they fail before you merge" ;;
+            *) why="and main's could not be tried, so nobody knows whether the cause is in this PR. Look at why they fail before you merge" ;;
+          esac
+          message="The examples fail, $why. This PR is not blocked, but its examples were not proven on the live site."
+          echo "::warning::$message"
+          echo "$message" >> "$GITHUB_STEP_SUMMARY"

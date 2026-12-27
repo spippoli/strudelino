@@ -166,9 +166,11 @@ export class FakeDevice {
       addEventListener: (type: string, listener: Listener) => type === 'midimessage' && input.listeners.push(listener),
       removeEventListener: (_type: string, listener: Listener) => (input.listeners = input.listeners.filter((l) => l !== listener)),
       open: async () => input,
+      close: async () => input,
     };
     const output: FakePort & Record<string, unknown> = {
       name, state: 'connected', listeners: [],
+      close: async () => output,
       send: (data: Uint8Array) => {
         if (output.state !== 'connected') throw new DOMException('Port is not connected.', 'InvalidStateError');
         if (this.ports?.output === output) this.receive(Uint8Array.from(data));

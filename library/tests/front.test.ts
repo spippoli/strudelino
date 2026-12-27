@@ -138,3 +138,14 @@ test('a page that slept takes what the hands did until the Device let it go, and
   fake.deliver(Uint8Array.of(0xbf, 102, 0));
   assert.deepEqual(h.done, ['KNOB 1 2']);
 });
+
+test('a key is told, with its note, to who asks for it', () => {
+  const keys: string[] = [];
+  const front = new Front({ key: (note, down) => keys.push(`${note} ${down ? 'down' : 'up'}`) });
+  for (const e of of('key')) front.message(bytes(e.bytes), 0);
+  front.message([0x9f, 53, 100], 0);
+  front.message([0x8f, 53, 0], 0);
+  front.message([0x90, 60, 100], 0); // (another channel)
+  assert.equal(keys.length, of('key').length + 2);
+  assert.deepEqual(keys.slice(-2), ['53 down', '53 up']);
+});

@@ -627,3 +627,34 @@ test('with two Devices the first is used and the log says so, and the one in use
   await settle();
   assert.ok(a!.output.sent > 0 && !c!.output.sent, 'then the first of the others');
 });
+
+test('a page that measures is told of every frame before it is acted on, counts the bundles, and reads the clock', async (t) => {
+  const fake = new FakeDevice();
+  const heard: string[] = [];
+  const { device } = await start(t, async () => fake.access(), { heard: ({ type }) => heard.push(`${type}, ${fake.frames(0x03).length} answers`) });
+  assert.equal(heard[0], 'welcome, 0 answers');
+  const answers = fake.frames(0x03).length;
+  fake.ask(SESSION, 0, 8);
+  assert.equal(heard.at(-1), `question, ${answers} answers`);
+  assert.equal(fake.frames(0x03).length, answers + 1);
+  assert.equal(typeof device.ticks(10), 'number');
+  assert.equal(device.bundles, 0);
+  device.release();
+  assert.equal(device.bundles, 1);
+});
+
+test('closed for good: a goodbye, and no hello whatever comes after', async (t) => {
+  const fake = new FakeDevice();
+  const { device } = await start(t, async () => fake.access());
+  device.close();
+  assert.equal(fake.frames(0x02).length, 1, 'one goodbye');
+  assert.equal(device.ticks(10), undefined);
+  const hellos = fake.frames(0x01).length;
+  fake.ask(0);
+  fake.unplug();
+  fake.plug();
+  await settle();
+  t.mock.timers.tick(3000);
+  assert.equal(fake.frames(0x01).length, hellos);
+  assert.equal(device.state, 'absent');
+});

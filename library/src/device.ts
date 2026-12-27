@@ -77,6 +77,8 @@ export interface Options {
   warn?: (key: string, message: string) => void;
   /** Called when `why()` may give something else. */
   changed?: () => void;
+  /** Told of every frame of ours from the Device, with its arrival's time stamp, before it is acted on: for the self-test page (site/). */
+  heard?: (frame: protocol.FromDevice, arrived: number) => void;
 }
 
 /** A note for the Device: when it starts on the page's clock, in ms, as the page's own sound would. */
@@ -122,6 +124,16 @@ export interface Device {
   release(): void;
 }
 
+/** What only a page that measures the connection needs: the self-test (site/). */
+export interface Measured extends Device {
+  /** How many bundles went to the Device. */
+  readonly bundles: number;
+  /** Device time in ticks at `at`, on the page's clock in ms, as the notes get it. undefined: not known, or no session. */
+  ticks(at: number): number | undefined;
+  /** Says goodbye and leaves the ports, for good. On Windows an open port keeps every other program out. */
+  close(): void;
+}
+
 const NOTICES: Partial<Record<State, string>> = {
   unsupported: 'No Device is connected: this browser has no Web MIDI, so patterns with .lino() are silent. Use Chrome or Edge.',
   refused:
@@ -139,7 +151,7 @@ const NOTICES: Partial<Record<State, string>> = {
 
 const version = (numbers: number[]) => numbers.join('.');
 
-export function connect(options: Options): Device {
+export function connect(options: Options): Measured {
   const now = options.now ?? (() => performance.now());
   const session = options.session ?? 1 + Math.floor(Math.random() * 16383);
   const log = (message: string) => options.log(`[lino] ${message}`);
@@ -166,6 +178,8 @@ export function connect(options: Options): Device {
   let heard = 0; // when the last message from the Device came
   let quiet: number | undefined; // when a note first found it silent
   let seq = 0;
+  let bundles = 0; // since the start, whatever the session
+  let closed = false; // for good
   let pending: (Timed | { at: number; settings: Record<string, number> } | { at: number; duck: Duck })[] = [];
   const sentAt: number[] = []; // when the frames of the last second went
   const rowsAt: number[] = []; // and which of them were slider rows
@@ -183,6 +197,10 @@ export function connect(options: Options): Device {
     try {
       output?.send(data);
     } catch {}
+  };
+  const sendBundle = (records: number[][]) => {
+    bundles++;
+    send(protocol.bundle(session, seq++ & 127, records));
   };
   /** at once, with the ticks the page held the question since it arrived */
   const reply = (question: number, arrived: number) => send(protocol.answer(session, question, (now() - arrived) * TICKS_PER_MS));
@@ -279,6 +297,7 @@ export function connect(options: Options): Device {
     if (!protocol.ours(data)) return;
     const frame = protocol.read(data);
     if (!frame || !('type' in frame)) return; // unknown, or damaged: dropped
+    options.heard?.(frame, e.timeStamp);
     if (frame.type === 'welcome') welcome(frame, e.timeStamp);
     else if (frame.type === 'question') question(frame, e.timeStamp);
     else status(frame);
@@ -289,6 +308,7 @@ export function connect(options: Options): Device {
    * back as new objects, gets a hello; ports that go leave the page without a Device until they come back.
    */
   function follow(access: MIDIAccess) {
+    if (closed) return; // (closing a port is a change too)
     const all = <T extends MIDIPort>(ports: ReadonlyMap<string, T>) =>
       [...ports.values()].filter((port) => port.name?.startsWith(PORT_NAME) && (port.state ?? 'connected') === 'connected');
     const inputs = all(access.inputs), outputs = all(access.outputs);
@@ -336,6 +356,7 @@ export function connect(options: Options): Device {
     try {
       access = await options.midi();
     } catch (e) {
+      if (closed) return;
       const name = (e as { name?: string })?.name;
       become(name === 'NotAllowedError' || name === 'SecurityError' ? 'refused' : name === 'TypeError' ? 'unsupported' : 'failed');
       return;
@@ -400,7 +421,7 @@ export function connect(options: Options): Device {
     let group: number[][] = [];
     const go = () => {
       if (!group.length) return;
-      if (room()) send(protocol.bundle(session, seq++ & 127, group));
+      if (room()) sendBundle(group);
       else warn('frames', 'Too many notes at once for the Device: some are left out.');
       group = [];
       size = protocol.BUNDLE_EDGES;
@@ -431,6 +452,21 @@ export function connect(options: Options): Device {
     goodbye() {
       if (state === 'connected') send(protocol.goodbye(session));
     },
+    get bundles() {
+      return bundles;
+    },
+    ticks: (at) => (state === 'connected' ? clock.ticks(at) : undefined),
+    close() {
+      if (state === 'connected') send(protocol.goodbye(session));
+      closed = true;
+      opening++;
+      clearTimeout(retry);
+      pending = [];
+      input?.removeEventListener('midimessage', receive);
+      void Promise.allSettled([input?.close(), output?.close()]);
+      input = output = undefined;
+      become('absent');
+    },
     play(note) {
       if (state !== 'connected') return;
       listen();
@@ -445,7 +481,7 @@ export function connect(options: Options): Device {
     knob(knobs) {
       if (state !== 'connected') return true; // (nothing sounds there)
       if (!room(FRAMES_A_SECOND - KEPT_FOR_NOTES)) return false;
-      send(protocol.bundle(session, seq++ & 127, knobs.map(protocol.knob)));
+      sendBundle(knobs.map(protocol.knob));
       return true;
     },
     row(row) {
@@ -475,7 +511,7 @@ export function connect(options: Options): Device {
       pending = [];
       if (state !== 'connected') return;
       room(Infinity); // (a stop must reach the Device, even past the limit)
-      send(protocol.bundle(session, seq++ & 127, [protocol.release()]));
+      sendBundle([protocol.release()]);
     },
   };
 }

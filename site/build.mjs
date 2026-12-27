@@ -6,7 +6,7 @@ import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { build } from 'esbuild';
 import { productOf, sha256hex } from '../firmware/fm1-base/web/fm1pkg.js';
-import { ours } from './src/packages.ts';
+import { bootloader, ours } from './src/packages.ts';
 import { versionOf } from './src/found.ts';
 
 const BASE = '../firmware/fm1-base/web/';
@@ -30,6 +30,15 @@ if (values.package) {
   writeFileSync(`${out}/firmware/${file}.sha256`, `${meta.sha256}  ${file}\n`);
 }
 
+// m-bootloader, the version that fm1-base carries and its own installer offers
+const BOOT = 'fm1-uboot-2.4.fwsc';
+const bootRaw = new Uint8Array(readFileSync(`${BASE}m-bootloader/${BOOT}`));
+const boot = { file: `../m-bootloader/${BOOT}`, product: productOf(bootRaw), sha256: await sha256hex(bootRaw), size: bootRaw.length };
+if (boot.sha256 !== '28fb1336dbff22882f545169d57afbb5a732eeb6268331aaa444f1c657b286d3') throw new Error(`${BOOT} is another file: read what changed, then pin it here`);
+await bootloader(bootRaw, boot);
+mkdirSync(`${out}/m-bootloader`);
+for (const file of [BOOT, 'LICENSE']) copyFileSync(`${BASE}m-bootloader/${file}`, `${out}/m-bootloader/${file}`);
+
 await build({
   entryPoints: ['src/install.ts'],
   outfile: `${out}/install/install.js`,
@@ -41,7 +50,7 @@ await build({
     js: '// SPDX-License-Identifier: AGPL-3.0-or-later AND MPL-2.0\n// The parts marked firmware/fm1-base/ are fm1-base\'s, unmodified: https://github.com/charlesvestal/fm1-base, MPL-2.0.\n// The source of the rest: https://github.com/spippoli/strudelino/tree/main/site',
   },
 });
-const html = readFileSync('src/install.html', 'utf8').replace('{{PACKAGE}}', () => JSON.stringify(meta));
+const html = readFileSync('src/install.html', 'utf8').replace('{{PACKAGE}}', () => JSON.stringify(meta)).replace('{{BOOTLOADER}}', () => JSON.stringify(boot));
 writeFileSync(`${out}/install/index.html`, html);
 for (const file of ['style.css', 'icon.svg']) copyFileSync(`src/${file}`, `${out}/install/${file}`);
 cpSync(`${BASE}fonts`, `${out}/fonts`, { recursive: true });

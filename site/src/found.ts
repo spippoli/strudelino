@@ -13,8 +13,8 @@ export interface Identity {
 
 export type Found =
   /** Strudelino. Without a version: a development build */
-  | { kind: 'ours'; version?: string }
-  | { kind: 'official' | 'open' | 'other'; firmware: string }
+  | { kind: 'ours'; id: string; version?: string }
+  | { kind: 'official' | 'open' | 'other'; id: string; firmware: string }
   /** an update loader that takes our package: an installation that did not end */
   | { kind: 'stopped' }
   /** the update loader of M-VAVE's own firmware, which takes only M-VAVE's packages */
@@ -38,11 +38,11 @@ export function whatRuns(id: Identity, port: string, foreign: (id: Identity) => 
     return /^ota-FM-1$/i.test(id.model) ? { kind: 'stopped' } : { kind: 'device', id: id.text };
   }
   if (id.model !== 'FM-1') return { kind: 'device', id: id.text };
-  if (id.open) return { kind: 'open', firmware: "M-VAVE's FM1 Open" };
+  if (id.open) return { kind: 'open', id: id.text, firmware: "M-VAVE's FM1 Open" };
   // A firmware of ours that is slow to give its whole identity gives the first three digits.
-  if (/^FM-1_546(6\d*)?$/.test(id.text)) return { kind: 'ours', version: versionOf(id.text) };
+  if (/^FM-1_546(6\d*)?$/.test(id.text)) return { kind: 'ours', id: id.text, version: versionOf(id.text) };
   const official = /^FM-1_0(\d\d)$/.test(id.text) && id.text !== 'FM-1_099';
-  return { kind: official ? 'official' : 'other', firmware: told(id.text, port)?.firmware ?? 'another firmware' };
+  return { kind: official ? 'official' : 'other', id: id.text, firmware: told(id.text, port)?.firmware ?? 'another firmware' };
 }
 
 /** -1: `a` comes before `b`. */
@@ -78,9 +78,9 @@ export function offer(found: Found, ours: string | undefined): Offer {
     case 'stopped':
       return { says: 'An installation on your FM-1 did not end. It waits for the rest.', button: `Go on with ${name}` };
     case 'open':
-      return { says: "Your FM-1 runs M-VAVE's FM1 Open, which only takes M-VAVE's own packages. Go back to the official firmware first." };
+      return { says: "Your FM-1 runs M-VAVE's FM1 Open, which only takes M-VAVE's own packages. Go back to the official firmware first, further down." };
     case 'foreign':
-      return { says: "Your FM-1 is in the middle of an update of M-VAVE's own firmware. Finish that one first." };
+      return { says: "Your FM-1 is in the middle of an update of M-VAVE's own firmware. Finish that one first, with M-VAVE's file, further down." };
     case 'device':
       return { says: `This is not an FM-1: it answers "${found.id}". Nothing is written to it.` };
     case 'several':
@@ -91,3 +91,10 @@ export function offer(found: Found, ours: string | undefined): Offer {
       return { says: 'No FM-1 found.' };
   }
 }
+
+/**
+ * Whether the official firmware can be written over this. Not when an update loader of ours waits: it writes the flash up to 0x93000, where our
+ * firmware ends, while M-VAVE's V16 goes on to 0xA8071. The FM-1 would start a firmware without its end. Once a firmware runs, the package's own
+ * loader writes it, all of it.
+ */
+export const takesOfficial = (found: Found) => ['ours', 'official', 'other', 'open', 'foreign'].includes(found.kind);

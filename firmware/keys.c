@@ -80,13 +80,17 @@ static void keys_use(uint32_t part)
     parts_said[part].wave = part ? W_SAWTOOTH : W_BD;
 }
 
-/* A knob without Strudel has changed this sound (alone.c). */
+/* A knob without Strudel has changed this sound (alone.c), or a CC (stock.c). */
 static void keys_say(uint32_t choice, uint32_t control, uint32_t value)
 {
     struct said *s = said_by(choice);
+    uint16_t *sustain = &s->controls.value[CTL_sustain];
     uint32_t k;
     if (choice < PARTS)
         keys_use(choice);
+    /* As in Strudel, a decay falls to nothing, unless the code gave a sustain. From a sustain of 1 it would not be heard at all. */
+    if (control == CTL_decay && (*sustain == NO_VALUE || *sustain == to_kind(control_kind[CTL_sustain], 1.0f)))
+        *sustain = (uint16_t)to_kind(control_kind[CTL_sustain], 0.001f);
     s->controls.value[control] = (uint16_t)value;
     for (k = 0; !choice && k < DRUMS; k++) {   /* all the drums, also those that nobody has struck */
         if (!(drums_known >> k & 1u))

@@ -242,6 +242,12 @@ class Controls(unittest.TestCase):
         self.assertEqual(done | {75}, set(self.CURVES))
         self.same("75_16", [cc(AT, 75, 16)], {"decay": self.CURVES[75][1](16)})
 
+    def test_a_decay_falls_to_nothing_if_the_sound_has_no_sustain_below_1(self):
+        for sustain, then in ((1, 0.001), (0.3, 0.3)):
+            with self.subTest(sustain):
+                self.SOUND = {**Controls.SOUND, "sustain": sustain}
+                self.same(f"75_sustain_{sustain}", [cc(AT, 75, 16)], {"decay": self.CURVES[75][1](16), "sustain": then})
+
     def test_every_other_example_that_is_ignored_changes_nothing(self):
         for name, frame, meaning in protocol.examples("to device", "stock"):
             if meaning["action"] == "ignored":

@@ -350,6 +350,21 @@ class Sound(unittest.TestCase):
             for mine, its in zip(window(x, KEY + at, 2048), window(y, KEY + at, 2048)):
                 self.assertAlmostEqual(sound.db(sound.rms(mine) ** 2), sound.db(sound.rms(its) ** 2), delta=0.5, msg=at)
 
+    def test_a_decay_falls_to_nothing_unless_the_code_gave_a_sustain(self):
+        plain = {k: v for k, v in STEADY.items() if k not in ("attack", "decay", "sustain", "release")}
+        whole = {"attack": 0.001, "decay": 0.05, "release": 0.01}   # (the four go together)
+        KEY = KEY_MS + 1000
+        for name, said, left in (("nothing", {}, None), ("full", {**whole, "sustain": 1}, None), ("some", {**whole, "sustain": 0.5}, 0.5)):
+            with self.subTest(name):
+                n = protocol.note(4 * NOTE_MS, 57, 0.05, **{**plain, **said})
+                turned = [*turns("decay", 10, KEY_MS + 500), *held(start=KEY, stop=KEY + 1200)]
+                x = play(f"decay_{name}", [n], turned, ms=KEY + 1400)
+                start, end = (sound.rms(window(x, KEY + at, 2048)[0]) for at in (40, 1000))
+                if left is None:
+                    self.assertLess(end, 0.01 * start)
+                else:
+                    self.assertAlmostEqual(end / start, left, delta=0.15)
+
     def test_all_the_drums_move_also_those_that_nobody_has_struck(self):
         for name, clicks in ("decay", -190), ("distort", 200), ("room", 200):
             knob = f"spin K{1 + DRUM_GROUP.index(name)}"

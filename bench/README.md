@@ -247,7 +247,7 @@ Between the steps, without writing anything:
 
 - **What the notice says of each**: with the page of the installation closed, `node bench/strudel.ts play OUT`. The bar above the code should name the official
   firmware (V16) after 1, (V15) after 4, Felucca after 6, and in 3, before going on, an update that did not end. Its link leads
-  nowhere while GitHub Pages is off. Write down the identity, which "Details of the installation" shows after `start`, and the port's name, from `amidi -l`: they go in
+  to the published page. Write down the identity, which "Details of the installation" shows after `start`, and the port's name, from `amidi -l`: they go in
   [the research](../docs/research/telling-an-fm1-with-another-firmware.md).
 - **In step 3, before going on**: choose the official file. The page must refuse it, and say to finish first.
 - **After 7**: the pattern of `play` is heard, a key plays, a knob moves the sound. Off and on again: it starts.

@@ -384,7 +384,7 @@ install does **not** go on after the FM-1 was switched off, against what `fm1-ba
   `firmware/tools/identity_free.py`.
 - That the Hub skips a release without a `.fwsc`: its rules say so. To be seen after the first ones.
 - That the Hub resumes our interrupted installs: its page has the code for it. To be tried once we are listed.
-- The release workflows, until the first tag: they were checked piece by piece on a computer, never run on GitHub.
+- The release workflows, until the first tag: they were checked piece by piece on a computer, never run on GitHub. The one that puts the page online ran on 2026-12-27.
 
 **Stages 7 and 8**
 - Flash chip `0x856014`, any FM-1 other than the user's, and how many have a faulty second core.

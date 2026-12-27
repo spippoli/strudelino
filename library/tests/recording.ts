@@ -133,3 +133,73 @@ export function played(r: Recording, count: number, gapMs = 10) {
   const ratio = mean(levels.a2!) / mean(levels.a1!);
   assert.ok(Math.abs(ratio - 0.5) <= 0.01, `a2 at ${ratio.toFixed(3)} of a1`);
 }
+
+/** How loud a recording is, in LUFS, with the gates of ITU-R BS.1770, and its highest sample, in dB of full scale. */
+export function level(file: string): { loudness: number; peak: number } {
+  const { left, right } = readStereo(file);
+  const { rate } = left, step = Math.round(rate / 10);
+  const steps = Array.from({ length: Math.floor(left.x.length / step) }, () => 0); // the energy of each 100 ms, both sides
+  for (const { x } of [left, right]) {
+    const heard = weighted(x, rate);
+    steps.forEach((_, k) => (steps[k]! += heard.subarray(k * step, (k + 1) * step).reduce((sum, v) => sum + v * v, 0) / step));
+  }
+  const lufs = (energy: number) => -0.691 + 10 * Math.log10(energy);
+  const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
+  const blocks = steps.slice(3).map((_, k) => mean(steps.slice(k, k + 4))).filter((energy) => lufs(energy) > -70);
+  const gate = lufs(mean(blocks)) - 10;
+  const peak = [left, right].reduce((most, { x }) => x.reduce((m, v) => Math.max(m, Math.abs(v)), most), 0);
+  return { loudness: lufs(mean(blocks.filter((energy) => lufs(energy) > gate))), peak: 20 * Math.log10(peak) };
+}
+
+/** A recording through the K-weighting of BS.1770: a shelf, then a high-pass. */
+function weighted(x: Float64Array, rate: number) {
+  const k = (f: number) => Math.tan((Math.PI * f) / rate);
+  const [s, h] = [k(1681.974450955533), k(38.13547087602444)], [qs, qh] = [0.7071752369554196, 0.5003270373238773];
+  const vh = 10 ** (3.999843853973347 / 20), vb = vh ** 0.4996667741545416;
+  const shelf = [vh + (vb * s) / qs + s * s, 2 * (s * s - vh), vh - (vb * s) / qs + s * s, 2 * (s * s - 1), 1 - s / qs + s * s].map((c) => c / (1 + s / qs + s * s));
+  const a = 1 + h / qh + h * h, high = [1, -2, 1, (2 * (h * h - 1)) / a, (1 - h / qh + h * h) / a];
+  return [shelf, high].reduce((y, c) => filtered(y, c as [number, number, number, number, number]), x);
+}
+
+/** The energy in each octave from 22 Hz up: around 31 Hz, 62, 125 and so on to 8 kHz. */
+export function octaves(x: Float64Array, rate: number): number[] {
+  const size = 8192, all = Array.from({ length: 9 }, () => 0);
+  for (let at = 0; at + size <= x.length; at += size) {
+    const re = x.slice(at, at + size).map((v, i) => v * Math.sin((Math.PI * i) / size) ** 2), im = new Float64Array(size);
+    fourier(re, im);
+    for (let k = 1; k < size / 2; k++) {
+      const octave = Math.round(Math.log2((k * rate) / size / 31.25));
+      if (octave >= 0 && octave < all.length) all[octave]! += (re[k]! ** 2 + im[k]! ** 2) / x.length / size;
+    }
+  }
+  return all;
+}
+
+/** The Fourier transform of some samples, a power of two of them, in their place. */
+function fourier(re: Float64Array, im: Float64Array) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) [re[i], re[j], im[i], im[j]] = [re[j]!, re[i]!, im[j]!, im[i]!];
+  }
+  for (let half = 1; half < n; half *= 2) {
+    for (let k = 0; k < half; k++) {
+      const c = Math.cos((Math.PI * k) / half), s = -Math.sin((Math.PI * k) / half);
+      for (let i = k; i < n; i += 2 * half) {
+        const j = i + half, r = re[j]! * c - im[j]! * s, m = re[j]! * s + im[j]! * c;
+        re[j] = re[i]! - r;
+        im[j] = im[i]! - m;
+        re[i]! += r;
+        im[i]! += m;
+      }
+    }
+  }
+}
+
+function filtered(x: Float64Array, [b0, b1, b2, a1, a2]: [number, number, number, number, number]) {
+  const y = new Float64Array(x.length);
+  for (let i = 0; i < x.length; i++) y[i] = b0 * x[i]! + b1 * (x[i - 1] ?? 0) + b2 * (x[i - 2] ?? 0) - a1 * (y[i - 1] ?? 0) - a2 * (y[i - 2] ?? 0);
+  return y;
+}

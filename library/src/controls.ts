@@ -285,7 +285,7 @@ const ON_DRUMS = PLAYED.filter((rule) => rule.drums);
 const ON_NOTES = PLAYED.filter((rule) => rule.drums !== 'only');
 
 /** The Kits, the sets of drum sounds that `bank` chooses, in the order of their numbers. */
-const KITS = ['techno', 'trance', 'garage', 'punk'];
+export const KITS = ['techno', 'trance', 'garage', 'punk'];
 /** What a drum has not, although other sounds do and the rest of the Library reads it. */
 const PITCH = ['note', 'freq', 'octave'];
 

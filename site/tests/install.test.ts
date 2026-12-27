@@ -91,7 +91,7 @@ describe('the page', { concurrency: 4 }, () => {
           t.fm1.onRequest = (m, count) => {
             if (m !== mode || count !== at) return;
             t.fm1.onRequest = undefined;
-            void t.fm1.unplug().then(resolve);
+            void (mode === 'running' ? t.fm1.unplug() : t.fm1.pull()).then(resolve);
           };
         });
         await t.press(/^Install Strudelino/);
@@ -131,6 +131,33 @@ describe('the page', { concurrency: 4 }, () => {
       await t.press(/^Go on with/);
       await t.says(/^Done\./, 60_000);
       assert.ok(t.fm1.has(now.raw));
+    } finally {
+      await t.close();
+    }
+  });
+
+  // M-VAVE's bootloader does not go on with an update after the FM-1 was off.
+  test('switched off while the loader writes: the page never says that it is done, or that it waits', async () => {
+    const t = await open(browser, site.address, OTHER, all);
+    try {
+      await t.press(/^Find my FM-1$/);
+      await t.says(/Your FM-1 runs/);
+      await t.page.getByText('Charge the FM-1 first').waitFor();
+      await t.tick();
+      const cut = new Promise<void>((resolve) => {
+        t.fm1.onRequest = (mode, count) => {
+          if (mode !== 'loader' || count !== 60) return;
+          t.fm1.onRequest = undefined;
+          void t.fm1.unplug().then(resolve);
+        };
+      });
+      await t.press(/^Install Strudelino/);
+      await cut;
+      await t.complains(/If it went off, read "If something goes wrong"/, 60_000);
+      await t.fm1.plug();
+      assert.ok(t.fm1.dark);
+      await t.says(/^No FM-1 found/);
+      assert.ok(await t.page.getByText('the installation cannot go on after that').isVisible());
     } finally {
       await t.close();
     }

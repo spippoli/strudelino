@@ -51,7 +51,7 @@ function why(e: unknown): string {
   if (e.code === 'lost' || e.code === 'stopped') {
     const what = e.code === 'lost' ? 'The connection was lost' : 'The FM-1 stopped answering';
     return e.written
-      ? `${what} before the end. Unplug the cable, plug it in again, and press the button: it goes on from there.`
+      ? `${what} before the end. Leave the FM-1 on, unplug the cable, plug it in again, and press the button: it goes on from there. If it went off, read "If something goes wrong", further down.`
       : `${what}. Nothing was written. Unplug the cable, plug it in again, and press the button.`;
   }
   return FAILED[e.code] ?? `Something went wrong: ${e.detail || e.code}`;

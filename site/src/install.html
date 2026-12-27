@@ -26,7 +26,7 @@
     <div id="screen">
       <p id="status" role="status">Connect the FM-1 with a USB data cable, straight to the computer, and close strudel.cc.</p>
       <p id="alert" role="alert"></p>
-      <p id="care" hidden><strong>Do not unplug the FM-1, and do not switch it off.</strong> Its screen may stay dark. It takes from half a minute to a few minutes.</p>
+      <p id="care" hidden><strong>Do not switch the FM-1 off, and do not unplug it.</strong> Its screen may stay dark. It takes from half a minute to a few minutes. If the cable comes out, leave the FM-1 on and plug it in again.</p>
       <progress id="bar" max="100" value="0" aria-label="Installation" hidden></progress>
     </div>
 
@@ -37,6 +37,8 @@
     </div>
 
     <p id="unpublished" hidden><strong>No version of Strudelino is published yet</strong>, so there is nothing to install. What is below works: this page finds your FM-1, and can put the official firmware back on it.</p>
+
+    <p id="charged"><strong>Charge the FM-1 first.</strong> If it goes off while it is being written, it may not start again, and then only a small extra board can bring it back. A cable that comes out does no harm, as long as the FM-1 stays on.</p>
 
     <p id="actions"><button type="button" id="go">Find my FM-1</button></p>
 
@@ -67,7 +69,7 @@
   <section aria-labelledby="leave-title" id="leave">
     <h2 id="leave-title">Go back to the official firmware</h2>
     <ol>
-      <li><a href="https://www.m-vave.com/download" target="_blank" rel="noopener">Download M-VAVE's firmware for the FM-1</a>: it is under PC Firmware, and the file is called <code>FM-1.fwsc</code>.</li>
+      <li><a href="https://www.m-vave.com/download" target="_blank" rel="noopener">Download M-VAVE's firmware for the FM-1</a>: it is under PC Firmware, and the file is called <code>FM-1.fwsc</code>. Take V16, the newest: with V15 the FM-1 loses what V16 keeps in another part of its memory, and only a full copy made before brings it back.</li>
       <li><label for="official">Choose the file you downloaded:</label><br><input type="file" id="official" accept=".fwsc">
         <p id="official-status" role="status"></p></li>
       <li>Find your FM-1 with the button above, if you have not yet. Then press this one:
@@ -75,7 +77,7 @@
         <p id="official-after" hidden>An installation on your FM-1 did not end. <strong>Finish it first</strong>, with the button at the top. Then you can go back to the official firmware.</p>
         <p><button type="button" id="official-go" disabled>Install the official firmware</button></p></li>
     </ol>
-    <p><a href="https://thefirmwarehub.com/#official" target="_blank" rel="noopener">The Firmware Hub</a> does it in one click, with V15. It installs the other firmwares for the FM-1 too, over Strudelino as over any other.</p>
+    <p><a href="https://thefirmwarehub.com/#official" target="_blank" rel="noopener">The Firmware Hub</a> has the official firmware too, but V15. It installs the other firmwares for the FM-1 too, over Strudelino as over any other.</p>
   </section>
 
   <section aria-labelledby="wrong-title" id="wrong">
@@ -85,19 +87,21 @@
       <thead><tr><th scope="col">What you see</th><th scope="col">What to do</th></tr></thead>
       <tbody>
         <tr><th scope="row">The installation stopped, or the FM-1 says <b>UPDATING</b> or <b>USB LOST</b></th>
-          <td>Do not switch it off. Plug the cable in again and press the button at the top: it goes on from there. If the FM-1 went off, switch it on: it waits for the rest.</td></tr>
+          <td><strong>Do not switch it off.</strong> Plug the cable in again and press the button at the top: it goes on from there.</td></tr>
+        <tr><th scope="row">The FM-1 <b>went off</b> during the installation</th>
+          <td>Switch it on. If it starts, nothing was written: charge it and begin again. If its screen stays dark, see the last row: the installation cannot go on after that.</td></tr>
         <tr><th scope="row">This page says that the FM-1 is in an update of <b>M-VAVE's own firmware</b></th>
           <td>Choose M-VAVE's file above, and press "Install the official firmware". After that you can install Strudelino.</td></tr>
         <tr><th scope="row"><b>STRUDELINO SAFE MODE</b></th>
           <td>It failed to start twice. Press PLAY to try again. If it comes back, connect the cable and install it again, or go back to the official firmware: both work from there.</td></tr>
         <tr><th scope="row"><b>HARDWARE CALIBRATION</b></th>
           <td>OCT− and OCT+ were held while switching on. Do not touch anything for 30 seconds: it leaves everything as it was.</td></tr>
-        <tr><th scope="row">It does not start, or this page does not find it</th>
-          <td>Try another cable, and charge it. Then hold <b>REC</b> while you switch it on: it goes to its download mode, and <a href="https://jvitkauskas.github.io/m-apps/flasher/" target="_blank" rel="noopener">M-Flasher</a> can write a firmware there. After four starts that fail, it goes there by itself.</td></tr>
+        <tr><th scope="row">It starts badly, or this page does not find it</th>
+          <td>Try another cable, and charge it. Then hold <b>REC</b> while you switch it on: Strudelino then goes to the download mode, and <a href="https://jvitkauskas.github.io/m-apps/flasher/" target="_blank" rel="noopener">M-Flasher</a> can write a firmware there. After four starts that fail, it goes there by itself. Strudelino does this, so it works only if Strudelino is all there.</td></tr>
         <tr><th scope="row">The computer shows a USB disk called <b>WL82 UBOOT1.00</b></th>
           <td>That is the download mode. Do not format the disk. Use M-Flasher.</td></tr>
-        <tr><th scope="row">Nothing at all on USB, also with REC</th>
-          <td>Follow <a href="https://thefirmwarehub.com/tools/rescue/" target="_blank" rel="noopener">the rescue guide of The Firmware Hub</a>.</td></tr>
+        <tr><th scope="row">A dark screen and nothing at all on USB, also with REC</th>
+          <td>It takes the FM-1 Transporter, a small board that you wire to a USB cable: <a href="https://thefirmwarehub.com/tools/rescue/" target="_blank" rel="noopener">the rescue guide of The Firmware Hub</a> says how.</td></tr>
       </tbody>
     </table>
     <p><strong>The key is REC, not OCT−.</strong> General advice for the FM-1 says to hold OCT− while switching on. With Strudelino that does nothing, and OCT− together with OCT+ opens the calibration.</p>

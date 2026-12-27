@@ -51,7 +51,7 @@ describe('cut at random', { concurrency: 8 }, () => {
   for (let seed = SEED; seed < SEED + RUNS; seed++) {
     const roll = dice(seed), pick = <T>(list: readonly T[]) => list[Math.floor(roll() * list.length)]!;
     const start = pick(STARTS), leaves = seed % 4 === 0; // (the way back takes longer)
-    const cuts = Array.from({ length: 1 + Math.floor(roll() * 3) }, () => ({ how: pick(['cable', 'off', 'reload'] as const), when: when(roll), away: Math.round(300 + roll() * 2500) }));
+    const cuts = Array.from({ length: 1 + Math.floor(roll() * 3) }, () => ({ how: pick(['cable', 'cable', 'reload', 'off'] as const), when: when(roll), away: Math.round(300 + roll() * 2500) }));
     const story: string[] = [`seed ${seed}: from ${start.id} to ${leaves ? 'the official firmware' : 'Strudelino'}`];
 
     test(`${story[0]}, ${cuts.map((c) => `${c.how} at ${tell(c.when)}`).join(', ')}`, async () => {
@@ -117,6 +117,12 @@ describe('cut at random', { concurrency: 8 }, () => {
             await (cut.how === 'off' ? fm1.unplug() : fm1.pull());
             await wait(cut.away);
             await fm1.plug();
+          }
+          if (fm1.dark) {
+            // Only a board on its USB lines helps now. The page must not say that it is done, nor that it will go on.
+            await t.says(/^No FM-1 found/, 60_000);
+            assert.ok(!(await shown()).officialEnabled);
+            return;
           }
         }
         for (let until = Date.now() + 150_000; ; await wait(100)) {

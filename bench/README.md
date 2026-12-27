@@ -214,15 +214,17 @@ back to the package without switches: another write, with its own go-ahead.
 
 ## Stage 6: the install page
 
-Issue [#199](https://github.com/spippoli/strudelino/issues/199), with the list of what waits for the user. **Not run yet.** The writes of steps 1 to 5 and 7 were tried on
-the simulated FM-1 only, with these packages and M-VAVE's real V15 and V16. Their loader was a stand-in there, as it runs on an FM-1 only.
+Issue [#199](https://github.com/spippoli/strudelino/issues/199), with the list of what waits for the user. **Run on 2026-12-27**, all seven writes: the results are in the issue.
+
+**Never switch the FM-1 off while it is written.** An install does not go on after that, and a half-written FM-1 may not start again: neither REC nor a backup helps, only
+a board on its USB lines ([ADR 0009](../docs/adr/0009-install-from-our-own-page.md)).
 
 Before the session, from the last branch of the stack: `make setup` in `firmware/`, `npm ci` in `site/`, `npm ci` and `npm run build` in `library/`. Then
 `node bench/install.mjs`, left running. It builds the test versions 0.0.1 and 0.0.2, and serves the page of each: `…/old/install/` and `…/new/install/`. At hand:
 
 - M-VAVE's V16, `FM-1.fwsc`, from <https://www.m-vave.com/download>
 - V15, `FM-1_015.fwsc`, from [M-VAVE's repository](https://github.com/m-vave/fm1_open/tree/main/sdk/firmware)
-- the charger: the FM-1 must have a good charge, as it is switched off and on again while it is being written
+- the charger: the FM-1 must have a good charge
 
 **Every numbered step is a write to the flash, with its own go-ahead.** Before each one, `m-flasher backup ~/fm1-backups`: that backup is the safety
 of the next step and also the check of the one before. `FLASH` is `firmware/fm1-base/.venv/bin/python bench/flash.py`:
@@ -235,25 +237,24 @@ FLASH ~/fm1-backups/BACKUP.bin PACKAGE.fwsc     # "ok    all of FM-1_016 is ther
 |--:|---|---|---|
 | 1 | Left for V16 | On `new`: find the FM-1, choose `FM-1.fwsc`, "Install the official firmware". It must start, and play | V16, to its end at `0xa8071` |
 | 2 | Installed from V16 | On `old`: it says "the official firmware (V16)" and asks about a backup. "Install Strudelino 0.0.1" | `firmware/build/check-6/strudelino-0.0.1.fwsc` |
-| 3 | Updated from our previous version, with the cable out while it writes | On `new`: "Update to 0.0.2". When the bar is about half way, pull the cable, and leave the FM-1 on. Read its screen. Plug it in and press "Go on with Strudelino 0.0.2" | `strudelino-0.0.2.fwsc` |
-| 4 | Left for V15 | As 1, with V15 | V15 |
+| 3 | Updated from our previous version, with the cable out while it writes | On `new`: "Update to 0.0.2". When the bar is past half way (before that, on Linux, it only checks the package), pull the cable, and **leave the FM-1 on**. Read its screen. Plug it in and press "Go on with Strudelino 0.0.2" | `strudelino-0.0.2.fwsc` |
+| 4 | Left for V15 | As 1, with V15. It empties what V16 keeps from `0xA9000` to `0xBA000`, and puts V15's boot area: only the first backup brings them back | V15 |
 | 5 | Installed from V15 | On `new`: "the official firmware (V15)". "Install Strudelino 0.0.2" | `strudelino-0.0.2.fwsc` |
 | 6 | Left for another firmware | [Felucca from The Firmware Hub](https://thefirmwarehub.com/), with the Hub's own button. It must start | |
-| 7 | Installed from another firmware, switched off while it writes | On `new`: the page names Felucca. "Install Strudelino 0.0.2". When the bar is about half way, pull the cable **and** switch the FM-1 off. Switch it on: it waits for the rest. Plug it in and go on | `strudelino-0.0.2.fwsc` |
+| 7 | Installed from another firmware | On `new`: the page names Felucca. "Install Strudelino 0.0.2", without interruptions | `strudelino-0.0.2.fwsc` |
 
 Between the steps, without writing anything:
 
 - **What the notice says of each**: with the page of the installation closed, `node bench/strudel.ts play OUT`. The bar above the code should name the official
-  firmware (V16) after 1, (V15) after 4, Felucca after 6, and in 3 and 7, before going on, an update that did not end. Its link leads
+  firmware (V16) after 1, (V15) after 4, Felucca after 6, and in 3, before going on, an update that did not end. Its link leads
   nowhere while GitHub Pages is off. Write down the identity, which "Details of the installation" shows after `start`, and the port's name, from `amidi -l`: they go in
   [the research](../docs/research/telling-an-fm1-with-another-firmware.md).
-- **In step 3 and 7, before going on**: choose the official file. The page must refuse it, and say to finish first.
+- **In step 3, before going on**: choose the official file. The page must refuse it, and say to finish first.
 - **After 7**: the pattern of `play` is heard, a key plays, a knob moves the sound. Off and on again: it starts.
 - **The key at power-on**: switch on with REC held. The computer should show the download mode, and `m-flasher info` should find it. Nothing is written. Off and on
   without REC, it starts as before.
 
-**If a step goes wrong**, stop there. First the page's own button, which goes on from where it was. Then `m-flasher restore BACKUP.bin` with the last good backup, with REC held at
-power-on if the FM-1 does not start. Keep the page's details and a backup of the state that failed.
+**If a step goes wrong**, stop there. First the page's own button, which goes on from where it was. Then `m-flasher restore BACKUP.bin` with the last good backup. It needs a firmware that still runs, or the download mode. Keep the page's details and a backup of the state that failed.
 
 m-bootloader is not in this list: it writes the part of the flash that a normal install never touches. Trying it is a choice of its own, at the end and with its own go-ahead.
 

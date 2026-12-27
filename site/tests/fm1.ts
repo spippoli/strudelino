@@ -68,6 +68,12 @@ export class FM1 {
   private port = '';
   private cable = false;
   private on = false;
+  /** Switched off since the last start: what an update loader is started by was in its memory, and is lost. */
+  private cold = false;
+  /** where the firmware is in the flash, as it was when a firmware last ran */
+  private whole: Buffer | undefined;
+  /** It was switched off with half a firmware. It shows nothing and answers nothing, and does not start again. */
+  dark = false;
   private page: Page | undefined;
   /** called at each read of the package, counted since the program started, for tests that cut it there */
   onRequest: ((mode: 'running' | 'loader', count: number) => void) | undefined;
@@ -93,6 +99,10 @@ export class FM1 {
     return readFileSync(this.flash);
   }
 
+  private get app() {
+    return this.bytes.subarray(APP, 0xa9000);
+  }
+
   /** The firmware in the flash is this package's, byte for byte. */
   has(raw: Uint8Array) {
     const image = part(raw, 0);
@@ -110,7 +120,7 @@ export class FM1 {
     return same(this.bytes.subarray(LOADER + 32, LOADER + code.length), code.subarray(32)); // (ota.c writes a head of its own)
   }
 
-  /** An update waits: at power-on the update loader starts, not the firmware. */
+  /** An update waits: at the next start the update loader runs, not the firmware, if the FM-1 stays on. */
   get waits() {
     const { bytes } = this;
     return bytes[LOADER] !== 0xff && bytes[RECORD + 2] === 0x0d && bytes[RECORD + 3] === 0x5a;
@@ -152,11 +162,20 @@ export class FM1 {
 
   /** It is switched on, or starts again. */
   private async boot() {
+    // As on a real FM-1, on 2026-12-27, and in what ChoralRoot's docs/BOOT-SAFETY.md found on another one: M-VAVE's bootloader does not go on with an update after the FM-1
+    // was off, also with all of it in the flash. It starts what is where the firmware goes, and does not check it.
+    if (this.cold) {
+      this.cold = false;
+      this.dark = Boolean(this.whole && !same(this.app, this.whole)) && !this.packages.some((p) => this.has(p));
+      if (this.dark) return this.show();
+      this.clear(); // (a firmware that starts takes away what an update left)
+    }
     if (this.waits && this.staged(BOOTLOADER)) {
       this.bootloader = true;
       this.clear();
     }
     const { id, port, plain, loader: updating } = this.runs();
+    if (!updating) this.whole = this.app;
     this.starts.push(id);
     this.port = port;
     const program = updating
@@ -205,6 +224,7 @@ export class FM1 {
   /** The cable comes out and it is switched off at once, or its battery is empty. It starts from its flash next time. */
   async unplug() {
     const { program } = this;
+    this.cold = true;
     this.cable = this.on = false;
     this.program = undefined;
     await this.show();

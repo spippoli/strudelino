@@ -37,7 +37,7 @@ Library has its own releases: [`library/PUBLISHING.md`](../library/PUBLISHING.md
 
    | When | What to test |
    |---|---|
-   | 1.0, and whenever `fm1-base` or its loader changes | Install from V15, from V16 and from another firmware. Update from our previous version. Unplug while it writes, then go on. Leave to V16 and to another firmware |
+   | 1.0, and whenever `fm1-base` or its loader changes | Install from V15, from V16 and from another firmware. Update from our previous version. Pull the cable while it writes, **with the FM-1 on**, then go on. Never switch it off while it is written: it may not start again. Leave to V16 and to another firmware |
    | Other versions | Update, and leave |
 
    Then play with it: the song of `bench/strudel.ts hands`, and what changed.
@@ -63,7 +63,7 @@ skipped by its rules. The card is `fmhub.json`, in the root: `tests/test_fmhub.p
 
 4. After the form, add the code that the Hub sends, as `"verify": "hub-…"`, and push.
 
-An installation that was cut can be finished from the Hub too: by its code of 2026-12-27, its page goes on with any loader that answers `ota-FM-1_9NN`, and ours is
+An installation that was cut can be finished from the Hub too: by its code of 2026-12-27, its page goes on, while the FM-1 stays on, with any loader that answers `ota-FM-1_9NN`, and ours is
 `ota-FM-1_900`. That was read, not tried. Its official firmware is V15, which ends at `0x9225B`, before the `0x93000` where our loader stops writing. V16 does not
 ([ADR 0009](../docs/adr/0009-install-from-our-own-page.md)).
 

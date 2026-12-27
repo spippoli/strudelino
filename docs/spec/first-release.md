@@ -364,17 +364,22 @@ when the cable was pulled, and after a real suspend the notes were out of time f
 - After a suspend, while the computer's time service puts its clock right (up to 11 seconds were seen), the notes are uneven: up to 165 ms off in the first two
   seconds of it and 99 ms in the others, worked out from what the page recorded. Seen on one computer, with Ubuntu's chrony.
 - Recognising an FM-1 that runs another firmware: [settled](../research/telling-an-fm1-with-another-firmware.md) by the identity that each gives to
-  the update protocol. Not yet tried on an FM-1 with another firmware.
+  the update protocol. Tried on 2026-12-27 on the user's FM-1 with V15, V16, Felucca and an update that did not end: the notice names each.
 - A tab that Chrome freezes or discards: settled in the simulator, with the live strudel.cc (`library/tests/live-away.test.ts`).
   The page connects again by itself within a few seconds, its notes are on time, and those it missed are not played. A discarded tab is a new page: Chrome
   loads it with the code of the last evaluation, stopped. Chrome never keeps a page that asked for Web MIDI for its back button, so it is a new page too.
 
 **Stage 6**
-- Our own install page, and resuming an interrupted install. On the simulated FM-1, which runs
-  `fm1-base`'s own update code and loader, all of it works.
-- The way back to V16. The FM-1 checks and stages M-VAVE's real file in the simulator, but M-VAVE's loader does not run there.
+
+Checked on the user's FM-1 on 2026-12-27 ([results](https://github.com/spippoli/strudelino/issues/199)), from Chrome on Linux, with a full copy of the flash compared after each write: installed from V15, V16
+and Felucca, updated from our previous version, with the cable out about half way and the FM-1 on, and left for V15, V16 and, from the Hub's page, Felucca. Found there: an
+install does **not** go on after the FM-1 was switched off, against what `fm1-base` says ([ADR 0009](../adr/0009-install-from-our-own-page.md)). Still open:
+
+- What an FM-1 does when it goes off half-written. It is not to be tried: it may need a board on its USB lines to start again.
+- Whether our firmware should protect itself from that, as ChoralRoot's does with a small program in its first sector.
 - m-bootloader, and the recovery table: safe mode, the calibration, REC at power-on and the download mode after four failed starts
   were read in `fm1-base`'s sources, not tried.
+- The faster way of writing that the page uses on Windows and macOS: simulator only.
 - That no other firmware uses `FM-1_5466`: free on 2026-12-27 among 613. Check again before the first release, with
   `firmware/tools/identity_free.py`.
 - That the Hub skips a release without a `.fwsc`: its rules say so. To be seen after the first ones.

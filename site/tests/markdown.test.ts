@@ -2,7 +2,7 @@
 // How a text becomes a page.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { anchor, anchorsOf, choose, onStrudel, write } from '../markdown.ts';
+import { anchor, anchorsOf, choose, examples, onStrudel, write } from '../markdown.ts';
 
 const none = { firmware: false }, both = { firmware: true, library: '1.2.3' };
 const text = ['a', '{{if nothing}}', 'none', '{{else}}', '{{if library}}', 'v{{LIBRARY}}', '{{else}}', 'no line', '{{end}}', '{{end}}', 'z'].join('\n');
@@ -49,6 +49,15 @@ test('code for Strudel has a link that opens it there', () => {
   const link = /href="https:\/\/strudel\.cc\/#([^"]+)"/.exec(write(`# T\n\n\`\`\`strudel\n${code}\n\`\`\``, '').opening)![1]!;
   assert.equal(Buffer.from(decodeURIComponent(link), 'base64').toString(), `${code}\n`);
   assert.ok(onStrudel(`${code}\n`).endsWith(link));
+});
+
+test('an example is the code of its file, with the line that loads the Library only when there is one', () => {
+  const file = "// @title A <b> @by C\nawait import('https://x/strudelino@{{LIBRARY}}')\n\ns(\"$& bd\").lino()\n", read = (name: string) => (assert.equal(name, 'a-b'), file);
+  const put = (published: typeof none) => choose(examples('# T\n\n{{example a-b}}\n\nz', published, read), published);
+  assert.equal(put(none), '# T\n\n```js\n// @title A <b> @by C\n\ns("$& bd").lino()\n```\n\nz');
+  assert.equal(put(both), `# T\n\n\`\`\`strudel\n${file.replace('{{LIBRARY}}', '1.2.3')}\`\`\`\n\nz`);
+  assert.match(write(put(both), '').opening, />Open in Strudel<span class="unseen">: A &lt;b&gt;<\/span><\/a>/);
+  assert.throws(() => examples('{{example a}}', both, () => 's("bd")'), /no line that loads/);
 });
 
 test('what a page cannot have', () => {

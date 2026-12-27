@@ -12,7 +12,7 @@ import { build } from 'esbuild';
 import { productOf, sha256hex } from '../firmware/fm1-base/web/fm1pkg.js';
 import { pick } from './library.mjs';
 import { dead } from './links.ts';
-import { escape, choose, write } from './markdown.ts';
+import { choose, escape, examples, write } from './markdown.ts';
 import { bootloader, ours } from './src/packages.ts';
 import { versionOf } from './src/found.ts';
 
@@ -23,6 +23,7 @@ import { versionOf } from './src/found.ts';
 const PAGES = [
   { name: 'Start', at: '', from: 'start.md' },
   { name: 'Install', at: 'install/' },
+  { name: 'Examples', at: 'examples/', from: 'examples.md' },
 ];
 /** The Device's screens that the pages show, as /screens/NAME.png: the approved ones of the firmware's tests, so they are what the Device draws. */
 const SCREENS = ['four_sliders'];
@@ -86,7 +87,9 @@ for (const page of PAGES) {
   if (page.from) {
     let written;
     try {
-      written = write(choose(readFileSync(`pages/${page.from}`, 'utf8'), { firmware: !!meta, library }), ROOT);
+      const published = { firmware: !!meta, library };
+      const text = examples(readFileSync(`pages/${page.from}`, 'utf8'), published, (name) => readFileSync(`examples/${name}.js`, 'utf8'));
+      written = write(choose(text, published), ROOT);
     } catch (e) {
       throw new Error(`pages/${page.from}: ${e.message}`);
     }
@@ -106,6 +109,7 @@ mkdirSync(`${out}/screens`);
 for (const name of SCREENS) copyFileSync(`../firmware/tests/approved/${name}.png`, `${out}/screens/${name}.png`);
 cpSync(`${BASE}fonts`, `${out}/fonts`, { recursive: true });
 copyFileSync('LICENSE', `${out}/install/LICENSE.txt`);
+copyFileSync('examples/LICENSE', `${out}/examples/LICENSE.txt`);
 copyFileSync('../firmware/fm1-base/LICENSE', `${out}/install/LICENSE-fm1-base.txt`);
 
 // The address for old firmware, which published versions of the Library have (ADR 0009).

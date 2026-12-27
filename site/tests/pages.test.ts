@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Every page in Chrome: with nothing published, with only one of the two, and with both. In light and dark, on a computer and on a phone.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { after, before, describe, test } from 'node:test';
 import { type Browser, chromium, type Page } from 'playwright-core';
@@ -9,7 +9,7 @@ import { asVersion, buildSite, serve } from './site.ts';
 
 const AXE = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 const VERSION = '1.0.0-beta.2';
-const PAGES = [['Start', ''], ['Install', 'install/']] as const;
+const PAGES = [['Start', ''], ['Install', 'install/'], ['Examples', 'examples/']] as const;
 
 let browser: Browser;
 const sites: Record<string, Awaited<ReturnType<typeof serve>>> = {};
@@ -72,6 +72,45 @@ describe('what Start says', () => {
     assert.match(await words(page), /The firmware is not published yet.*strudelino@1\.0\.0-beta\.2/s);
     assert.equal(await page.locator('main a[href*="install"]').count(), 0);
   }));
+});
+
+describe('Examples', { concurrency: 4 }, () => {
+  const folder = new URL('../examples/', import.meta.url);
+  const files = readdirSync(folder).filter((f) => f.endsWith('.js')).map((f) => readFileSync(new URL(f, folder), 'utf8'));
+  const line = `await import('https://cdn.jsdelivr.net/npm/strudelino@${VERSION}')\n`;
+
+  test('each is a file with a title for Strudel, by Strudelino, under CC0, whose text is next to them and on the page', () => on('both', 'examples/', async (page) => {
+    const titles = files.map((code) => /^\/\/ @title (.+) @by Strudelino @license CC0-1\.0\n/.exec(code)?.[1]);
+    assert.ok(titles.length >= 4 && titles.every(Boolean), String(titles));
+    assert.equal(new Set(titles).size, titles.length);
+    const licence = await page.getByRole('link', { name: 'CC0' }).evaluate((a) => (a as HTMLAnchorElement).href);
+    assert.equal(await (await page.request.get(licence)).text(), readFileSync(new URL('LICENSE', folder), 'utf8'));
+  }));
+
+  test('with a version of the Library: every file, with that version and a link that opens it', () => on('both', 'examples/', async (page) => {
+    assert.doesNotMatch(await words(page), /not published/);
+    const shown = await page.locator('.strudel').evaluateAll((all) => all.map((e) => ({ code: `${e.querySelector('code')!.textContent}\n`, link: e.querySelector('a')!.href, name: e.querySelector('a')!.textContent })));
+    for (const { code, link, name } of shown) {
+      assert.equal(Buffer.from(decodeURIComponent(link.split('#')[1]!), 'base64').toString(), code);
+      assert.equal(name, `Open in Strudel: ${/@title (.+) @by/.exec(code)![1]}`);
+    }
+    assert.deepEqual(shown.map(({ code }) => code).sort(), files.map((code) => code.replace('{{LIBRARY}}', VERSION)).sort());
+    assert.ok(shown.every(({ code }) => code.includes(line)));
+  }));
+
+  test('with only the Library: the links, and that the firmware is missing', () => on('library', 'examples/', async (page) => {
+    assert.match(await words(page), /The firmware is not published yet/);
+    assert.equal(await page.getByRole('link', { name: 'Open in Strudel' }).count(), files.length);
+    assert.equal(await page.locator('main a[href*="install"]').count(), 0);
+  }));
+
+  for (const site of ['nothing', 'firmware'])
+    test(`with no Library, ${site} published: the same code without the line that would not work, and why there is no link`, () => on(site, 'examples/', async (page) => {
+      assert.match(await words(page), /There are no links to open them yet.*is not published/s);
+      assert.doesNotMatch(await page.content(), /await import|jsdelivr|strudel\.cc\/#/);
+      const shown = await page.locator('pre code').allTextContents();
+      assert.deepEqual(shown.map((code) => `${code}\n`).sort(), files.map((code) => code.replace(/await import.*\n/, '')).sort());
+    }));
 });
 
 describe('every page', { concurrency: 4 }, () => {

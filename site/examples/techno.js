@@ -32,7 +32,7 @@ bass: note(`<
   [~ f1 f1 f1]*4 [[~ f1 f1 f1]!3 [~ g1 g1 g1]]
 >`).s("sawtooth").clip(.8).gain("[0 .55 .65 .8]*4")
   .lpf(slider(300, 100, 2000)) // KNOB 1: from a rumble to a growl
-  .lpq(10).lpenv(1.6).lpd(.12).decay(.25).sustain(.4).release(.03)
+  .lpq(10).lpenv(1.6).lpd(.12).decay(.25).sustain(.4).release(.02)
   .orbit(3).mask("<1!16 0!4 1!12>")
 
 // one chord, and one note of it that moves
@@ -42,7 +42,7 @@ stab: note("<[c4,e4,g4,b4]!6 [c4,e4,g4,a4]!2>")
   .s("supersaw").unison(3).spread(0).clip(1.6).gain(.37)
   .lpf(slider(480, 200, 3000)) // KNOB 2: opens the chord
   .lpq(2.7).lpenv(sine.range(.8, 3).slow(8)).lpd(.29).hpf(180)
-  .decay(.5).sustain(0).release(.25)
+  .decay(.5).sustain(0).release(.15)
   .delay(slider(.7, 0, .9)).delayfb(.6) // KNOB 3: its echoes
   .room(".45:2.9").orbit(2).mask("<0!4 1!28>")
 
@@ -50,10 +50,10 @@ stab: note("<[c4,e4,g4,b4]!6 [c4,e4,g4,a4]!2>")
 acid: note(`<
   [a2 ~ a2 c3 ~ a2 e3 ~ d3 ~ a2 g3 ~ e3 c3 ~]
   [a2 ~ a2 c3 ~ a2 e3 ~ d3 ~ a3 g3 ~ e3 g3 a3]
->`).s("sawtooth").clip(.95).gain(.75).ftype("ladder")
+>`).s("sawtooth").clip(.88).gain(.75).ftype("ladder")
   .lpf(slider(700, 200, 4000)) // KNOB 4: how much it screams
   .lpq(26).lpenv(sine.range(.3, 3.4).slow(32).late(16)).lpd(.25).lps(.4)
-  .hpf(400).decay(.4).sustain(.5).release(.05)
+  .hpf(400).decay(.4).sustain(.5).release(.012)
   .delay(.25).delayfb(.6).orbit(2).mask("<0!8 1!20 0!4>")
 
 all(lino)

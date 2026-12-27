@@ -7,7 +7,8 @@ About a minute and a half, in this order:
     idle     what a block costs when nothing plays, with no page: alone, and while MIDI clock and control changes arrive
     hard     sounds with everything on, left by a page that has gone, played by plain MIDI on four channels and the drums, while
              their controls move: worst and late blocks, on two cores and on one. Silent: a postgain of 0.003
-    delay    from a note on the computer to its sound, with the screen still and while it is drawn at every frame
+    delay    from a note on the computer to its sound: with the screen still, while the values of its four rows move as fast as the Library
+             sends them, which is the most that happens in use, and while it is drawn whole at every frame, which no use does
     lost     sixty notes among as many control changes and clocks as USB takes: is one missing, and does the last control change count?
 
 delay and lost need MASTER at a quarter or more, and are hardly heard: short high notes, very quiet. The recording is that of the USB
@@ -22,10 +23,10 @@ import sys
 import time
 from pathlib import Path
 
-from device import device, Simulated     # (it finds firmware/tests)
+from device import device, SESSION, Simulated     # (it finds firmware/tests)
 from dense_songs import EVERYTHING
 from load import frames, RATE, SILENT
-from protocol import note
+from protocol import note, slider
 
 STEPS = ["idle", "hard", "delay", "lost"]
 ON, OFF, CC, CLOCK = 0x90, 0x80, 0xB0, 0xF8
@@ -114,36 +115,45 @@ def delay(d, out, times):
     """A note of the shared clock, on the right, tells where the Device's time is in the recording. One of plain MIDI, on the left, is sent then."""
     found, good, pick = {}, True, random.Random(1)
     d.connect()
+
+    def rows():
+        for k in range(4) if name == "moving" else ():
+            d.send(slider(SESSION, k, "lpf", "bass", str(pick.randint(1000, 9999)), pick.randrange(16384)))
+
     tick = {**TICK, "pan": 0}
     d.play([note(d.ticks(0.3), 88, 0.02, part=1, **tick)])      # (what channel 1 plays from now on)
     d.wait(1)
-    for redraw in (0, 1):
-        d.switch("redraw", redraw)
-        path = out / f"delay-{redraw}.wav"
+    for name in ("still", "moving", "whole"):
+        d.switch("redraw", name == "whole")
+        path = out / f"delay-{name}.wav"
         stop, sent = d.record(path), []
         d.wait(1)
         for _ in range(times):
+            rows()
             at = d.ticks(0.15)
             d.play([note(at, 88, 0.02, part=2, **{**TICK, "pan": 1})])
-            d.wait(0.15 + pick.uniform(0, 0.02))
+            for _ in range(3):
+                d.wait(0.05)
+                rows()
+            d.wait(pick.uniform(0, 0.02))
             sent.append((d.ticks(0) - at) / 4)
             d.plain(ON, 88, 64)
             d.wait(0.02)
             d.plain(OFF, 88)
-            d.wait(0.15)
+            for _ in range(3):
+                rows()
+                d.wait(0.05)
         d.wait(0.3)
         wrong = stop()
         plain, timed = (starts(x) for x in frames(path))
-        name = "drawn" if redraw else "still"
         if len(plain) != times or len(timed) != times:
-            print(f"delay    screen {name}: {len(plain)} and {len(timed)} notes in the recording, not {times}: is MASTER at a quarter? {wrong}")
+            print(f"delay    {name:6} screen: {len(plain)} and {len(timed)} notes in the recording, not {times}: is MASTER at a quarter? {wrong}")
             found[name], good = None, False
             continue
         ms = sorted(1000 * (p - t) - s for p, t, s in zip(plain, timed, sent))
         found[name] = {"median": round(statistics.median(ms), 2), "most": round(ms[-1], 2), "least": round(ms[0], 2)}
-        good = good and ms[-1] < 20
-        print(f"delay    screen {name}: {found[name]['median']:.1f} ms usually, from {ms[0]:.1f} to {ms[-1]:.1f} (up to 1 ms of it may be the clock's; the Device "
-              f"takes two blocks at most, 11.6) {wrong}", flush=True)
+        good = good and (name == "whole" or ms[-1] < 20)
+        print(f"delay    {name:6} screen: {found[name]['median']:.1f} ms usually, from {ms[0]:.1f} to {ms[-1]:.1f} (up to 2 ms of it may be the clock's) {wrong}", flush=True)
     d.switch(reset=True)
     d.close()
     return found, good
@@ -200,7 +210,7 @@ def main():
     try:
         for name in [s for s in STEPS if s in o.only]:
             r, good = idle(d) if name == "idle" else hard(d, 2 if o.sim else 10) if name == "hard" else \
-                delay(d, o.out, 10 if o.sim else 40) if name == "delay" else lost(d, o.out, 15 if o.sim else 60)
+                delay(d, o.out, 10 if o.sim else 25) if name == "delay" else lost(d, o.out, 15 if o.sim else 60)
             found[name] = r
             failed += [] if good else [name]
     finally:

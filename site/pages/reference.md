@@ -636,7 +636,7 @@ A pattern that ends with `.lino()` plays on the FM-1 instead of the browser. It 
 note("a1 a1 c2 g1").s("sawtooth").lino()
 ```
 
-A Block is one pattern of your code, as a line that begins with `$:` or `bass:`.
+A Block is one pattern of your code, as a line that begins with `$:` or `bass:`. Once one pattern has such a label, Strudel plays only those that have one, in the browser too.
 
 ### A whole song: `all(lino)`
 

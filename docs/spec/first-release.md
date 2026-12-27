@@ -369,7 +369,11 @@ when the cable was pulled, and after a real suspend the notes were out of time f
   loads it with the code of the last evaluation, stopped. Chrome never keeps a page that asked for Web MIDI for its back button, so it is a new page too.
 
 **Stage 6**
-- Our own install page, resuming an interrupted install, and whether the Hub resumes ours.
+- Our own install page, resuming an interrupted install, and whether the Hub resumes ours. On the simulated FM-1, which runs
+  `fm1-base`'s own update code and loader, all of it works.
+- The way back to V16. The FM-1 checks and stages M-VAVE's real file in the simulator, but M-VAVE's loader does not run there.
+- m-bootloader, and the recovery table: safe mode, the calibration, REC at power-on and the download mode after four failed starts
+  were read in `fm1-base`'s sources, not tried.
 - That no other firmware uses `FM-1_5466`: check again before the first release.
 - That the Hub skips a release without a `.fwsc`.
 - A beta of 1.1.0 would report the same identity as the final 1.1.0.

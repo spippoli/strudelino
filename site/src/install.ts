@@ -1,18 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The page that installs and updates the firmware (docs/adr/0009-install-from-our-own-page.md). It says what the FM-1 runs before
+// The page that installs, updates and leaves the firmware (docs/adr/0009-install-from-our-own-page.md). It says what the FM-1 runs before
 // anything is written, and one button goes on from wherever it is, also from an install that stopped.
 import { type Phase, Device, Stopped } from './device.ts';
-import { type Found, offer, versionOf } from './found.ts';
-import { type Meta, ours, type Package } from './packages.ts';
+import { type Found, offer, takesOfficial, versionOf } from './found.ts';
+import { bootloader, type Meta, official, ours, type Package } from './packages.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const status = $('status'), alert = $('alert'), care = $('care'), bar = $<HTMLProgressElement>('bar');
 const go = $<HTMLButtonElement>('go'), consent = $('consent'), kept = $<HTMLInputElement>('kept');
+const bootOption = $('boot-option'), bootTick = $<HTMLInputElement>('boot');
+const officialGo = $<HTMLButtonElement>('official-go'), officialKept = $<HTMLInputElement>('official-kept'), officialFile = $<HTMLInputElement>('official');
 
-const meta = JSON.parse($('package').textContent!) as Meta | null;
+const read = (id: string) => JSON.parse($(id).textContent!) as Meta | null;
+const meta = read('package');
 const version = meta ? versionOf(meta.product) : undefined;
 
-let pkg: Package | undefined; // read and checked
+let pkg: Package | undefined; // read and checked, as the two that follow
+let boot: Package | undefined;
+let stock: Package | undefined; // M-VAVE's
 let device: Device | undefined; // once the browser gives MIDI
 let found: Found = { kind: 'none' };
 let busy: 'looking' | 'writing' | undefined;
@@ -36,6 +41,7 @@ const FAILED: Record<string, string> = {
   noreturn: 'The firmware is written, but the FM-1 did not come back. Switch it off and on.',
   foreign: "The FM-1 is in the middle of an update of M-VAVE's own firmware, so nothing was written.",
   open: "FM1 Open only takes M-VAVE's own packages, so nothing was written.",
+  bootrefused: 'Strudelino is installed, but m-bootloader could not be written. Nothing else changed.',
   badreq: 'The FM-1 asked for something that the package does not have.',
 };
 
@@ -59,6 +65,13 @@ function draw() {
   const writes = Boolean(device && now.button);
   consent.hidden = !(writes && now.asks) || busy === 'writing';
   go.disabled = Boolean(busy) || (writes && (!pkg || (Boolean(now.asks) && !kept.checked)));
+  bootOption.hidden = !(writes && pkg && boot) || busy === 'writing';
+  const clears = found.kind === 'other';
+  $('official-consent').hidden = !(stock && clears) || busy === 'writing';
+  $('official-after').hidden = found.kind !== 'stopped';
+  officialGo.disabled = Boolean(busy) || !stock || !device || !takesOfficial(found) || (clears && !officialKept.checked);
+  officialGo.textContent = stock ? `Install the official firmware (V${Number(stock.product.slice(5))})` : 'Install the official firmware';
+  officialFile.disabled = busy === 'writing';
   care.hidden = bar.hidden = busy !== 'writing';
 }
 
@@ -70,7 +83,7 @@ async function look() {
   try {
     const before = JSON.stringify(found);
     found = await device.look();
-    if (JSON.stringify(found) !== before) kept.checked = false; // (what was said of one FM-1 does not hold for another)
+    if (JSON.stringify(found) !== before) kept.checked = officialKept.checked = false; // (what was said of one FM-1 does not hold for another)
   } catch (e) {
     found = { kind: 'none' };
     log(String(e));
@@ -141,15 +154,15 @@ const PHASES: Record<Phase, string> = {
   restarting: 'The FM-1 gets ready to be written',
   writing: 'Writing',
   'coming back': 'The FM-1 starts again',
+  bootloader: 'Writing m-bootloader',
 };
 
-async function write(what: Package) {
-  if (!device || busy) return;
+async function write(what: Package, thenBoot?: Package) {
+  if (!device || busy || (what !== pkg && !takesOfficial(found))) return;
   // Another FM-1 may be there by now, or the same one with something else on it.
-  const before = JSON.stringify(found), ticked = kept.checked;
+  const before = JSON.stringify(found);
   await look();
   if (JSON.stringify(found) !== before) return complain('What is connected has changed. Look at it, then press the button again.');
-  kept.checked = ticked;
   complain('');
   busy = 'writing';
   let said = '', saidAt = -10;
@@ -162,32 +175,62 @@ async function write(what: Package) {
   };
   progress('checking', 0);
   draw();
-  let trouble: string | undefined;
+  $('screen').scrollIntoView({ block: 'nearest' });
+  let trouble: unknown;
   try {
-    await device.write(what, found.kind === 'stopped' || found.kind === 'foreign', progress);
+    await device.write(what, found.kind === 'stopped' || found.kind === 'foreign', progress, thenBoot);
   } catch (e) {
-    trouble = why(e);
+    trouble = e;
   }
   busy = undefined;
-  kept.checked = false;
+  kept.checked = officialKept.checked = bootTick.checked = false;
   await look(); // what the page says at the end is what the FM-1 answers
-  if (trouble && !(found.kind === 'ours' && found.version && found.version === version)) complain(trouble);
-  else say(`Done. ${offer(found, version).says.replace(' That is the version on this page.', '')}`);
+  const runs = found.kind === 'ours' || found.kind === 'official' ? found.id : undefined;
+  // Once its loader has started, an FM-1 runs a firmware again only when all of it is written. So one that came back late is done too.
+  const late = trouble instanceof Stopped && trouble.written && trouble.code !== 'bootrefused' && runs === what.product;
+  if (trouble && !late) complain(why(trouble));
+  else say(`Done. ${runs ? offer(found, version).says.replace(' That is the version on this page.', '') : ''}`.trim());
 }
 
 go.addEventListener('click', async () => {
   if (!device) {
     if (await open()) await look();
-  } else if (offer(found, version).button && pkg) await write(pkg);
+  } else if (offer(found, version).button && pkg) await write(pkg, bootTick.checked ? boot : undefined);
   else {
     complain('');
     await look();
   }
 });
+officialGo.addEventListener('click', () => stock && void write(stock));
+officialFile.addEventListener('change', async () => {
+  const file = officialFile.files?.[0], out = $('official-status');
+  stock = undefined;
+  out.textContent = '';
+  draw();
+  if (!file) return;
+  try {
+    const checked = await official(new Uint8Array(await file.arrayBuffer()));
+    if (officialFile.files?.[0] !== file) return; // (another was chosen meanwhile)
+    stock = checked;
+    out.className = '';
+    out.textContent = `This is M-VAVE's V${Number(stock.product.slice(5))}, unchanged.`;
+  } catch (e) {
+    out.className = 'bad';
+    out.textContent = (e as Error).message;
+  }
+  draw();
+});
 kept.addEventListener('change', draw);
+officialKept.addEventListener('change', draw);
 window.addEventListener('beforeunload', (e) => {
   if (busy === 'writing') e.preventDefault();
 });
+
+async function load(what: Meta) {
+  const response = await fetch(what.file);
+  if (!response.ok) throw new Error(`the server answers ${response.status}`);
+  return new Uint8Array(await response.arrayBuffer());
+}
 
 async function start() {
   if (!navigator.requestMIDIAccess) {
@@ -198,12 +241,13 @@ async function start() {
   draw();
   if (meta) {
     try {
-      const response = await fetch(meta.file);
-      if (!response.ok) throw new Error(`the server answers ${response.status}`);
-      pkg = await ours(new Uint8Array(await response.arrayBuffer()), meta);
+      pkg = await ours(await load(meta), meta);
     } catch (e) {
       complain(`The firmware could not be loaded: ${(e as Error).message}. Reload the page.`);
     }
+    draw();
+    const bootMeta = read('bootloader')!;
+    boot = await load(bootMeta).then((raw) => bootloader(raw, bootMeta)).catch((e) => void log(`m-bootloader: ${e.message}`)); // (without it, no option)
     draw();
   }
   const allowed = await navigator.permissions.query({ name: 'midi', sysex: true } as unknown as PermissionDescriptor).catch(() => undefined);

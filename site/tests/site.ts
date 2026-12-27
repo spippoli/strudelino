@@ -2,11 +2,13 @@
 // The built site on a local address, in Chrome, with a simulated FM-1 on its Web MIDI. The packages are the firmware's own, with the versions that
 // the tests need.
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Browser, Page } from 'playwright-core';
+import { STOCK_FILES } from '../../firmware/fm1-base/web/fm1pkg.js';
 import { FM1, type Start } from './fm1.ts';
 export { serve } from '../serve.ts';
 
@@ -23,6 +25,26 @@ export function asVersion(product: string, changed = 0): { file: string; raw: Ui
   const file = join(DIR, `${product}.fwsc`);
   execFileSync(`${FIRMWARE}fm1-base/.venv/bin/python`, [here('make_package.py'), `${FIRMWARE}build/strudelino.fwsc`, product, String(changed), file]);
   return { file, raw: new Uint8Array(readFileSync(file)) };
+}
+
+/**
+ * A file that passes for M-VAVE's V16: our package under its name. `pin` makes a page take it, as it takes the real one by its size and SHA-256. With
+ * STOCK=~/Downloads/FM-1.fwsc the tests use the real file, on the page as it is.
+ */
+export const official: { raw: Uint8Array; pin: (page: Page) => Promise<void> } = process.env.STOCK
+  ? { raw: new Uint8Array(readFileSync(process.env.STOCK)), pin: async () => {} }
+  : pretend();
+function pretend() {
+  const { raw } = asVersion('FM-1_016', 5);
+  const { size, sha256 } = STOCK_FILES['FM-1_016'], ours = createHash('sha256').update(raw).digest('hex');
+  return {
+    raw,
+    pin: async (page: Page) => void (await page.route('**/install.js', async (route) => {
+      const response = await route.fetch(), body = await response.text();
+      if (!body.includes(sha256) || !body.includes(String(size))) throw new Error('the page does not have the SHA-256 of V16');
+      await route.fulfill({ response, body: body.replace(sha256, ours).replace(String(size), String(raw.length)) });
+    })),
+  };
 }
 
 /** Builds the site with this package, or without. Gives its folder. */
@@ -45,16 +67,17 @@ export async function open(browser: Browser, address: string, start: Start, pack
   const fm1 = new FM1(start, packages);
   await page.addInitScript((yes) => ((globalThis as any).fm1allowed = yes), allowed);
   await fm1.connect(page);
+  await official.pin(page);
   await page.goto(`${address}install/`);
   if (plugged) await fm1.plug();
-  return { page, fm1, errors, asked, ...reader(page), close: async () => { await fm1.unplug(); await context.close(); } };
+  return { page, fm1, errors, asked, ...reader(page, fm1), close: async () => { await fm1.unplug(); await context.close(); } };
 }
 
-export function reader(page: Page) {
+export function reader(page: Page, fm1?: FM1) {
   const status = () => page.locator('#status').textContent();
   const wait = (id: string, text: RegExp, timeout: number) =>
     page.waitForFunction(([at, source]) => new RegExp(source!).test(document.getElementById(at!)!.textContent!), [id, text.source], { timeout, polling: 50 })
-      .catch(async () => { throw new Error(`"${text.source}" did not come. The page says "${await status()}" and "${await page.locator('#alert').textContent()}"\n${await page.locator('#log').textContent()}`); });
+      .catch(async () => { throw new Error(`"${text.source}" did not come. The page says "${await status()}" and "${await page.locator('#alert').textContent()}"\n${await page.locator('#log').textContent()}\n${fm1?.log ?? ''}`); });
   return {
     status,
     alert: () => page.locator('#alert').textContent(),
@@ -64,5 +87,7 @@ export function reader(page: Page) {
     /** Presses the button when it says this. */
     press: (name: RegExp) => page.getByRole('button', { name, disabled: false }).click({ timeout: 15_000 }),
     tick: () => page.getByLabel('I have a backup, or nothing to keep').check(),
+    choose: (raw: Uint8Array) => page.getByLabel('Choose the file you downloaded').setInputFiles({ name: 'FM-1.fwsc', mimeType: 'application/octet-stream', buffer: Buffer.from(raw) }),
+    file: page.locator('#official-status'),
   };
 }

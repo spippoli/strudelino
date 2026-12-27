@@ -5,12 +5,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
-<title>Install Strudelino on the FM-1</title>
+<title>Install Strudelino on the FM-1, or leave it</title>
 <meta name="description" content="Install and update the Strudelino firmware for the M-VAVE FM-1, from the browser.">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="../fonts/fonts.css">
 <link rel="stylesheet" href="style.css">
 <script type="application/json" id="package">{{PACKAGE}}</script>
+<script type="application/json" id="bootloader">{{BOOTLOADER}}</script>
 <script type="module" src="install.js"></script>
 </head>
 <body>
@@ -37,6 +38,15 @@
 
     <p id="actions"><button type="button" id="go">Find my FM-1</button></p>
 
+    <details id="boot-option" hidden>
+      <summary>Also install m-bootloader (optional)</summary>
+      <p><a href="https://github.com/jvitkauskas/m-bootloader" target="_blank" rel="noopener">m-bootloader</a> replaces the small program that starts the FM-1. With it, REC held while
+        switching on always opens the download mode, and PLAY a recovery menu, even when no firmware starts.</p>
+      <p><strong>The risk:</strong> it writes the part of the memory that a normal install never touches. If the power goes in that moment, the FM-1 may not start again, and this page
+        cannot repair it. You do not need it to use Strudelino.</p>
+      <p class="tick"><input type="checkbox" id="boot"> <label for="boot">Install m-bootloader after Strudelino</label></p>
+    </details>
+
     <div id="ports" hidden>
       <h3>Is it under another name?</h3>
       <p>Only the ports with a name that an FM-1 usually has were asked. If yours is one of these, try it.</p>
@@ -51,9 +61,48 @@
       <pre id="log" tabindex="0" aria-label="Details of the installation"></pre>
     </details>
   </section>
+
+  <section aria-labelledby="leave-title" id="leave">
+    <h2 id="leave-title">Go back to the official firmware</h2>
+    <ol>
+      <li><a href="https://www.m-vave.com/download" target="_blank" rel="noopener">Download M-VAVE's firmware for the FM-1</a>: it is under PC Firmware, and the file is called <code>FM-1.fwsc</code>.</li>
+      <li><label for="official">Choose the file you downloaded:</label><br><input type="file" id="official" accept=".fwsc">
+        <p id="official-status" role="status"></p></li>
+      <li>Find your FM-1 with the button above, if you have not yet. Then press this one:
+        <p id="official-consent" class="tick" hidden><input type="checkbox" id="official-kept"> <label for="official-kept">I have a backup of what the FM-1 holds, or nothing to keep</label></p>
+        <p id="official-after" hidden>An installation on your FM-1 did not end. <strong>Finish it first</strong>, with the button at the top. Then you can go back to the official firmware.</p>
+        <p><button type="button" id="official-go" disabled>Install the official firmware</button></p></li>
+    </ol>
+    <p><a href="https://thefirmwarehub.com/#official" target="_blank" rel="noopener">The Firmware Hub</a> does it in one click, with V15. It installs the other firmwares for the FM-1 too, over Strudelino as over any other.</p>
+  </section>
+
+  <section aria-labelledby="wrong-title" id="wrong">
+    <h2 id="wrong-title">If something goes wrong</h2>
+    <p>Find what you see, from the top.</p>
+    <table>
+      <thead><tr><th scope="col">What you see</th><th scope="col">What to do</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">The installation stopped, or the FM-1 says <b>UPDATING</b> or <b>USB LOST</b></th>
+          <td>Do not switch it off. Plug the cable in again and press the button at the top: it goes on from there. If the FM-1 went off, switch it on: it waits for the rest.</td></tr>
+        <tr><th scope="row">This page says that the FM-1 is in an update of <b>M-VAVE's own firmware</b></th>
+          <td>Choose M-VAVE's file above, and press "Install the official firmware". After that you can install Strudelino.</td></tr>
+        <tr><th scope="row"><b>STRUDELINO SAFE MODE</b></th>
+          <td>It failed to start twice. Press PLAY to try again. If it comes back, connect the cable and install it again, or go back to the official firmware: both work from there.</td></tr>
+        <tr><th scope="row"><b>HARDWARE CALIBRATION</b></th>
+          <td>OCT− and OCT+ were held while switching on. Do not touch anything for 30 seconds: it leaves everything as it was.</td></tr>
+        <tr><th scope="row">It does not start, or this page does not find it</th>
+          <td>Try another cable, and charge it. Then hold <b>REC</b> while you switch it on: it goes to its download mode, and <a href="https://jvitkauskas.github.io/m-apps/flasher/" target="_blank" rel="noopener">M-Flasher</a> can write a firmware there. After four starts that fail, it goes there by itself.</td></tr>
+        <tr><th scope="row">The computer shows a USB disk called <b>WL82 UBOOT1.00</b></th>
+          <td>That is the download mode. Do not format the disk. Use M-Flasher.</td></tr>
+        <tr><th scope="row">Nothing at all on USB, also with REC</th>
+          <td>Follow <a href="https://thefirmwarehub.com/tools/rescue/" target="_blank" rel="noopener">the rescue guide of The Firmware Hub</a>.</td></tr>
+      </tbody>
+    </table>
+    <p><strong>The key is REC, not OCT−.</strong> General advice for the FM-1 says to hold OCT− while switching on. With Strudelino that does nothing, and OCT− together with OCT+ opens the calibration.</p>
+  </section>
 </main>
 <footer>
-  <p>Built with the update code of <a href="https://github.com/charlesvestal/fm1-base">fm1-base</a> by Charles Vestal, Leo Kuroshita (Hügelton Instruments), Chris Farrell and others, MPL-2.0. This page: AGPL-3.0-or-later. The firmware: GPL-3.0-or-later, without warranty. Font: Barlow Semi Condensed, SIL OFL 1.1.
+  <p>Built with the update code of <a href="https://github.com/charlesvestal/fm1-base">fm1-base</a> by Charles Vestal, Leo Kuroshita (Hügelton Instruments), Chris Farrell and others, MPL-2.0. This page: AGPL-3.0-or-later. The firmware: GPL-3.0-or-later, without warranty. m-bootloader: Julius Vitkauskas, MIT. Font: Barlow Semi Condensed, SIL OFL 1.1.
     <a href="https://github.com/spippoli/strudelino">Source</a>. M-VAVE and FM-1 are trademarks of their owners.</p>
 </footer>
 </body>

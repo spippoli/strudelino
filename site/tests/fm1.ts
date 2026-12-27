@@ -2,6 +2,9 @@
 // An FM-1 to install on, without an FM-1: its flash is a file, and fm1-base's own update code and update loader run on it as programs of this
 // computer (fm1.c, and bsp/tests/ldr_pipe.c). Pulling the cable or switching it off stops the program wherever it is, and the flash keeps what
 // was written until then, as on the real one.
+//
+// Two loaders cannot run here, as they come as code for the FM-1's processor: M-VAVE's own, that its packages bring, and m-bootloader's writer. For the
+// first, fm1-base's stands in, under M-VAVE's name and without its fast way. For the second, a mark in the boot area.
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,8 +18,8 @@ const BASE = here('../../firmware/fm1-base/');
 const DIR = mkdtempSync(join(tmpdir(), 'strudelino-fm1-'));
 process.on('exit', () => rmSync(DIR, { recursive: true, force: true }));
 
-/** Where the loader writes the firmware (bsp/loader/ldr_core.c). */
-const APP = [0x4000, 0x93000] as const;
+/** Where a package's firmware starts. It goes on to the end of its flash image: 0x93000 for ours, 0xA9000 for M-VAVE's V16. */
+const APP = 0x4000;
 /** The first bytes of the staged loader and of the record that starts it (bsp/chip/ota.c). */
 const LOADER = 0xe0000, RECORD = 0xe4f00;
 
@@ -25,15 +28,26 @@ function compile(name: string, source: string, flags: string[]) {
   if (!existsSync(program)) execFileSync('cc', ['-std=c11', '-D_DEFAULT_SOURCE', '-O1', '-w', '-I', `${BASE}bsp/chip`, ...flags, source, '-o', program]);
   return program;
 }
-const loader = () => compile('loader', `${BASE}bsp/tests/ldr_pipe.c`, ['-DLDR_FAST_CHUNK=4096u', '-DOTA_FRAME_MAX=4200u']);
+const PIPE = `${BASE}bsp/tests/ldr_pipe.c`;
+const loader = () => compile('loader', PIPE, ['-DLDR_FAST_CHUNK=4096u', '-DOTA_FRAME_MAX=4200u']);
+function theirLoader(raw: Uint8Array) {
+  const source = join(DIR, 'their-loader.c'), text = readFileSync(PIPE, 'utf8').replace('"ota-FM-1_900"', '"ota-FM-1_016"').replaceAll('"../', `"${BASE}bsp/`)
+    .replaceAll('0x97000u', 'FL_APP_END'); // (it writes all of its own firmware)
+  writeFileSync(source, text);
+  return compile('their-loader', source, [`-DFL_APP_END=${part(raw, 0).length}u`]);
+}
 const running = (id: string) => compile(id, here('fm1.c'), [`-DFELUCCA_ID="${id}"`]);
 
-const flashOf = (raw: Uint8Array) => {
+/** A file of a package: 0 is its flash image, 100 its loader. */
+function part(raw: Uint8Array, type: 0 | 100): Uint8Array {
   const image: Uint8Array = logicalImage(raw);
-  const { off, len } = (ufwEntries(image) as Record<number, { off: number; len: number }>)[0]!;
+  const { off, len } = (ufwEntries(image) as Record<number, { off: number; len: number }>)[type]!;
   return image.subarray(off, off + len);
-};
+}
+const same = (a: Uint8Array, b: Uint8Array) => Buffer.compare(a, b) === 0;
+const BOOTLOADER = new Uint8Array(readFileSync(`${BASE}web/m-bootloader/fm1-uboot-2.4.fwsc`));
 
+const OFFICIAL = /^FM-1_0\d\d$/;
 let made = 0;
 
 export interface Start {
@@ -64,8 +78,12 @@ export class FM1 {
     this.start = start;
     this.packages = packages;
     execFileSync(loader(), ['init', this.flash, `${this.flash}.image`]);
-    const bytes = readFileSync(this.flash);
-    bytes.fill(0xff, LOADER, LOADER + 0x5000); // (init leaves an update that waits)
+    this.clear(); // (init leaves an update that waits)
+  }
+
+  private clear() {
+    const { bytes } = this;
+    bytes.fill(0xff, LOADER, LOADER + 0x5000);
     writeFileSync(this.flash, bytes);
   }
 
@@ -75,7 +93,19 @@ export class FM1 {
 
   /** The firmware in the flash is this package's, byte for byte. */
   has(raw: Uint8Array) {
-    return Buffer.compare(this.bytes.subarray(...APP), Buffer.from(flashOf(raw).subarray(...APP))) === 0;
+    const image = part(raw, 0);
+    return same(this.bytes.subarray(APP, image.length), image.subarray(APP));
+  }
+
+  /** what its programs say of each session (0 or 10: it ended well) */
+  log = '';
+
+  /** m-bootloader was written, by its own writer. */
+  bootloader = false;
+
+  private staged(raw: Uint8Array) {
+    const code = part(raw, 100);
+    return same(this.bytes.subarray(LOADER + 32, LOADER + code.length), code.subarray(32)); // (ota.c writes a head of its own)
   }
 
   /** An update waits: at power-on the update loader starts, not the firmware. */
@@ -85,11 +115,17 @@ export class FM1 {
   }
 
   /** What it runs when it is switched on. */
-  private runs(): Start & { loader: boolean } {
-    if (this.waits) return { id: 'ota-FM-1_900', port: 'Felucca Update', loader: true };
+  private runs(): Start & { loader?: () => string } {
+    if (this.waits) {
+      const theirs = this.packages.find((p) => OFFICIAL.test(productOf(p)) && this.staged(p));
+      return theirs ? { id: 'ota-FM-1_016', port: 'FM-1', loader: () => theirLoader(theirs) } : { id: 'ota-FM-1_900', port: 'Felucca Update', loader };
+    }
     const raw = this.packages.find((p) => this.has(p));
-    if (raw) this.start = { id: productOf(raw), port: 'Strudelino FM-1' };
-    return { ...this.start, loader: false };
+    if (raw) {
+      const id = productOf(raw);
+      this.start = OFFICIAL.test(id) ? { id, port: 'FM-1', plain: true } : { id, port: 'Strudelino FM-1' };
+    }
+    return this.start;
   }
 
   /** It gets a page to be connected to. Before the page opens. */
@@ -113,12 +149,17 @@ export class FM1 {
   /** The cable goes in, with the FM-1 on. */
   async plug() {
     this.plugged = true;
+    if (this.waits && this.staged(BOOTLOADER)) {
+      this.bootloader = true;
+      this.clear();
+    }
     const { id, plain, loader: updating } = this.runs();
     this.starts.push(id);
     const program = updating
-      ? spawn(loader(), ['run', this.flash], { env: { ...process.env, LDR_PIPE_TRY_MS: '3000' } })
+      ? spawn(updating(), ['run', this.flash], { env: { ...process.env, LDR_PIPE_TRY_MS: '3000' } })
       : spawn(running(id), [this.flash, ...(plain ? ['plain'] : [])]);
     this.program = program;
+    program.stderr!.on('data', (text) => (this.log += text));
     let message: number[] = [], count = 0;
     program.stdin!.on('error', () => {});
     program.stdout!.on('data', (data: Buffer) => {

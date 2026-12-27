@@ -69,7 +69,7 @@ A page internal that the Library starts to use goes in `NEEDS`, in `src/load.ts`
 
 ### Install page, in `site/`
 
-The page that installs and updates the firmware (`docs/adr/0009-install-from-our-own-page.md`), on `fm1-base`'s update code (`web/fm1ota.js`), unmodified.
+The page that installs, updates and leaves the firmware (`docs/adr/0009-install-from-our-own-page.md`), on `fm1-base`'s update code (`web/fm1ota.js`), unmodified.
 Not published yet.
 
 - `npm ci`: once per clone or worktree. Needs Node 24 or later.
@@ -77,6 +77,7 @@ Not published yet.
 - `npm run build -- --package FILE.fwsc`: builds `dist/`, with the package that the page installs. Without one, the page offers no install.
 - `npm run serve`: the built page at `http://127.0.0.1:8000/install/`. **It can write to a real FM-1 that is connected**, once its button is pressed.
 - `npm test`: the page in Chrome, on a simulated FM-1. Needs `make setup package` in `firmware/`, and a C compiler.
+  `STOCK=~/Downloads/FM-1.fwsc` uses M-VAVE's real V16 instead of a stand-in: never commit that file.
 
 `tests/fm1.ts` is that FM-1: `fm1-base`'s own update code and update loader, compiled for the computer, on a file that is its flash. A cable that comes
 out stops them wherever they are.

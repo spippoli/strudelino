@@ -6,7 +6,7 @@ import { ufwEntries } from '../../firmware/fm1-base/web/fm1pkg.js';
 import { type Found, type Identity, whatRuns } from './found.ts';
 import type { Package } from './packages.ts';
 
-export type Phase = 'checking' | 'restarting' | 'writing' | 'coming back';
+export type Phase = 'checking' | 'restarting' | 'writing' | 'coming back' | 'bootloader';
 
 /** An install that did not end. `code` is fm1-base's (web/fm1ota.js), `written` tells whether the FM-1 was touched. */
 export class Stopped extends Error {
@@ -115,12 +115,12 @@ export class Device {
   }
 
   /**
-   * Writes a package, and waits until the FM-1 answers with its identity. `resume`: the FM-1 is already in its update loader.
-   * Gives the identity the FM-1 came back with. Throws Stopped.
+   * Writes a package, and waits until the FM-1 answers with its identity. `resume`: the FM-1 is already in its update loader. `boot`: m-bootloader,
+   * written by the new firmware once it runs. Throws Stopped.
    */
-  async write(pkg: Package, resume: boolean, progress: (phase: Phase, percent: number) => void): Promise<string> {
+  async write(pkg: Package, resume: boolean, progress: (phase: Phase, percent: number) => void, boot?: Package): Promise<void> {
     const up = this.updater();
-    let phase: Phase = 'checking', back = pkg.product;
+    let phase: Phase = 'checking';
     // The bar follows the bytes that the FM-1 reads, against those that it reads for this package: first the head and the loader, by the running
     // firmware, then everything, by the loader. A loader that knows how to skip what is already there gives its share by itself.
     const { 0: flash, 100: loader } = ufwEntries(pkg.image) as Record<number, { off: number; len: number } | undefined>;
@@ -132,15 +132,21 @@ export class Device {
       if (name === 'loader') phase = 'restarting';
       if (name === 'mode' || name === 'write') phase = 'writing';
       if (name === 'reboot') phase = 'coming back';
-      if (name === 'done') back = String(a);
+      if (name === 'bootstart') phase = 'bootloader';
       if (name === 'verify') at(Math.min(bytes, first));
       else if (name === 'write') at(first + (percent === undefined ? Math.min(bytes, second) : (percent / 100) * second));
-      else progress(phase, phase === 'coming back' ? 99 : (100 * first * Number(phase !== 'checking')) / (first + second));
+      else progress(phase, phase === 'coming back' || phase === 'bootloader' ? 99 : (100 * first * Number(phase !== 'checking')) / (first + second));
     };
     try {
       if (!resume) await up.install(pkg.image, pkg.product, step, pkg.sha256);
       else if (!(await up.resume(pkg.image, step, pkg.product))) throw Object.assign(new Error('the loader stopped'), { code: 'stopped' });
-      return back;
+      if (boot) {
+        try {
+          await up.installBoot(boot.image, pkg.product, step);
+        } catch (e) {
+          throw (e as { code?: string }).code === 'noreturn' ? e : Object.assign(new Error((e as Error).message), { code: 'bootrefused' });
+        }
+      }
     } catch (e) {
       const { code = 'error', detail = '', message = String(e) } = e as { code?: string; detail?: string; message?: string };
       this.log(message);

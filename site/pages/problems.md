@@ -72,8 +72,9 @@ If the key sounds, the FM-1 is fine and the pattern does not reach it:
 1. Press Ctrl+Enter. The light of PLAY is green while Strudel plays, and red when the code has a mistake.
 2. Look for `.lino()` at the end of the Block. Without it, the Block plays in the browser.
 3. Look for a `_` before its name, as in `_bass:`. It is muted: take the `_` away.
-4. Read [the log](#what-the-log-says). It names a sound that the FM-1 does not have.
-5. Look at the sliders: `gain` at 0 or `lpf` at the bottom is silence.
+4. With `all(lino)`, look for `$:` or a name before each pattern. Without one, a pattern plays nowhere.
+5. Read [the log](#what-the-log-says). It names a sound that the FM-1 does not have.
+6. Look at the sliders: `gain` at 0 or `lpf` at the bottom is silence.
 
 ### MIDI permission
 
@@ -113,7 +114,7 @@ await import('https://unpkg.com/strudelino@{{LIBRARY}}')
 
 **`1 note was cut short` in the log is not a fault.** A dense song shows it now and then. The FM-1 had too much to do for a moment, and ended the note that you hear least, so that the sound never breaks up.
 
-If you hear notes go, there are more than fit. Use fewer notes, a shorter `release`, less `unison` or fewer filters. [How many fit](/reference/#how-many-notes-at-once) depends on the sound: from 44 plain ones to 5 rich ones.
+If you hear notes go, there are more than fit. Use fewer notes, a shorter `release`, less `unison` or fewer filters. [How many fit](/reference/#how-many-notes-at-once) depends on the sound: from 44 plain ones to 4 rich ones with drums and echoes.
 
 If much less than that fits, look in the log for `one core`. [The FM-1 then works with half its strength](/reference/#one-core). Switch it off and on.
 
@@ -306,7 +307,7 @@ They need not have the same number. When they do not understand each other, the 
 - **The browser's own sound is not in the USB recording.** [Record the FM-1](#record-the-fm-1).
 - **PLAY needs one click on the page first**, and so does SAVE.
 - **`lino.latencyMs()` is to be removed before you share a pattern.** It is right for one computer. [It is early or late](#it-is-early-or-late).
-- **From 5 to 44 notes at once**, by [what each one uses](/reference/#how-many-notes-at-once).
+- **From about 4 to 44 notes at once**, by [what each one uses](/reference/#how-many-notes-at-once).
 - **Nothing is saved on the FM-1.** Switching it off forgets the sounds. The code has them.
 - **ARP, SEQ and REC do nothing.**
 

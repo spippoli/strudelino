@@ -564,3 +564,66 @@ test('a page that lost the Device to another page does not take it back by itsel
   assert.match(device.notice()!, /Another page has the Device/);
   assert.deepEqual(warned, [`notice: ${device.notice()}`], 'said once');
 });
+
+test('each state gives its reason for the notice in the page, and says when it may be another', async (t) => {
+  let changes = 0;
+  const changed = () => void changes++;
+  const fake = new FakeDevice();
+  const { device } = await start(t, async () => fake.access(), { changed });
+  assert.equal(device.why(), undefined);
+  let before = changes;
+  fake.unplug();
+  assert.deepEqual(device.why(), { cause: 'lost' });
+  assert.ok(changes > before);
+  fake.answers = false;
+  fake.plug();
+  await settle();
+  assert.equal(device.why(), 'looking', 'not known yet');
+  for (let k = 0; k < 4; k++) t.mock.timers.tick(500);
+  assert.deepEqual(device.why(), { cause: 'silent' });
+  before = changes;
+  fake.answers = true;
+  fake.ask(0);
+  assert.equal(device.why(), undefined);
+  assert.ok(changes > before);
+  fake.ask(1111);
+  assert.deepEqual(device.why(), { cause: 'replaced' });
+});
+
+test('versions that do not match give the side to update', async (t) => {
+  const newer = await start(t, async () => new FakeDevice({ major: 9 }).access());
+  assert.deepEqual(newer.device.why(), { cause: 'mismatch', update: 'Library' });
+});
+
+test('a Device that is never there is not one that has gone', async (t) => {
+  const { device } = await start(t, async () => new FakeDevice().access(false));
+  assert.deepEqual(device.why(), { cause: 'absent' });
+});
+
+test('with two Devices the first is used and the log says so, and the one in use stays as the other comes and goes', async (t) => {
+  const port = (name: string) => ({
+    name: 'Strudelino FM-1 ' + name, state: 'connected', sent: 0, addEventListener() {}, removeEventListener() {}, open: async () => {}, send() { this.sent++; },
+  });
+  const [a, b, c] = ['a', 'b', 'c'].map((name) => ({ input: port(name), output: port(name) }));
+  const inputs = new Map<string, object>(), outputs = new Map<string, object>();
+  const plug = (name: string, { input, output }: NonNullable<typeof a>) => (inputs.set(name, input), outputs.set(name, output));
+  plug('b', b!), plug('c', c!);
+  let look = () => {};
+  const midi = async () => ({ inputs, outputs, addEventListener: (_: string, listener: () => void) => (look = listener) }) as unknown as MIDIAccess;
+  const { log } = await start(t, midi);
+  assert.deepEqual(log, ['[lino] 2 Devices are connected: only the first one plays.']);
+  assert.ok(b!.output.sent && !c!.output.sent);
+  const all = [...inputs], out = [...outputs];
+  inputs.clear(), outputs.clear();
+  plug('a', a!); // (Chrome may put it before)
+  for (const [k, v] of all) inputs.set(k, v);
+  for (const [k, v] of out) outputs.set(k, v);
+  look();
+  await settle();
+  assert.equal(a!.output.sent, 0);
+  assert.equal(log.length, 2);
+  b!.input.state = b!.output.state = 'disconnected';
+  look();
+  await settle();
+  assert.ok(a!.output.sent > 0 && !c!.output.sent, 'then the first of the others');
+});

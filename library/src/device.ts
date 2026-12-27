@@ -6,6 +6,7 @@
 import { Clock } from './clock.ts';
 import type { Duck } from './ducks.ts';
 import { Front, type Hands } from './front.ts';
+import type { Why } from './notice.ts';
 import * as protocol from './protocol.ts';
 import { Silence } from './silence.ts';
 
@@ -73,6 +74,8 @@ export interface Options {
    * Device has the key 'notice', as the evaluation gives it.
    */
   warn?: (key: string, message: string) => void;
+  /** Called when `why()` may give something else. */
+  changed?: () => void;
 }
 
 /** A note for the Device: when it starts on the page's clock, in ms, as the page's own sound would. */
@@ -96,6 +99,8 @@ export interface Device {
   readonly state: State;
   /** What the log says at each evaluation that has Blocks with .lino() while no notes can go to the Device. */
   notice(): string | undefined;
+  /** Why the Device is silent, for the notice in the page. undefined: it is not. 'looking': not known yet. */
+  why(): Why | 'looking' | undefined;
   /** Tells the Device that this page is going. */
   goodbye(): void;
   /** A note to play. The notes of one scheduler pass, given one after the other, travel together. */
@@ -138,10 +143,14 @@ export function connect(options: Options): Device {
   const session = options.session ?? 1 + Math.floor(Math.random() * 16383);
   const log = (message: string) => options.log(`[lino] ${message}`);
   let state: State = 'looking';
+  let lost = false; // it was there, and has gone
+  let unheard = false; // connected, but silent for long, while notes go to it
+  let update: Why['update'];
   let mismatch = '';
   let input: MIDIInput | undefined;
   let output: MIDIOutput | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
+  let devices = 0; // how many are plugged in
   let opening = 0; // counts the ports' openings: only the last one says hello
   let saidCores = false;
   let counted: Record<string, number> | undefined; // the Device's counts in the last status
@@ -156,6 +165,13 @@ export function connect(options: Options): Device {
   const rowsAt: number[] = []; // and which of them were slider rows
   const warn = options.warn ?? ((_key: string, message: string) => log(message));
 
+  const become = (next: State) => {
+    if (next === 'connected') lost = false;
+    if (next === state) return;
+    state = next;
+    options.changed?.();
+  };
+
   /** A port that has gone may throw before Chrome says so: what was sent is lost, and statechange follows. */
   const send = (data: Uint8Array) => {
     try {
@@ -166,12 +182,12 @@ export function connect(options: Options): Device {
   const reply = (question: number, arrived: number) => send(protocol.answer(session, question, (now() - arrived) * TICKS_PER_MS));
 
   function sayHello(tries: number) {
-    state = 'looking';
+    become('looking');
     clearTimeout(retry);
     retry = setTimeout(() => {
       if (state !== 'looking') return;
       if (tries < HELLO_RETRIES) sayHello(tries + 1);
-      else state = 'silent';
+      else become('silent');
     }, WELCOME_WAIT_MS);
     send(protocol.hello(session));
   }
@@ -182,8 +198,9 @@ export function connect(options: Options): Device {
     const firmware = w.firmware.every((n) => n === 0) ? 'a development build' : version(w.firmware);
     const theirs = version([w.major, w.minor]);
     if (!protocol.compatible(w)) {
-      const older = protocol.older(w) ? 'the firmware' : 'Strudelino';
-      state = 'mismatch';
+      update = protocol.older(w) ? 'firmware' : 'Library';
+      const older = update === 'firmware' ? 'the firmware' : 'Strudelino';
+      become('mismatch');
       mismatch =
         `The Device speaks protocol ${theirs} (firmware ${firmware}) and Strudelino ${options.version} speaks ` +
         `${version([protocol.MAJOR, protocol.MINOR])}: update ${older}. Patterns with .lino() are silent until then.`;
@@ -193,7 +210,7 @@ export function connect(options: Options): Device {
     let begins = false;
     if (w.session !== session) return; // (a compatible hello always takes the session: not ours, a stale welcome)
     if (state !== 'connected') {
-      state = 'connected';
+      become('connected');
       log(`Connected to the Device: Strudelino FM-1 firmware ${firmware}, protocol ${theirs}, Library ${options.version}.`);
       clock.reset(); // the clock starts again, and so does the count of bundles
       seq = 0;
@@ -223,7 +240,7 @@ export function connect(options: Options): Device {
       return;
     }
     if (state !== 'connected') return;
-    state = 'replaced';
+    become('replaced');
     warn('notice', NOTICES[state]!);
   }
 
@@ -245,6 +262,10 @@ export function connect(options: Options): Device {
     if (!data?.length) return;
     heard = now();
     quiet = undefined;
+    if (unheard) {
+      unheard = false;
+      options.changed?.();
+    }
     if (data[0] !== 0xf0) {
       if (state === 'connected') front.message(data, e.timeStamp);
       return;
@@ -262,11 +283,19 @@ export function connect(options: Options): Device {
    * back as new objects, gets a hello; ports that go leave the page without a Device until they come back.
    */
   function follow(access: MIDIAccess) {
-    const find = <T extends MIDIPort>(ports: ReadonlyMap<string, T>) =>
-      [...ports.values()].find((port) => port.name?.startsWith(PORT_NAME) && (port.state ?? 'connected') === 'connected');
-    const found = { input: find(access.inputs), output: find(access.outputs) };
+    const all = <T extends MIDIPort>(ports: ReadonlyMap<string, T>) =>
+      [...ports.values()].filter((port) => port.name?.startsWith(PORT_NAME) && (port.state ?? 'connected') === 'connected');
+    const inputs = all(access.inputs), outputs = all(access.outputs);
+    // (the one in use stays, whatever else is plugged in)
+    const found = {
+      input: inputs.find((port) => port === input) ?? inputs[0],
+      output: outputs.find((port) => port === output) ?? outputs[0],
+    };
+    const many = Math.min(inputs.length, outputs.length);
+    if (many > 1 && many > devices) log(`${many} Devices are connected: only the first one plays.`);
+    devices = many;
     if (found.input === input && found.output === output) {
-      if (!input && state === 'looking') state = 'absent'; // (none at the start)
+      if (!input && state === 'looking') become('absent'); // (none at the start)
       return; // (also a port opened: no change)
     }
     input?.removeEventListener('midimessage', receive);
@@ -277,18 +306,21 @@ export function connect(options: Options): Device {
     if (!input || !output) {
       input = output = undefined;
       if (state === 'replaced') return;
-      state = 'absent';
-      if (had) warn('notice', NOTICES.absent!);
+      become('absent');
+      if (had) {
+        lost = true;
+        warn('notice', NOTICES.absent!);
+      }
       return;
     }
     input.addEventListener('midimessage', receive);
     if (state === 'replaced') return; // (it listens, so as to answer nothing)
-    state = 'looking';
+    become('looking');
     const mine = ++opening;
     input.open().then(() => {
       if (mine === opening && state === 'looking') sayHello(0);
     }, () => {
-      if (mine === opening) state = 'failed'; // the Device's port could not be opened
+      if (mine === opening) become('failed'); // the Device's port could not be opened
     });
   }
 
@@ -298,7 +330,7 @@ export function connect(options: Options): Device {
       access = await options.midi();
     } catch (e) {
       const name = (e as { name?: string })?.name;
-      state = name === 'NotAllowedError' || name === 'SecurityError' ? 'refused' : name === 'TypeError' ? 'unsupported' : 'failed';
+      become(name === 'NotAllowedError' || name === 'SecurityError' ? 'refused' : name === 'TypeError' ? 'unsupported' : 'failed');
       return;
     }
     access.addEventListener?.('statechange', () => follow(access));
@@ -313,7 +345,12 @@ export function connect(options: Options): Device {
     const t = now();
     if (t - heard < QUIET_MS) return;
     quiet ??= t;
-    if (t - quiet >= 1000) warn('quiet', 'Nothing comes from the Device: patterns with .lino() may be silent until it is heard again.');
+    if (t - quiet < 1000) return;
+    if (!unheard) {
+      unheard = true;
+      options.changed?.();
+    }
+    warn('quiet', 'Nothing comes from the Device: patterns with .lino() may be silent until it is heard again.');
   }
 
   /** Whether a frame may go now: at most `most` in any second, those of all kinds together. */
@@ -370,7 +407,7 @@ export function connect(options: Options): Device {
   }
 
   start().catch(() => {
-    state = 'failed'; // (the Device's ports could not be looked at)
+    become('failed'); // (the Device's ports could not be looked at)
   });
 
   return {
@@ -378,6 +415,11 @@ export function connect(options: Options): Device {
       return state;
     },
     notice: () => (state === 'mismatch' ? mismatch : NOTICES[state]),
+    why: () =>
+      state === 'looking' ? state
+      : state === 'connected' ? (unheard ? { cause: 'quiet' } : undefined)
+      : state === 'mismatch' ? { cause: state, update }
+      : { cause: state === 'absent' && lost ? 'lost' : state },
     goodbye() {
       if (state === 'connected') send(protocol.goodbye(session));
     },

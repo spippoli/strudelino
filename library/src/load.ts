@@ -11,6 +11,7 @@ import { Keys, names, type Source, SOUNDS } from './keys.ts';
 import { Knobs } from './knobs.ts';
 import { MUTE_NEEDS, Mutes, type MutesPage } from './mutes.ts';
 import { isDrum, levels, type Sound, sound } from './notes.ts';
+import { Notice, type NoticePage } from './notice.ts';
 import { Output } from './output.ts';
 import { byHand, type Line, name, Parts, PARTS, type Place } from './parts.ts';
 import { LOOK_EVERY as LOOK_AT_PAGE_EVERY, Player, PLAYER_NEEDS, type PlayerPage, undo } from './player.ts';
@@ -128,13 +129,14 @@ const VERSION = Symbol.for('strudelino.version');
 type Warn = (key: string, message: string) => void;
 
 /** Finds the Device and says hello, through the browser's Web MIDI. */
-function webMidi(page: Page, version: string, warn: Warn, hands: Hands): Device {
+function webMidi(page: Page, version: string, warn: Warn, hands: Hands, changed: () => void): Device {
   const device = connect({
     midi: () => page.navigator!.requestMIDIAccess!({ sysex: true }),
     log: (message) => page.logger(message),
     version,
     warn,
     hands,
+    changed,
   });
   page.addEventListener?.('pagehide', () => device.goodbye());
   return device;
@@ -147,10 +149,11 @@ function webMidi(page: Page, version: string, warn: Warn, hands: Hands): Device 
 export function load(
   global: object,
   version: string,
-  device: (page: Page, warn: Warn, hands: Hands) => Device = (page, warn, hands) => webMidi(page, version, warn, hands),
+  device: (page: Page, warn: Warn, hands: Hands, changed: () => void) => Device = (page, warn, hands, changed) => webMidi(page, version, warn, hands, changed),
 ): boolean {
   const missing = NEEDS.filter((path) => find(global, path) == null);
   if (missing.length) {
+    unable(global);
     throw new Error(
       `[lino] Strudel has changed, and Strudelino ${version} cannot run on it. Missing: ${missing.join(', ')}. ` +
         'Look for a newer version of Strudelino.',
@@ -233,7 +236,16 @@ export function load(
       buttons.connected();
       keys.connected();
     },
-  });
+  }, () => queueMicrotask(() => tell())); // (it may change before `device` returns)
+
+  // The notice in the page, while what plays has something for the Device and the Device is silent.
+  const notice = new Notice(global as NoticePage);
+  let forDevice = false;
+  const tell = () => {
+    const why = found.why();
+    if (why === 'looking' && forDevice) return; // (what it says stays, until it is known)
+    notice.say(forDevice && why !== 'looking' ? why : undefined);
+  };
 
   const buttons = pressButtons(global as PlayerPage & MutesPage, version, (message) => page.logger(`[lino] ${message}`), (state) => found.page(state));
 
@@ -262,6 +274,7 @@ export function load(
     for (let i = 0; i < AHEAD.cycles && (!i || performance.now() - start < AHEAD.ms); i++) {
       for (const { value, context } of queryArc.call(pattern as Pattern, cycle + i, cycle + i + 1)) {
         if (typeof value !== 'object' || !value) continue;
+        forDevice ||= Boolean(context?.lino?.sent || context?.lino?.keys);
         if (context?.lino?.keys) {
           const block = context.lino.block ?? '';
           if (!forKeys.has(block)) forKeys.set(block, { value, context });
@@ -339,7 +352,9 @@ export function load(
       latency = asked;
       effects.evaluated();
       const forKeys = new Map<string, Source>();
+      forDevice = false;
       parts.plan(ahead(pattern, forKeys));
+      tell();
       keys.evaluated([...forKeys.values()]);
       const { onSchedule } = (pattern ?? {}) as Partial<Pattern>;
       return onSchedule ? onSchedule.call(pattern as Pattern, listen, false) : pattern;
@@ -389,6 +404,10 @@ export function load(
   const play = (hap: Hap, seconds: number, cps: number) => {
     if (hap.context?.lino?.keys || (last?.hap === hap && last.seconds === seconds)) return;
     last = { hap, seconds };
+    if (!forDevice) { // (a line that starts later than what is looked ahead)
+      forDevice = true;
+      tell();
+    }
     const notice = found.notice(); // why the notes stay silent
     if (notice) return warn('notice', notice);
     said.delete('notice'); // (the Device is back: if it goes again, the log says so again)
@@ -685,6 +704,19 @@ function follow(repl: Repl, on: {
     if (!started) on.stopped();
     on.toggled();
   };
+}
+
+/** This version cannot run here, so nothing follows what plays: its notice stays while the code names the Library. */
+function unable(global: object) {
+  const notice = new Notice(global as NoticePage);
+  notice.say({ cause: 'strudel' });
+  const looking = setInterval(() => {
+    const code = find(global, 'strudelMirror.code');
+    if (typeof code !== 'string' || code.includes('lino')) return;
+    notice.say(undefined);
+    clearInterval(looking);
+  }, 1000);
+  (looking as { unref?(): void }).unref?.(); // (in Node, for the tests)
 }
 
 function find(from: unknown, path: string): unknown {

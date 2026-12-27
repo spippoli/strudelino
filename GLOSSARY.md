@@ -57,5 +57,6 @@ The Device's clock, in ticks of 0.25 ms since power-on, that questions and timed
 _Avoid_: Timestamp, page time
 
 **Notice**:
-What the Library writes in Strudel's log, once per evaluation, when Blocks with `.lino()` cannot reach the Device.
+The small bar above the code that says why Blocks with `.lino()` cannot reach the Device and what to do, until they can. Strudel's log says it
+too, once per evaluation.
 _Avoid_: Warning, error

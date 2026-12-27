@@ -23,6 +23,8 @@ Needs Node 24 with `npm ci` and `npm run build` in `library/`, `make setup packa
 | `panel.py` | the keys, buttons, encoders, lights and screen, each in turn |
 | `woke.py` | what the time of the notes does when the computer sleeps, from the trace of `strudel.ts hands --trace` |
 | `plain.py` | without the Library: plain MIDI, its delay, what gets lost, and the hardest use |
+| `install.mjs` | nothing by itself: it builds two test versions and serves the install page of each, for stage 6 |
+| `flash.py` | whether a full backup of the FM-1 holds the whole firmware of a package. It reads two files, not the FM-1 |
 | `tell.py` | moves the switches of the package for the checks while Strudel plays, and reads the load |
 
 `load.py`, `phrases.py`, `tell.py`, `listen.py`, `panel.py` and `plain.py` run with `uv run --with mido --with python-rtmidi python`. With `--sim` they talk to the
@@ -40,7 +42,8 @@ repo.
    - the official firmware's package is at hand (V15 or V16 from M-VAVE): `m-flasher firmware FM-1.fwsc`
    - both go through the chip's download mode, which is in its ROM: a firmware that does not start does not stop them
 3. **The package**: `make -C firmware package` fails without the update loader. Its identity starts with `FM-1_5466`.
-4. **The go-ahead**, at that moment, then `m-flasher firmware firmware/build/strudelino.fwsc`.
+4. **The go-ahead**, at that moment, then `m-flasher firmware firmware/build/strudelino.fwsc`. Or from the install page: `npm ci` in `site/`,
+   `node site/build.mjs --package firmware/build/strudelino.fwsc`, then `node site/serve.ts`, and open the address it prints.
 
 ## Stage 1: the first note
 
@@ -208,6 +211,53 @@ A real suspend, in the song of step 5 with MASTER low:
 
 Then, without the FM-1, as after stage 4: the costs go into `firmware/costs.c` if they changed, and the simulator's tests run again. The FM-1 goes
 back to the package without switches: another write, with its own go-ahead.
+
+## Stage 6: the install page
+
+Issue [#199](https://github.com/spippoli/strudelino/issues/199), with the list of what waits for the user. **Not run yet.** The writes of steps 1 to 5 and 7 were tried on
+the simulated FM-1 only, with these packages and M-VAVE's real V15 and V16. Their loader was a stand-in there, as it runs on an FM-1 only.
+
+Before the session, from the last branch of the stack: `make setup` in `firmware/`, `npm ci` in `site/`, `npm ci` and `npm run build` in `library/`. Then
+`node bench/install.mjs`, left running. It builds the test versions 0.0.1 and 0.0.2, and serves the page of each: `…/old/install/` and `…/new/install/`. At hand:
+
+- M-VAVE's V16, `FM-1.fwsc`, from <https://www.m-vave.com/download>
+- V15, `FM-1_015.fwsc`, from [M-VAVE's repository](https://github.com/m-vave/fm1_open/tree/main/sdk/firmware)
+- the charger: the FM-1 must have a good charge, as it is switched off and on again while it is being written
+
+**Every numbered step is a write to the flash, with its own go-ahead.** Before each one, `m-flasher backup ~/fm1-backups`: that backup is the safety
+of the next step and also the check of the one before. `FLASH` is `firmware/fm1-base/.venv/bin/python bench/flash.py`:
+
+```sh
+FLASH ~/fm1-backups/BACKUP.bin PACKAGE.fwsc     # "ok    all of FM-1_016 is there"
+```
+
+| | Acceptance criterion | How | Then the backup holds |
+|--:|---|---|---|
+| 1 | Left for V16 | On `new`: find the FM-1, choose `FM-1.fwsc`, "Install the official firmware". It must start, and play | V16, to its end at `0xa8071` |
+| 2 | Installed from V16 | On `old`: it says "the official firmware (V16)" and asks about a backup. "Install Strudelino 0.0.1" | `firmware/build/check-6/strudelino-0.0.1.fwsc` |
+| 3 | Updated from our previous version, with the cable out while it writes | On `new`: "Update to 0.0.2". When the bar is about half way, pull the cable, and leave the FM-1 on. Read its screen. Plug it in and press "Go on with Strudelino 0.0.2" | `strudelino-0.0.2.fwsc` |
+| 4 | Left for V15 | As 1, with V15 | V15 |
+| 5 | Installed from V15 | On `new`: "the official firmware (V15)". "Install Strudelino 0.0.2" | `strudelino-0.0.2.fwsc` |
+| 6 | Left for another firmware | [Felucca from The Firmware Hub](https://thefirmwarehub.com/), with the Hub's own button. It must start | |
+| 7 | Installed from another firmware, switched off while it writes | On `new`: the page names Felucca. "Install Strudelino 0.0.2". When the bar is about half way, pull the cable **and** switch the FM-1 off. Switch it on: it waits for the rest. Plug it in and go on | `strudelino-0.0.2.fwsc` |
+
+Between the steps, without writing anything:
+
+- **What the notice says of each**: with the page of the installation closed, `node bench/strudel.ts play OUT`. The bar above the code should name the official
+  firmware (V16) after 1, (V15) after 4, Felucca after 6, and in 3 and 7, before going on, an update that did not end. Its link leads
+  nowhere while GitHub Pages is off. Write down the identity, which "Details of the installation" shows after `start`, and the port's name, from `amidi -l`: they go in
+  [the research](../docs/research/telling-an-fm1-with-another-firmware.md).
+- **In step 3 and 7, before going on**: choose the official file. The page must refuse it, and say to finish first.
+- **After 7**: the pattern of `play` is heard, a key plays, a knob moves the sound. Off and on again: it starts.
+- **The key at power-on**: switch on with REC held. The computer should show the download mode, and `m-flasher info` should find it. Nothing is written. Off and on
+  without REC, it starts as before.
+
+**If a step goes wrong**, stop there. First the page's own button, which goes on from where it was. Then `m-flasher restore BACKUP.bin` with the last good backup, with REC held at
+power-on if the FM-1 does not start. Keep the page's details and a backup of the state that failed.
+
+m-bootloader is not in this list: it writes the part of the flash that a normal install never touches. Trying it is a choice of its own, at the end and with its own go-ahead.
+
+At the end the FM-1 stays on 0.0.2, or goes back to the first backup, as its owner prefers. Results go in the issue, and the spec's "Not verified yet" list is updated.
 
 ## The first seconds after play
 

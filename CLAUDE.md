@@ -96,7 +96,7 @@ The scripts that end a stage with a check on the user's FM-1, and the session's 
 to a real FM-1. `frames.py` checks that our frames are read in the USB interrupt: run it again after any `fm1-base`
 update. `silent.py` runs every measure that makes no sound, and `listen.py` leads what is to be heard. `panel.py` asks for every key, button and encoder,
 and shows every light and screen. `strudel.ts hands` plays a song for the hands on the Device, and `strudel.ts feel` changes how its knobs feel (`FEEL` in
-`library/src/knobs.ts`). `plain.py` measures what the FM-1 does without the Library, and `strudel.ts stock` plays it with stock `.midi()`. `load.py costs OUT --sim` measures every row of `COSTS` in the simulator, where it must equal the table: a new row needs
+`library/src/knobs.ts`). `node bench/install.mjs` builds two test versions and serves their install pages, for stage 6, and `flash.py` says whether a backup holds a whole package. `plain.py` measures what the FM-1 does without the Library, and `strudel.ts stock` plays it with stock `.midi()`. `load.py costs OUT --sim` measures every row of `COSTS` in the simulator, where it must equal the table: a new row needs
 its measure there (`test_bench.py` checks it).
 
 ### Protocol, in `protocol/`

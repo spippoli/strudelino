@@ -10,6 +10,7 @@ import { type Browser, chromium } from 'playwright-core';
 import { PORT_NAME } from '../src/device.ts';
 import { wait } from './hands.ts';
 import * as recording from './recording.ts';
+import { blocks, section } from './reference.ts';
 import { Simulator } from './simulator.ts';
 import { openStrudel } from './strudel-page.ts';
 
@@ -84,6 +85,23 @@ describe("Strudel's own .midi()", { concurrency: 3 }, () => {
     }));
 });
 
+test('the code of the Play page: notes and drums, then a pattern with its controls', async () => {
+  const [notes] = blocks(section('Plain MIDI', 'play')), [map, mapped] = blocks(section('Control changes', 'play'));
+  await playing(notes!, async (_, device) => {
+    await wait(2500);
+    const sent = new Set(device.traffic.filter((t) => t.from === 0 && (t.data[0]! & 0xf0) === 0x90 && t.data[2]).map((t) => `${t.data[0]! & 15} ${t.data[1]}`));
+    assert.deepEqual([...sent].sort(), ['0 45', '0 48', '0 52', '9 36', '9 38', '9 42']);
+    assert.ok(recording.rms((await heard(device, 1000)).x) > 0.01);
+    assert.equal(await device.keysPlay(), 'Part 1, sawtooth');
+  });
+  await playing(map! + mapped!, async (_, device) => {
+    await wait(2500);
+    const [, lpf, lpq] = await device.rows();
+    const [cutoff, resonance] = [lpf, lpq].map((row) => Number(row!.split('|')[3]));
+    assert.ok(cutoff! > 280 && cutoff! < 3150 && Math.abs(resonance! / 8 - 1) < 0.04, `${lpf} ${lpq}`);
+  });
+});
+
 /** The first number on MIDI's scale that gives each value, by the curves of protocol.md, section 11. */
 const SENT: Record<number, number> = {
   10: 32, 91: 32, // pan 0.25, room 0.25
@@ -95,8 +113,7 @@ const SENT: Record<number, number> = {
 test('the midimaps line of the protocol sends the units of Strudel, and they change the sound', () => {
   const document = readFileSync(new URL('../../protocol/protocol.md', import.meta.url), 'utf8');
   const map = /```js\n(midimaps\([\s\S]*?)```/.exec(document)![1]!;
-  const guide = readFileSync(new URL('../../docs/usage.md', import.meta.url), 'utf8');
-  assert.ok(guide.includes(map.trim()), 'the usage guide has the same line');
+  assert.ok(section('Control changes', 'play').includes(map.trim()), 'the Play page has the same line');
   const line = `note("a2*2").pan(.25).room(.25).lpf(900).lpq(12).attack(.02).decay(.2).release(.5).midimap('lino').midi('${PORT_NAME}')`;
   return playing(`${map}\n${line}`, async (_, device) => {
     const sent = device.traffic.filter((t) => t.from === 0 && t.data[0] === 0xb0);

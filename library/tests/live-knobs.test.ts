@@ -10,6 +10,7 @@ import { KINDS } from '../src/protocol.ts';
 import { readBundle } from './fake-device.ts';
 import { agree, LOAD, playing as play, wait } from './hands.ts';
 import * as recording from './recording.ts';
+import { blocks, section } from './reference.ts';
 
 let browser: Browser;
 before(async () => {
@@ -55,6 +56,44 @@ test('knobs move the number, the control, the value and the notes, and Ctrl+Z ta
   await wait(500);
   agree(await s.sliders(), steps);
   assert.match(await s.code(), /^bass: note\("a1\*8"\)\.s\("sawtooth"\)\.lpf\(slider\(\d+, 100, 5000\)\)\.gain\(slider\(0?\.\d+\)\)\.lino\(\)\n/);
+}));
+
+test('the first steps of the Play page do what it says', () => playing(blocks(section('Start here', 'play'))[0]!, async (s) => {
+  const code = await s.code();
+  assert.equal(await s.device.keysPlay(), 'lead', 'the keys have the sound of .keys()');
+  assert.deepEqual((await s.device.rows()).slice(1).map((row) => row.split('|').slice(1, 3).join(' ')), ['lpf bass', 'lpq bass', 'gain bass', 'room drums']);
+  assert.deepEqual(await s.device.lights(), ['PLAY-green', 'FX', 'SEL'], 'the Block of the keys has no button');
+  await s.turn(1, 20, 20);
+  assert.ok(Number(/lpf\(slider\((\d+), 100, 5000\)\)/.exec(await s.code())![1]) > 1000);
+  await s.turn(4, 20);
+  assert.match(await s.code(), /room\(slider\(0?\.[2-9]\d*\)\)/);
+  await wait(600);
+  for (const [button, label] of [['FX', 'bass'], ['SEL', 'drums']] as const) {
+    await s.press([button]);
+    assert.ok((await s.code()).includes(`_${label}: `));
+    await s.press([button]);
+    assert.ok(!(await s.code()).includes(`_${label}: `));
+  }
+  for (let i = 0; i < 20 && (await s.code()) !== code; i++) {
+    await s.device.turn('ALGORITHM', -1);
+    await wait(100);
+  }
+  assert.equal(await s.code(), code, 'all of it is taken back');
+  await s.press(['PLAY']);
+  assert.equal(await s.started(), false);
+  await s.press(['PLAY']);
+  assert.equal(await s.started(), true);
+}));
+
+test('undoing a mute changes the code only, until SAVE', () => playing('bass: note("a1*4").s("sawtooth").lino()\nlead: note("a3*2").s("square").lino()', async (s) => {
+  await s.press(['FX']);
+  assert.equal(await s.haps(), 2);
+  await s.device.turn('ALGORITHM', -1);
+  await wait(300);
+  assert.ok((await s.code()).startsWith('bass:'));
+  assert.deepEqual([await s.haps(), await s.device.lights()], [2, ['PLAY-green', 'FX', 'SEL', 'SAVE']]);
+  await s.press(['SAVE']);
+  assert.equal(await s.haps(), 6);
 }));
 
 test('a knob is answered in the MIDI message itself: no timer, no drawing', () => playing(SONG, async (s) => {

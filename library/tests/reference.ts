@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The site's Reference page (site/pages/reference.md), as the tests read it: its sections, its tables and its code.
+// The site's pages as the tests read them: their sections, their tables and their code. Without a name, the Reference (site/pages/reference.md).
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const TEXT = readFileSync(new URL('../../site/pages/reference.md', import.meta.url), 'utf8');
 
 /** What is under a heading, up to the next one of its level or above. */
-export function section(heading: string): string {
-  const [, marks, rest] = new RegExp(`^(#+) ${heading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\n([^]*)`, 'm').exec(TEXT) ?? assert.fail(`the Reference has no "${heading}"`);
+export function section(heading: string, page = 'reference'): string {
+  const text = readFileSync(new URL(`../../site/pages/${page}.md`, import.meta.url), 'utf8');
+  const [, marks, rest] = new RegExp(`^(#+) ${heading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\n([^]*)`, 'm').exec(text) ?? assert.fail(`${page}.md has no "${heading}"`);
   return rest!.split(new RegExp(`^#{1,${marks!.length}} `, 'm'))[0]!;
 }
 

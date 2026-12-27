@@ -42,6 +42,7 @@ mkdirSync(`${out}/m-bootloader`);
 for (const file of [BOOT, 'LICENSE']) copyFileSync(`${BASE}m-bootloader/${file}`, `${out}/m-bootloader/${file}`);
 
 await build({
+  absWorkingDir: import.meta.dirname, // esbuild keeps the folder that this was started from
   entryPoints: ['src/install.ts'],
   outfile: `${out}/install/install.js`,
   bundle: true,

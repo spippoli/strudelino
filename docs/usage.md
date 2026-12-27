@@ -931,6 +931,7 @@ sounds is never cut.
 - **The screen** says `NO STRUDEL`, and shows the four controls with their values in Strudel's units, so that you can write them in your code.
   HOME goes back to the first four.
 - **The drums** move all together, whatever each had in your code.
+- **`decay` falls to nothing**, as in Strudel: the sound fades while you hold the key. If your code gave a `sustain` below 1, it stops there.
 - **`lpf` at the top is `OFF`**: no filter at all. `distort` at the bottom is `OFF` too, and a drum's `decay` at the top is `WHOLE`: the
   drum rings as long as it does by itself.
 - **A key that you are holding** follows `lpf`, `lpq`, `delay` and `room`, and `fuzz` if it began with some. The rest is heard from the next key.

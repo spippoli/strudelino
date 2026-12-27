@@ -881,7 +881,8 @@ They change the Part's current sound, for the notes it holds and the next ones, 
 | 120, 123 | - | release every note of that channel |
 
 A held note follows 7, 10 and 71, and 74 and 91 if it began with a filter or a send: one that is only ready would take from what fits at
-once. Attack, decay and release are heard from the next note. On channel 10 a change reaches all the drums. When more come than the Device can
+once. Attack, decay and release are heard from the next note. A decay falls to nothing, as in Strudel, unless the sound has a `sustain` below 1:
+that stays. On channel 10 a change reaches all the drums. When more come than the Device can
 follow, the latest of each wins, and no note waits for them.
 
 CCs for a control the Part's Engine lacks are ignored. These curves are those of Strudel's `midimap` with the same

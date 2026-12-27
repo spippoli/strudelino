@@ -11,7 +11,7 @@
     "build": "node build.mjs",
     "serve": "node serve.ts",
     "check": "tsc",
-    "test": "node --test tests/found.test.ts tests/build.test.ts tests/install.test.ts tests/leave.test.ts",
+    "test": "node --test tests/found.test.ts tests/build.test.ts tests/release.test.ts tests/install.test.ts tests/leave.test.ts",
     "test:wrong": "node --test tests/wrong.test.ts"
   },
   "devDependencies": {

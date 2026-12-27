@@ -1,4 +1,4 @@
-# The install page in Chrome, installing the firmware's package on a simulated FM-1 that runs fm1-base's own update code and
+# The site's pages in Chrome, and the install page installing the firmware's package on a simulated FM-1 that runs fm1-base's own update code and
 # loader (site/tests/fm1.ts). Nothing is published.
 name: site
 
@@ -8,6 +8,8 @@ on:
       - site/**
       - firmware/**
       - library/src/other.ts   # the names of the other firmwares
+      - library/src/newer.ts   # which version is newer
+      - docs/**   # the pages link to its headings
       - .gitmodules
       - .github/workflows/site.yml
       - .github/workflows/site-deploy.yml
@@ -21,7 +23,7 @@ concurrency:
 
 jobs:
   site:
-    name: Install page with the simulated FM-1
+    name: The pages, and installs on the simulated FM-1
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -54,7 +56,7 @@ jobs:
         working-directory: site
         run: npm run check
 
-      - name: The page
+      - name: The pages
         working-directory: site
         run: npm test
 

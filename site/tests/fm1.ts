@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // An FM-1 to install on, without an FM-1: its flash is a file, and fm1-base's own update code and update loader run on it as programs of this
-// computer (fm1.c, and bsp/tests/ldr_pipe.c). Pulling the cable or switching it off stops the program wherever it is, and the flash keeps what
-// was written until then, as on the real one.
+// computer (fm1.c, and bsp/tests/ldr_pipe.c). Switching it off stops the program wherever it is, and the flash keeps what was written until then, as on
+// the real one. When only the cable comes out, the program goes on by itself.
 //
 // Two loaders cannot run here, as they come as code for the FM-1's processor: M-VAVE's own, that its packages bring, and m-bootloader's writer. For the
 // first, fm1-base's stands in, under M-VAVE's name and without its fast way. For the second, a mark in the boot area.
@@ -65,7 +65,9 @@ export class FM1 {
   private readonly flash = join(DIR, `flash-${made++}`);
   private start: Start;
   private program: ChildProcess | undefined;
-  private plugged = false;
+  private port = '';
+  private cable = false;
+  private on = false;
   private page: Page | undefined;
   /** called at each read of the package, counted since the program started, for tests that cut it there */
   onRequest: ((mode: 'running' | 'loader', count: number) => void) | undefined;
@@ -132,29 +134,31 @@ export class FM1 {
   async connect(page: Page) {
     this.page = page;
     await page.exposeFunction('toFM1', (bytes: number[]) => {
+      if (!this.cable) return;
       this.sent.push(bytes);
       this.program?.stdin?.write(Buffer.from(bytes));
     });
     await page.addInitScript(webMidi);
     page.on('framenavigated', (frame) => {
-      if (frame === page.mainFrame() && this.program) void this.show(true);
+      if (frame === page.mainFrame()) void this.show();
     });
   }
 
-  private async show(there: boolean) {
-    const { port } = this.runs();
-    await this.page?.evaluate(([name, on]) => (globalThis as any).fm1?.plug(name, on), [port, there] as const).catch(() => {});
+  /** The page sees its port while the cable is in and it runs something. */
+  private async show() {
+    const port = this.cable && this.program ? this.port : undefined;
+    await this.page?.evaluate((name) => (globalThis as any).fm1?.plug(name), port).catch(() => {});
   }
 
-  /** The cable goes in, with the FM-1 on. */
-  async plug() {
-    this.plugged = true;
+  /** It is switched on, or starts again. */
+  private async boot() {
     if (this.waits && this.staged(BOOTLOADER)) {
       this.bootloader = true;
       this.clear();
     }
-    const { id, plain, loader: updating } = this.runs();
+    const { id, port, plain, loader: updating } = this.runs();
     this.starts.push(id);
+    this.port = port;
     const program = updating
       ? spawn(updating(), ['run', this.flash], { env: { ...process.env, LDR_PIPE_TRY_MS: '3000' } })
       : spawn(running(id), [this.flash, ...(plain ? ['plain'] : [])]);
@@ -170,26 +174,40 @@ export class FM1 {
         if (this.program !== program) return;
         const whole = message;
         if (whole.length > 15 && whole.length < 25) this.onRequest?.(updating ? 'loader' : 'running', ++count);
-        if (this.program === program) void this.page?.evaluate((bytes) => (globalThis as any).fm1?.receive(bytes), whole).catch(() => {});
+        if (this.program === program && this.cable) void this.page?.evaluate((bytes) => (globalThis as any).fm1?.receive(bytes), whole).catch(() => {});
       }
     });
     program.on('exit', (code) => {
       if (this.program !== program) return;
       this.program = undefined;
+      void this.show();
       const again = updating ? code === 0 : code === 10;
-      void this.show(false).then(() => {
-        if (again && this.plugged) setTimeout(() => this.plugged && !this.program && void this.plug(), 700);
-      });
+      if (!again) this.log += `it stopped with ${code}\n`;
+      else setTimeout(() => this.on && !this.program && void this.boot(), 700);
     });
-    await this.show(true);
+    await this.show();
   }
 
-  /** The cable comes out. `off`: it is switched off too, or its battery is empty. It starts from its flash next time in both cases. */
+  /** The cable goes in. It is switched on, if it was off. */
+  async plug() {
+    this.cable = true;
+    if (this.on) return this.show();
+    this.on = true;
+    await this.boot();
+  }
+
+  /** The cable comes out, and it goes on with its battery. */
+  async pull() {
+    this.cable = false;
+    await this.show();
+  }
+
+  /** The cable comes out and it is switched off at once, or its battery is empty. It starts from its flash next time. */
   async unplug() {
     const { program } = this;
-    this.plugged = false;
+    this.cable = this.on = false;
     this.program = undefined;
-    await this.show(false);
+    await this.show();
     if (program && program.exitCode === null) {
       await new Promise((resolve) => {
         program.once('exit', resolve);
@@ -223,12 +241,12 @@ function webMidi() {
   (globalThis as any).fm1 = {
     refuse: false,
     taken: false,
-    plug(name: string, on: boolean) {
+    plug(name?: string) {
       for (const [ports, type] of [[inputs, 'input'], [outputs, 'output']] as const) {
         const old = ports.get('fm1');
         if (old) old.state = 'disconnected';
         ports.delete('fm1');
-        if (on) ports.set('fm1', port(name, type));
+        if (name) ports.set('fm1', port(name, type));
       }
       access.onstatechange?.();
     },

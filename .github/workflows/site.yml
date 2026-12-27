@@ -56,3 +56,7 @@ jobs:
       - name: The page
         working-directory: site
         run: npm test
+
+      - name: Installs that are cut at random
+        working-directory: site
+        run: npm run test:wrong

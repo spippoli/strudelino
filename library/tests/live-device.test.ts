@@ -1074,7 +1074,9 @@ test('a page that goes without its goodbye reaching the Device leaves no note ha
     await s.page.close();
     await until('the Device ending the session by itself', async () =>
       device.traffic.some((t) => t.from === 'device' && t.at > gone && t.data[3] === 0x42 && t.data[4] === 0 && t.data[5] === 0), 7000);
-    assert.ok(device.time - gone >= 4500, 'after 5 seconds without an answer');
+    const answered = device.traffic.findLast((t) => t.from === s.index && t.data[3] === 0x03)!.at; // (up to a second before it went)
+    const ended = device.traffic.find((t) => t.from === 'device' && t.at > gone && t.data[3] === 0x42 && t.data[4] === 0 && t.data[5] === 0)!.at;
+    assert.ok(Math.abs(ended - answered - 5000) <= 100, `${ended - answered} ms after its last answer`);
     await device.stopRecording();
     const notes = sounding(file, device.recordedFrom).filter((n) => n.start > device.recordedFrom);
     assert.ok(notes.length >= 2, `${notes.length} notes`);

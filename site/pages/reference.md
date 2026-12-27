@@ -691,6 +691,7 @@ lead: s("supersaw").lpf(slider(2000, 100, 8000)).room(.4).keys()
 - Its `slider()`s have knobs too, and a key that you hold follows them.
 - There can be up to four, on the Parts that your patterns leave free. When none is free it shares one, and the log says so.
 - Delete the Block, or mute it with `_`, and the keys go back to what they played before.
+- PRESETS chooses among these sounds and those of your patterns: [the keys](/play/#keys).
 
 ### Timing and `lino.latencyMs()`
 

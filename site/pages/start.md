@@ -23,7 +23,7 @@ Strudelino is a firmware for the M-VAVE FM-1 and one line for strudel.cc. Your p
 
 Until then:
 
-- [The Reference](/reference/) has every sound and every control that already works, with code to read, and [the usage guide](https://github.com/spippoli/strudelino/blob/main/docs/usage.md) the rest. It was checked on one FM-1, and some details only in a simulator.
+- [Play](/play/) says what the knobs, keys and buttons do, [the Reference](/reference/) has every sound and every control that already works, with code to read, and [the usage guide](https://github.com/spippoli/strudelino/blob/main/docs/usage.md) the rest. It was checked on one FM-1, and some details only in a simulator.
 - To know when a version comes out, watch the releases of [the repository](https://github.com/spippoli/strudelino). It has the source of everything, for anyone who wants to build it.
 
 {{else}}
@@ -64,7 +64,7 @@ In a pattern of yours, put the first line at the top and `.lino()` at the end. I
 
 {{end}}
 
-[The Reference](/reference/) has every sound and every control. [The usage guide](https://github.com/spippoli/strudelino/blob/main/docs/usage.md#13-the-fm-1s-knobs-and-keys) says what the knobs, keys and buttons do.
+[Play](/play/) says what every knob, key and button does. [The Reference](/reference/) has every sound and every control.
 
 {{end}}
 

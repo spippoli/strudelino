@@ -23,11 +23,12 @@ import { versionOf } from './src/found.ts';
 const PAGES = [
   { name: 'Start', at: '', from: 'start.md' },
   { name: 'Install', at: 'install/' },
+  { name: 'Play', at: 'play/', from: 'play.md' },
   { name: 'Reference', at: 'reference/', from: 'reference.md' },
   { name: 'Examples', at: 'examples/', from: 'examples.md' },
 ];
 /** The Device's screens that the pages show, as /screens/NAME.png: the approved ones of the firmware's tests, so they are what the Device draws. */
-const SCREENS = ['four_sliders'];
+const SCREENS = ['four_sliders', 'second_group', 'alone_start'];
 
 const BASE = '../firmware/fm1-base/web/';
 const from = process.cwd();

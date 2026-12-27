@@ -86,7 +86,8 @@ export function write(text: string, root: string): Written {
         return `<img src="${escape(ours(href))}" alt="${escape(text)}">`;
       },
       code({ text, lang }) {
-        const code = `<pre><code>${escape(text)}</code></pre>\n`;
+        // (long lines scroll, also with the keyboard)
+        const code = `<pre tabindex="0" role="group" aria-label="Code"><code>${escape(text)}</code></pre>\n`;
         if (lang !== 'strudel') return code;
         const title = /@title (.*?)(?= @|$)/m.exec(text)?.[1]; // (as Strudel reads it: a page with many links says which is which)
         return `<div class="strudel">${code}<p><a class="button" href="${onStrudel(`${text}\n`)}" target="_blank" rel="noopener">Open in Strudel${title ? `<span class="unseen">: ${escape(title)}</span>` : ''}</a></p></div>\n`;

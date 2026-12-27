@@ -57,7 +57,7 @@ nav a[aria-current] { border-bottom-color: var(--button); }
 img { max-width: 100%; }
 .wide { overflow-x: auto; }
 code { font: .9em ui-monospace, monospace; }
-pre { margin: 12px 0 16px; padding: 16px 18px; border-radius: 6px; background: #000; color: #fff; font: 15px/1.45 ui-monospace, monospace; white-space: pre-wrap; } /* a long line goes on below: nothing to scroll */
+pre { margin: 12px 0 16px; padding: 16px 18px; border-radius: 6px; background: #000; color: #fff; font: 15px/1.45 ui-monospace, monospace; overflow-x: auto; } /* a long line scrolls: broken in two it is hard to read */
 pre code { font: inherit; }
 .strudel p { margin: 12px 0 24px; }
 .button { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 24px; border-radius: 6px; background: var(--button); color: var(--on-button); font-weight: 600; text-decoration: none; }

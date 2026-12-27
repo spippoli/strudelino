@@ -1,5 +1,5 @@
 # The site's pages in Chrome, and the install page installing the firmware's package on a simulated FM-1 that runs fm1-base's own update code and
-# loader (site/tests/fm1.ts). Nothing is published.
+# loader (site/tests/fm1.ts), and the self-test page with the firmware in the simulator. Nothing is published.
 name: site
 
 on:
@@ -7,10 +7,8 @@ on:
     paths:
       - site/**
       - firmware/**
-      - library/src/other.ts   # the names of the other firmwares
-      - library/src/newer.ts   # which version is newer
-      - library/src/front.ts   # the names on the panel
-      - library/src/notice.ts   # the pages that it leads to
+      - library/src/**   # the self-test is made with it, and the install page and the drawing of the panel use some
+      - library/tests/simulator.ts   # the firmware behind the self-test
       - docs/**   # the pages link to its headings
       - README.md   # and these to theirs
       - library/README.md
@@ -45,9 +43,9 @@ jobs:
             firmware/fm1-base/.toolchain/ac79-sdk
           key: toolchain-sdk-${{ runner.os }}-${{ hashFiles('firmware/fm1-base/tools/toolchain.lock') }}
 
-      - name: The firmware's package
+      - name: The firmware's package, and the firmware in the simulator
         working-directory: firmware
-        run: make setup package
+        run: make setup package simulator
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce   # v7.2.0
         with:

@@ -145,13 +145,15 @@ $: s("rim*2").lino()
 
 **Remove that line before you share the pattern.** It is right only for your computer. More on [`lino.latencyMs()`](/reference/#timing-and-linolatencyms).
 
-If the notes are uneven, now early and now late, the computer is busy: close heavy tabs. After a sleep it lasts some seconds, until the computer has put its clock right.
+If the notes are uneven, now early and now late, the computer is busy: close heavy tabs. After a sleep it lasts some seconds, until the computer has put its clock right. If it stays, [test your FM-1](/self-test/): it measures what gets lost on the way, and how well the FM-1 and the browser agree on the time.
 
 ## A note does not end
 
 Press PLAY on the FM-1: it stops, and releases everything. It can happen with plain MIDI, when the end of a note gets lost: Strudel's `.midi()`, a DAW, a keyboard. With `.lino()` each note carries its own length.
 
 ## A knob or a button does nothing
+
+[The test](/self-test/) asks for each knob, button and key, and shows which ones answer. If they all do, it is one of these:
 
 - **PLAY and SAVE**: click once on the page. Browsers let a page sound only after a click.
 - **Everything, after a reload of the page**: press Ctrl+Enter once. It is the code that connects the page to the FM-1.
@@ -194,12 +196,15 @@ If it freezes, wait ten seconds before you switch it off: it should start again 
 
 ## Report a problem
 
+**First [test your FM-1](/self-test/)**, if it is about the connection, the time, or a knob, button or key. It takes a few minutes, writes nothing on the FM-1, and gives a text to paste.
+
 [Open an issue on GitHub](https://github.com/spippoli/strudelino/issues/new), in English if you can. It is public. Write:
 
 - **what you did, what happened**, and what you expected
 - **the code**, as short as it can be and still go wrong
 - **the lines of the log that begin with `[lino]`**. The one that says `Connected to the Device` has the versions
 - **your computer**: system, browser, and what the sound goes through
+- the text of [the test](/self-test/)
 - after a crash, [the crash report](/install/#crash)
 
 ## What the log says
@@ -320,4 +325,4 @@ All that these pages say was checked on one FM-1, with Chrome on Linux. Nobody h
 - **Edge**. It is made from the same code as Chrome
 - **Bluetooth headphones or speakers, and USB sound cards**, for the browser's sound
 
-If you have one of these, [say how it went](#report-a-problem), also when all is well.
+If you have one of these, [test your FM-1](/self-test/) and [say how it went](#report-a-problem), also when all is well.

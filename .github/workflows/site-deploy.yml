@@ -12,8 +12,7 @@ on:
       - site/**
       - firmware/words.tsv
       - firmware/tests/approved/*.png   # the pages show some
-      - library/src/other.ts
-      - library/src/newer.ts
+      - library/src/**   # the self-test is made with it
       - .gitmodules
       - firmware/fm1-base
       - .github/workflows/site-deploy.yml

@@ -1,0 +1,78 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Test your FM-1 with Strudelino</title>
+<meta name="description" content="A guided test of an FM-1 that runs Strudelino: the connection, and every knob, button and key. It ends with a report to paste.">
+<link rel="icon" href="{{ROOT}}icon.svg">
+<link rel="stylesheet" href="{{ROOT}}fonts/fonts.css">
+<link rel="stylesheet" href="{{ROOT}}style.css">
+<script type="module" src="self-test.js"></script>
+</head>
+<body class="self-test">
+{{TOP}}
+<main id="content">
+<header>
+  <h1>Test your FM-1</h1>
+  <p>For an FM-1 that runs <a href="{{ROOT}}">Strudelino</a>. It takes a few minutes: one that the FM-1 spends in silence, then you touch every knob, button and key. It ends with a short text to paste in a report.</p>
+  <p><strong>This page writes nothing on the FM-1, and sends nothing to anyone.</strong></p>
+</header>
+<section aria-labelledby="test-title">
+  <h2 id="test-title" class="unseen">The test</h2>
+  <div id="screen">
+    <p id="status" role="status">Switch the FM-1 on, plug it in with a USB data cable, and close strudel.cc and music programs.</p>
+    <p id="alert" role="alert"></p>
+    <p id="note"></p>
+    <progress id="bar" max="100" value="0" aria-label="The minute" hidden></progress>
+  </div>
+  <p id="actions"><button type="button" id="go">Connect the FM-1</button> <button type="button" id="second" class="quiet" hidden></button> <button type="button" id="third" class="quiet" hidden></button></p>
+  <p id="to-install" hidden><a href="{{ROOT}}install/">Install or update Strudelino</a></p>
+  <noscript><p>This page needs JavaScript.</p></noscript>
+  <div id="drawing" hidden>
+{{PANEL}}
+    <p class="legend"><span class="asked">Asked for now</span> <span class="answered">Answered</span> <span class="dead">No answer</span></p>
+  </div>
+</section>
+
+<section aria-labelledby="results-title">
+  <h2 id="results-title">Results</h2>
+  <table id="results">
+    <thead><tr><th scope="col">What</th><th scope="col">How it went</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Connection</th><td id="r-connection">Not done yet</td></tr>
+      <tr><th scope="row">Nothing lost on the way</th><td id="r-frames">Not done yet</td></tr>
+      <tr><th scope="row">The two clocks together</th><td id="r-clock">Not done yet</td></tr>
+      <tr><th scope="row">Knobs, buttons and keys</th><td id="r-controls">Not done yet</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section aria-labelledby="chip-title">
+  <h2 id="chip-title">Which FM-1 is it?</h2>
+  <p>There are two, with another memory chip inside. The page cannot see which one yours has. <a href="https://jvitkauskas.github.io/m-apps/flasher/" target="_blank" rel="noopener">M-Flasher</a> can: when it makes a backup of an FM-1, it writes the chip in the <code>.json</code> file next to it, after <code>flash</code>. If you have no backup, say only when you bought it.</p>
+  <div class="ask">
+    <label for="chip">Memory chip</label>
+    <select id="chip"><option value="">I do not know</option><option>0x856014</option><option>0xB36014</option></select>
+    <label for="bought">Bought new</label>
+    <select id="bought"><option value="">I do not know, or used</option><option>before autumn 2026</option><option>since autumn 2026</option></select>
+  </div>
+</section>
+
+<section aria-labelledby="report-title" id="report-part">
+  <h2 id="report-title">The report</h2>
+  <p>You can copy it at any point, also if you stop half-way. <strong>Where you paste it, it is public.</strong> This is all of it: it has no name, no serial number, and nothing about what else is connected.</p>
+  <textarea id="report" aria-label="Report" rows="24" readonly></textarea>
+  <p><button type="button" id="copy">Copy the report</button></p>
+  <p id="copied" role="status"></p>
+  <p>Then <a href="{{ROOT}}problems/#report-a-problem">report how it went</a>, also when all is well.</p>
+</section>
+</main>
+<footer>
+  <p>Strudelino is unofficial: not affiliated with or endorsed by M-VAVE, JieLi or Strudel. M-VAVE and FM-1 are trademarks of their owners.
+    <a href="https://github.com/spippoli/strudelino">Source</a>. This page: AGPL-3.0-or-later. Font: Barlow, SIL OFL 1.1.</p>
+</footer>
+</body>
+</html>

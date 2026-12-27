@@ -25,5 +25,5 @@ export async function serve(folder: string, port = 0) {
 
 if (import.meta.main) {
   const { address } = await serve(join(import.meta.dirname, 'dist'), Number(process.argv[2] ?? 8000));
-  console.log(`${address}install/`);
+  console.log(`${address}install/ and ${address}self-test/`);
 }

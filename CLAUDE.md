@@ -59,6 +59,8 @@ where the budget plans it (`voice_cost()`, and `load_at()` in `notes.c`) and, in
   fills in what they take away: `lpf` before it is no good for a knob. `SLOW` is how much slower than `costs.c` the processor is there, from what an FM-1 did:
   a tail that ends just before the next note costs nothing twice. A new song goes in `SONGS`, in `tests/songs.ts`. Needs what `test:live-device` needs.
 - `npm run render-songs -- DIR [NAME...]`: those songs, or any example, as WAV files to listen to. Needs the same. Only the user's ear approves them.
+- On GitHub, `examples.yml` runs both on a PR, and blocks it only if main's pass. `examples-daily.yml` runs them every day, with `test:live`, and `daily.mjs` keeps the one issue
+  that says when they fail: `library/DAILY.md`. Its test, `tests/daily.test.ts`, has a stand-in for GitHub's API. Both workflows call `examples-play.yml`.
 - `npm run test:notice`: the bar above the code that says why the Device is silent (`src/notice.ts`), on the live strudel.cc, for each reason. `SHOTS=DIR` keeps its
   pictures: four of them are in `tests/pictures/`. Needs what `test:live-device` needs.
 - `npm run test:away`: the page stopped and back on the live strudel.cc: a frozen or discarded tab, a computer that sleeps, a stopped browser. Needs what

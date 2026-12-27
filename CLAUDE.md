@@ -79,8 +79,11 @@ Not published yet.
 - `npm test`: the page in Chrome, on a simulated FM-1. Needs `make setup package` in `firmware/`, and a C compiler.
   `STOCK=~/Downloads/FM-1.fwsc` uses M-VAVE's real V16 instead of a stand-in: never commit that file.
 
-`tests/fm1.ts` is that FM-1: `fm1-base`'s own update code and update loader, compiled for the computer, on a file that is its flash. A cable that comes
-out stops them wherever they are.
+- `npm run test:wrong`: installs, updates and returns that are cut at random, again and again, then finished by someone who presses the button that the page offers.
+  `RUNS=48 SEED=100` for more.
+
+`tests/fm1.ts` is that FM-1: `fm1-base`'s own update code and update loader, compiled for the computer, on a file that is its flash. Switching it off
+stops them wherever they are; when only the cable comes out, they go on, as with the FM-1's battery.
 
 ### Checks on the FM-1, in `bench/`
 

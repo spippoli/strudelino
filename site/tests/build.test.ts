@@ -37,10 +37,13 @@ test('without a package there is still a page', () => {
 
 test('/update leads to the page, and /words has the file that the firmware names', () => {
   const folder = buildSite('whole');
-  for (const [page, to] of [['update/index.html', '../install/'], ['index.html', 'install/']] as const)
-    assert.ok(readFileSync(`${folder}/${page}`, 'utf8').includes(`url=${to}"`), page);
+  assert.ok(readFileSync(`${folder}/update/index.html`, 'utf8').includes('url=../install/"'));
   const header = readFileSync(new URL('../../firmware/build/gen/ann_words.h', import.meta.url), 'utf8');
   const [, address, file] = /"(https:\/\/spippoli\.github\.io\/strudelino\/words\/)(\w+\.json)"/.exec(header)!;
   assert.ok(address);
   assert.ok(JSON.parse(readFileSync(`${folder}/words/${file}`, 'utf8')));
+});
+
+test('a version of the Library that is not published does not become a page', () => {
+  for (const version of ['0.0.1-trial.1', '0.0.0-stage', 'latest', '1.0']) assert.throws(() => buildSite('trial', undefined, version), /not a published version/, version);
 });

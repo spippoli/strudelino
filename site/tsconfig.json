@@ -13,5 +13,5 @@
     "checkJs": false,
     "noEmit": true
   },
-  "include": ["src", "tests", "serve.ts"]
+  "include": ["src", "tests", "serve.ts", "markdown.ts", "links.ts"]
 }

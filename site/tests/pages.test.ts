@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Every page in Chrome: with nothing published, with only one of the two, and with both. In light and dark, on a computer and on a phone.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { after, before, describe, test } from 'node:test';
+import { type Browser, chromium, type Page } from 'playwright-core';
+import { asVersion, buildSite, serve } from './site.ts';
+
+const AXE = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
+const VERSION = '1.0.0-beta.2';
+const PAGES = [['Start', ''], ['Install', 'install/']] as const;
+
+let browser: Browser;
+const sites: Record<string, Awaited<ReturnType<typeof serve>>> = {};
+before(async () => {
+  const { file } = asVersion('FM-1_5466000200');
+  browser = await chromium.launch({ channel: 'chrome' });
+  for (const [name, firmware, library] of [['nothing'], ['firmware', file], ['library', undefined, VERSION], ['both', file, VERSION]] as const) sites[name] = await serve(buildSite(`pages-${name}`, firmware, library));
+});
+after(async () => {
+  await browser.close();
+  for (const site of Object.values(sites)) site.close();
+});
+
+/** Opens a page of a site, and checks that nothing went wrong and that no outside host was asked. */
+async function on(site: string, path: string, check: (page: Page) => Promise<void>, options: Parameters<Browser['newContext']>[0] = {}) {
+  const context = await browser.newContext(options), page = await context.newPage();
+  const errors: string[] = [], asked: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  page.on('request', (r) => asked.push(r.url()));
+  try {
+    await page.goto(sites[site]!.address + path, { waitUntil: 'networkidle' });
+    await check(page);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(asked.filter((url) => !url.startsWith(sites[site]!.address)), [], 'asked an outside host');
+  } finally {
+    await context.close();
+  }
+}
+const words = (page: Page) => page.locator('main').innerText();
+
+describe('what Start says', () => {
+  test('with nothing published: so, and no line to paste', () => on('nothing', '', async (page) => {
+    const text = await words(page);
+    assert.match(text, /Nothing is published yet/);
+    assert.doesNotMatch(await page.content(), /await import|\.lino\(\)|jsdelivr|strudel\.cc\/#/);
+    assert.equal(await page.locator('main a[href*="install"]').count(), 0, 'sends someone to install nothing');
+    assert.equal(await page.getByRole('link', { name: 'its own tutorial' }).getAttribute('href'), 'https://strudel.cc/workshop/getting-started/');
+  }));
+
+  test('with both: the install, then the line with the exact version, and a link that opens it', () => on('both', '', async (page) => {
+    const text = await words(page);
+    assert.doesNotMatch(text, /not published|Nothing is published/);
+    const line = `await import('https://cdn.jsdelivr.net/npm/strudelino@${VERSION}')`;
+    const code = (await page.locator('.strudel code').textContent())!;
+    assert.ok(code.startsWith(`${line}\n`));
+    const link = (await page.getByRole('link', { name: 'Open in Strudel' }).getAttribute('href'))!;
+    assert.equal(Buffer.from(decodeURIComponent(link.split('#')[1]!), 'base64').toString(), `${code}\n`);
+    assert.ok(text.indexOf('Install the firmware') < text.indexOf(line));
+    await page.getByRole('link', { name: 'Install the firmware' }).click();
+    assert.equal(page.url(), `${sites.both!.address}install/`);
+  }));
+
+  test('with only the firmware: no line', () => on('firmware', '', async (page) => {
+    assert.match(await words(page), /Install the firmware.*The line for Strudel is not published yet/s);
+    assert.doesNotMatch(await page.content(), /await import|jsdelivr|strudel\.cc\/#/);
+  }));
+
+  test('with only the Library: the line, and that the firmware is missing', () => on('library', '', async (page) => {
+    assert.match(await words(page), /The firmware is not published yet.*strudelino@1\.0\.0-beta\.2/s);
+    assert.equal(await page.locator('main a[href*="install"]').count(), 0);
+  }));
+});
+
+describe('every page', { concurrency: 4 }, () => {
+  for (const [name, path] of PAGES) {
+    test(`${name}: the navigation has the pages that exist, and says which one this is`, () => on('both', path, async (page) => {
+      const links = page.getByRole('navigation', { name: 'Strudelino' }).getByRole('link');
+      assert.deepEqual(await links.allTextContents(), PAGES.map(([n]) => n));
+      assert.equal(await page.locator('nav [aria-current="page"]').textContent(), name);
+      for (const [other, to] of PAGES) {
+        await links.filter({ hasText: other }).click();
+        assert.equal(page.url(), sites.both!.address + to);
+      }
+    }));
+
+    test(`${name}: experimental comes before any way to the install`, () => on('both', path, async (page) => {
+      assert.ok(await page.evaluate(() => {
+        const said = document.querySelector('.experimental')!, link = document.querySelector('a[href*="install"], a[aria-current][href="./"], #go')!;
+        return /experimental/.test(said.textContent!) && said.checkVisibility() && !!(said.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING);
+      }));
+    }));
+
+    test(`${name}: with the keyboard`, () => on('both', path, async (page) => {
+      const focused = () => page.evaluate(() => document.activeElement!.textContent!.trim());
+      await page.keyboard.press('Tab');
+      assert.equal(await focused(), 'Skip to the content');
+      assert.ok(await page.evaluate(() => document.activeElement!.getBoundingClientRect().top >= 0), 'the link that skips cannot be seen');
+      await page.keyboard.press('Tab');
+      assert.equal(await focused(), 'Start');
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Tab');
+      assert.ok(await page.evaluate(() => document.querySelector('main')!.contains(document.activeElement)), 'it skips to somewhere else');
+    }));
+
+    for (const site of ['nothing', 'both'])
+      for (const colorScheme of ['light', 'dark'] as const)
+        for (const [device, viewport] of [['a computer', { width: 1280, height: 800 }], ['a phone', { width: 320, height: 640 }]] as const)
+          test(`${name}, ${site} published, ${colorScheme}, on ${device}`, () => on(site, path, async (page) => {
+            assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, 'wider than the screen');
+            await page.evaluate(AXE);
+            const { violations } = await page.evaluate(() => (globalThis as any).axe.run(document, { resultTypes: ['violations'] }));
+            assert.deepEqual(violations.map((v: any) => `${v.id}: ${v.nodes.map((n: any) => n.target).join(', ')}`), []);
+          }, { colorScheme, viewport }));
+  }
+});

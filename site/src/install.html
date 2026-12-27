@@ -7,20 +7,20 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Install Strudelino on the FM-1, or leave it</title>
 <meta name="description" content="Install and update the Strudelino firmware for the M-VAVE FM-1, from the browser.">
-<link rel="icon" href="icon.svg">
-<link rel="stylesheet" href="../fonts/fonts.css">
-<link rel="stylesheet" href="style.css">
+<link rel="icon" href="{{ROOT}}icon.svg">
+<link rel="stylesheet" href="{{ROOT}}fonts/fonts.css">
+<link rel="stylesheet" href="{{ROOT}}style.css">
 <script type="application/json" id="package">{{PACKAGE}}</script>
 <script type="application/json" id="bootloader">{{BOOTLOADER}}</script>
 <script type="module" src="install.js"></script>
 </head>
-<body>
+<body class="install">
+{{TOP}}
+<main id="content">
 <header>
-  <p><a href="https://github.com/spippoli/strudelino">Strudelino</a></p>
   <h1>Install Strudelino</h1>
   <p>The firmware that lets <a href="https://strudel.cc">Strudel</a> play the M-VAVE FM-1. <strong>It is experimental</strong>, and unofficial: you install it at your own risk.</p>
 </header>
-<main>
   <section aria-labelledby="install-title" id="install">
     <h2 id="install-title" class="unseen">Install or update</h2>
     <div id="screen">

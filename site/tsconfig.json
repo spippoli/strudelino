@@ -11,7 +11,8 @@
     "allowImportingTsExtensions": true,
     "allowJs": true,
     "checkJs": false,
-    "noEmit": true
+    "noEmit": true,
+    "paths": { "playwright-core": ["./node_modules/playwright-core"] }
   },
   "include": ["src", "tests", "serve.ts", "markdown.ts", "links.ts"]
 }

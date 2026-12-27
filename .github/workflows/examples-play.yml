@@ -1,0 +1,118 @@
+# Plays the site's examples on the live strudel.cc, with the Library in Chrome and the firmware in the simulator, as one commit has them
+# (library/tests/live-examples.test.ts). It never fails because of them: it says how it went to the workflow that calls it, examples.yml on a PR and
+# examples-daily.yml every day. If it fails by itself, there is no `result`: nothing was tried.
+name: examples-play
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: The commit, branch or tag. Without one, that of the workflow that calls.
+        type: string
+        default: ''
+      published:
+        description: A published version of the Library. It is played with the file that jsDelivr serves, instead of a build.
+        type: string
+        default: ''
+      alone:
+        description: Also the Library by itself on strudel.cc, without a Device (library/tests/live.test.ts).
+        type: boolean
+        default: false
+    outputs:
+      result:
+        description: passed, failed, down (it failed, and strudel.cc does not answer) or none (this commit has no examples)
+        value: ${{ jobs.play.outputs.result }}
+      failed:
+        description: The names of the tests that failed, in one line, with | between them. They come from what the page's test wrote. Do not trust them.
+        value: ${{ jobs.play.outputs.failed }}
+
+permissions:
+  contents: read
+
+jobs:
+  play:
+    name: On the live strudel.cc
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      result: ${{ steps.how.outputs.result }}
+      failed: ${{ steps.how.outputs.failed }}
+    steps:
+      # every action pinned to a commit, since a tag can be moved
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+          ref: ${{ inputs.ref }}
+
+      - name: Does it have examples?
+        id: has
+        run: |
+          if [ -f library/tests/live-examples.test.ts ]; then echo "examples=true" >> "$GITHUB_OUTPUT"; else echo "::notice::this commit has no examples to play"; fi
+
+      # the same cache as the firmware's workflow; setup checks every download against the lock's hashes again
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
+        if: steps.has.outputs.examples
+        with:
+          path: |
+            firmware/fm1-base/.toolchain/downloads
+            firmware/fm1-base/.toolchain/ac79-sdk
+          key: toolchain-sdk-${{ runner.os }}-${{ hashFiles('firmware/fm1-base/tools/toolchain.lock') }}
+
+      - name: The simulator
+        if: steps.has.outputs.examples
+        working-directory: firmware
+        run: make setup simulator
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce   # v7.2.0
+        if: steps.has.outputs.examples
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: The Library and the site
+        if: steps.has.outputs.examples
+        env:
+          PUBLISHED: ${{ inputs.published }}
+        run: |
+          npm ci --ignore-scripts --prefix site
+          cd library
+          npm ci --ignore-scripts
+          npm run build
+          if [ -n "$PUBLISHED" ]; then
+            curl --fail --silent --show-error --retry 3 --output dist/strudelino.min.js "https://cdn.jsdelivr.net/npm/strudelino@$PUBLISHED"
+          fi
+
+      - name: The examples, from their links
+        id: examples
+        if: steps.has.outputs.examples
+        continue-on-error: true
+        timeout-minutes: 5   # so that a page that hangs still gets to say how it went
+        working-directory: library
+        shell: bash   # (with pipefail)
+        run: npm run test:examples 2>&1 | tee "$RUNNER_TEMP/examples.txt"
+
+      - name: The Library by itself
+        id: alone
+        if: inputs.alone && steps.has.outputs.examples
+        continue-on-error: true
+        timeout-minutes: 5
+        working-directory: library
+        shell: bash
+        run: npm run test:live 2>&1 | tee "$RUNNER_TEMP/alone.txt"
+
+      - name: How it went
+        id: how
+        env:
+          HAS: ${{ steps.has.outputs.examples }}
+          EXAMPLES: ${{ steps.examples.outcome }}
+          ALONE: ${{ steps.alone.outcome }}
+        run: |
+          if [ -z "$HAS" ]; then result=none
+          elif [ "$EXAMPLES" = success ] && { [ "$ALONE" = success ] || [ "$ALONE" = skipped ]; }; then result=passed
+          elif curl --fail --silent --show-error --location --retry 3 --retry-all-errors --max-time 30 --output /dev/null https://strudel.cc/; then result=failed
+          else result=down
+          fi
+          failed=$(cat "$RUNNER_TEMP"/examples.txt "$RUNNER_TEMP"/alone.txt 2>/dev/null | sed -n 's/^ *✖ \(.*\) ([0-9.]*ms)$/\1/p' | sort -u | head -n 20 | tr '\n' '|' | head -c 2000)
+          echo "result=$result" | tee -a "$GITHUB_OUTPUT"
+          echo "failed=$failed" | tee -a "$GITHUB_OUTPUT"

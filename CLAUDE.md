@@ -16,6 +16,8 @@ None of them talks to an FM-1, except those in `bench/`.
 - `make package`: builds `build/strudelino.fwsc`, says how much RAM is free, and fails past the RAM or flash limits or without the update loader.
 - `make release VERSION=X.Y.Z`: the package of a version, with that version's identity, and the files of its release in `build/release/`. For the workflow
   `firmware-release.yml`, which a tag `firmware-vX.Y.Z` starts: `firmware/RELEASING.md`. Tags are the user's call.
+- `python3 tools/identity_free.py`: whether `FM-1_5466` is still ours alone, by the Hub's catalogue. Needs the network. `fmhub.json`, in the root, is the Hub's card:
+  `test_fmhub.py` checks it. Its `sounds` line is the user's own declaration: never add it for them.
 - `make package-bench`: `build/strudelino-bench.fwsc`, only for the checks on the FM-1: the same firmware with the switches of `bench.c`,
   which `bench/tell.py` moves while it plays. The simulator has them too.
 

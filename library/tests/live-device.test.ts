@@ -13,6 +13,7 @@ import { CONTROLS as CONTROL_IDS, KINDS, note, SOUNDS } from '../src/protocol.ts
 import { readBundle } from './fake-device.ts';
 import { guideSounds, read, WHOLE, written } from './guide-sounds.ts';
 import * as recording from './recording.ts';
+import { blocks, patterns, section } from './reference.ts';
 import { Simulator } from './simulator.ts';
 import { listen, published } from './strudel-page.ts';
 
@@ -310,15 +311,13 @@ test("Strudel's names and short aliases choose the sound, and a note without s i
     assert.deepEqual(await heard('bass: note("a2*9").s("sawtooth supersaw triangle square sine pulse white pink brown").lino()'), all);
     assert.deepEqual(await heard('bass: note("a2*8").s("saw tri sqr sin pulse").lino()'), ['pulse', 'sawtooth', 'sine', 'square', 'triangle']);
     assert.deepEqual(await heard('note("a2*8").lino()'), ['triangle']);
-    const guide = readFileSync(new URL('../../docs/usage.md', import.meta.url), 'utf8');
-    const examples = [...guide.matchAll(/```js\n([^]*?)```/g)].map(([, code]) => code!);
-    const example = examples.find((code) => code.includes('s("white*8")'));
+    const [example] = blocks(section('Every sound'));
     const played = await heard(example!);
-    assert.ok(played.includes('white') && played.length > 1, `both lines of the guide's example play: ${played}`);
-    const chords = examples.find((code) => code.includes('s("supersaw")'));
-    assert.deepEqual(await heard(chords!), ['supersaw']);
+    assert.ok(played.includes('white') && played.length > 1, `both lines of the Reference's example play: ${played}`);
+    const [chords, lead] = patterns('Supersaw');
+    assert.deepEqual(await heard(`$: ${chords}\n$: ${lead}`), ['supersaw']);
     const pitches = new Set(sent(device, s.index, device.time - 2000).map((n) => n.pitch));
-    assert.ok(pitches.has(57) && pitches.size > 3, `the chords and the lead of the guide's supersaws play: ${[...pitches]}`);
+    assert.ok(pitches.has(57) && pitches.size > 3, `the chords and the lead of the Reference's supersaws play: ${[...pitches]}`);
     assert.deepEqual(await s.problems(), []);
     assert.deepEqual(s.errors, []);
   } finally {
@@ -326,12 +325,8 @@ test("Strudel's names and short aliases choose the sound, and a note without s i
   }
 });
 
-test("the guide's examples of the low-pass reach the Device with their filter", async () => {
-  const guide = readFileSync(new URL('../../docs/usage.md', import.meta.url), 'utf8');
-  const section = guide.split('### Low-pass filter')[1]!.split('\n### ')[0]!;
-  // (acidenv needs its author's script, which has no licence: the values it gives are in CONTROLS)
-  const examples = [...section.matchAll(/```js\n([^]*?)```/g)].flatMap(([, code]) => code!.trim().split('\n'))
-    .filter((code) => !code.includes('acidenv'));
+test("the Reference's examples of the low-pass reach the Device with their filter", async () => {
+  const examples = patterns('Low-pass filter');
   assert.ok(examples.length >= 7, `${examples.length} examples`);
   const device = new Simulator();
   try {
@@ -358,10 +353,8 @@ test("the guide's examples of the low-pass reach the Device with their filter", 
   }
 });
 
-test("the guide's examples of the high-pass and the band-pass reach the Device with their filters", async () => {
-  const guide = readFileSync(new URL('../../docs/usage.md', import.meta.url), 'utf8');
-  const section = guide.split('### High-pass and band-pass filters')[1]!.split('\n### ')[0]!;
-  const examples = [...section.matchAll(/```js\n([^]*?)```/g)].flatMap(([, code]) => code!.trim().split('\n'));
+test("the Reference's examples of the high-pass and the band-pass reach the Device with their filters", async () => {
+  const examples = patterns('High-pass and band-pass filters');
   assert.ok(examples.length >= 5, `${examples.length} examples`);
   const device = new Simulator();
   try {
@@ -387,10 +380,8 @@ test("the guide's examples of the high-pass and the band-pass reach the Device w
   }
 });
 
-test("the guide's examples of the pitch envelope and the vibrato reach the Device with them", async () => {
-  const guide = readFileSync(new URL('../../docs/usage.md', import.meta.url), 'utf8');
-  const section = guide.split('### Slides and vibrato')[1]!.split('\n### ')[0]!;
-  const examples = [...section.matchAll(/```js\n([^]*?)```/g)].flatMap(([, code]) => code!.trim().split('\n'));
+test("the Reference's examples of the pitch envelope and the vibrato reach the Device with them", async () => {
+  const examples = patterns('Slides and vibrato');
   assert.ok(examples.length >= 6, `${examples.length} examples`);
   const device = new Simulator();
   try {
@@ -418,10 +409,8 @@ test("the guide's examples of the pitch envelope and the vibrato reach the Devic
   }
 });
 
-test("the guide's examples of the distortion reach the Device with it", async () => {
-  const guide = readFileSync(new URL('../../docs/usage.md', import.meta.url), 'utf8');
-  const section = guide.split('### Distortion')[1]!.split('\n### ')[0]!;
-  const examples = [...section.matchAll(/```js\n([^]*?)```/g)].flatMap(([, code]) => code!.trim().split('\n'));
+test("the Reference's examples of the distortion reach the Device with it", async () => {
+  const examples = patterns('Distortion');
   assert.ok(examples.length >= 5, `${examples.length} examples`);
   const device = new Simulator();
   const file = scratch();
@@ -451,10 +440,8 @@ test("the guide's examples of the distortion reach the Device with it", async ()
   }
 });
 
-test("the guide's examples of the fuzz reach the Device with it", async () => {
-  const guide = readFileSync(new URL('../../docs/usage.md', import.meta.url), 'utf8');
-  const section = guide.split('### Fuzz')[1]!.split('\n### ')[0]!;
-  const examples = [...section.matchAll(/```js\n([^]*?)```/g)].flatMap(([, code]) => code!.trim().split('\n'));
+test("the Reference's examples of the fuzz reach the Device with it", async () => {
+  const examples = patterns('Fuzz');
   assert.ok(examples.length >= 5, `${examples.length} examples`);
   const device = new Simulator();
   const file = scratch();
@@ -484,10 +471,8 @@ test("the guide's examples of the fuzz reach the Device with it", async () => {
   }
 });
 
-test("the guide's examples of the delay reach the Device with it", async () => {
-  const guide = readFileSync(new URL('../../docs/usage.md', import.meta.url), 'utf8');
-  const section = guide.split('### Delay')[1]!.split('\n### ')[0]!;
-  const examples = [...section.matchAll(/```js\n([^]*?)```/g)].flatMap(([, code]) => code!.trim().split('\n'));
+test("the Reference's examples of the delay reach the Device with it", async () => {
+  const examples = patterns('Delay');
   assert.ok(examples.length >= 3, `${examples.length} examples`);
   const device = new Simulator();
   const file = scratch();
@@ -521,10 +506,8 @@ test("the guide's examples of the delay reach the Device with it", async () => {
   }
 });
 
-test("the guide's examples of the reverb reach the Device with it", async () => {
-  const guide = readFileSync(new URL('../../docs/usage.md', import.meta.url), 'utf8');
-  const section = guide.split('### Reverb')[1]!.split('\n### ')[0]!;
-  const examples = [...section.matchAll(/```js\n([^]*?)```/g)].flatMap(([, code]) => code!.trim().split('\n'));
+test("the Reference's examples of the reverb reach the Device with it", async () => {
+  const examples = patterns('Reverb');
   assert.ok(examples.length >= 2, `${examples.length} examples`);
   const device = new Simulator();
   const file = scratch();
@@ -553,10 +536,8 @@ test("the guide's examples of the reverb reach the Device with it", async () => 
   }
 });
 
-test("the guide's examples of FM play on the FM Engine", async () => {
-  const guide = readFileSync(new URL('../../docs/usage.md', import.meta.url), 'utf8');
-  const section = guide.split('### FM')[1]!.split('\n### ')[0]!;
-  const examples = [...section.matchAll(/```js\n([^]*?)```/g)].flatMap(([, code]) => code!.trim().split('\n'));
+test("the Reference's examples of FM play on the FM Engine", async () => {
+  const examples = patterns('FM');
   assert.ok(examples.length >= 2, `${examples.length} examples`);
   const device = new Simulator();
   const file = scratch();
@@ -585,10 +566,8 @@ test("the guide's examples of FM play on the FM Engine", async () => {
   }
 });
 
-test("the guide's drums reach the drum Part, and take no Part of the synths", async () => {
-  const guide = readFileSync(new URL('../../docs/usage.md', import.meta.url), 'utf8');
-  const section = guide.split('### Drums')[1]!.split('\n## ')[0]!;
-  const examples = [...section.matchAll(/```js\n([^]*?)```/g)].flatMap(([, code]) => code!.trim().split('\n'));
+test("the Reference's drums reach the drum Part, and take no Part of the synths", async () => {
+  const examples = [...patterns('Drums'), ...patterns('The four Kits')];
   assert.ok(examples.length >= 4, `${examples.length} examples`);
   const device = new Simulator();
   const file = scratch();
@@ -597,7 +576,7 @@ test("the guide's drums reach the drum Part, and take no Part of the synths", as
     await s.evaluate(`${LOAD}${A2}.lino()`);
     await s.connected();
     for (const code of examples) {
-      await s.evaluate(`${LOAD}${code}\n$: note("a1*4").s("saw").gain(0).lino()`);
+      await s.evaluate(`${LOAD}$: ${code}\n$: note("a1*4").s("saw").gain(0).lino()`);
       await wait(1000); // (notes already sent before the evaluation)
       const from = device.time;
       await device.record(file);
@@ -618,10 +597,8 @@ test("the guide's drums reach the drum Part, and take no Part of the synths", as
   }
 });
 
-test("the guide's kicks turn the Device's notes down, also from the browser", async () => {
-  const guide = readFileSync(new URL('../../docs/usage.md', import.meta.url), 'utf8');
-  const section = guide.split('### Ducking')[1]!.split('\n### ')[0]!;
-  const examples = [...section.matchAll(/```js\n([^]*?)```/g)].map(([, code]) => code!);
+test("the Reference's kicks turn the Device's notes down, also from the browser", async () => {
+  const examples = blocks(section('Ducking'));
   assert.equal(examples.length, 2);
   const device = new Simulator();
   const file = scratch();
@@ -660,7 +637,7 @@ test("the guide's kicks turn the Device's notes down, also from the browser", as
       assert.equal(await s.evalError(), undefined, code);
     }
     const missing = (await s.log()).filter((line) => line.includes('duck target orbit'));
-    assert.ok(missing.length > 0, 'the guide says so');
+    assert.ok(missing.length > 0, 'the Reference says so');
     assert.deepEqual(await s.problems(), []);
     assert.deepEqual(s.errors, []);
   } finally {
@@ -668,17 +645,17 @@ test("the guide's kicks turn the Device's notes down, also from the browser", as
   }
 });
 
-test("the guide's whole sounds are those that the firmware's tests play and measure", async () => {
+test("the Reference's whole sounds are those that the firmware's tests play and measure", async () => {
   const sounds = guideSounds();
   assert.equal(sounds.length, 17);
-  assert.ok(written(await read(browser, sounds)) === readFileSync(WHOLE, 'utf8'), 'the guide changed: npm run guide-sounds, then the firmware tests');
+  assert.ok(written(await read(browser, sounds)) === readFileSync(WHOLE, 'utf8'), 'the Reference changed: npm run guide-sounds, then the firmware tests');
 });
 
 /** A record's controls, three bytes each, as pairs of a control and its value in steps. */
 const inSteps = (controls: number[]) =>
   controls.flatMap((id, i) => (i % 3 ? [] : [id * 1000, controls[i + 1]! * 128 + controls[i + 2]!])); // (another control is never a step away)
 
-test("the guide's whole sounds reach the Device, each with all its notes", async () => {
+test("the Reference's whole sounds reach the Device, each with all its notes", async () => {
   const whole = JSON.parse(readFileSync(WHOLE, 'utf8'));
   const device = new Simulator();
   try {
@@ -709,11 +686,9 @@ test("the guide's whole sounds reach the Device, each with all its notes", async
   }
 });
 
-test("the guide's gate by hand strikes the whole chord again at each open step, and the Device takes only its tails", async () => {
-  const guide = readFileSync(new URL('../../docs/usage.md', import.meta.url), 'utf8');
-  const section = guide.split('### How many notes at once')[1]!.split('\n## ')[0]!;
+test("the Reference's gate by hand strikes the whole chord again at each open step, and the Device takes only its tails", async () => {
   // (trancegate needs its author's script, which has no licence)
-  const code = [...section.matchAll(/```js\n([^]*?)```/g)].map(([, c]) => c!).find((c) => c.includes('.struct('))!;
+  const code = patterns('How many notes at once').find((c) => c.includes('.struct('))!;
   const device = new Simulator();
   const file = scratch();
   try {

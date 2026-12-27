@@ -2,7 +2,7 @@
 
 # Examples
 
-Short patterns to play, change and take apart. They are [CC0](/examples/LICENSE.txt): use them as you like, without asking or naming anyone.
+Short patterns to play, change and take apart. They are [CC0](/examples/LICENSE.txt): use them as you like, without asking or naming anyone. What each word in them does is in [the Reference](/reference/).
 
 {{if library}}
 {{if firmware}}

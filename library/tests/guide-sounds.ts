@@ -1,29 +1,28 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The usage guide's whole sounds, as notes for the Device: the live strudel.cc reads the guide's own lines, and the
+// The Reference's whole sounds, as notes for the Device: the live strudel.cc reads the page's own lines, and the
 // Library's own code turns them into what it sends. The firmware's tests play them from firmware/tests/whole.json.
-// `npm run guide-sounds` writes that file again after a change to the guide. Needs the network and a build.
-import { readFileSync, writeFileSync } from 'node:fs';
+// `npm run guide-sounds` writes that file again after a change to the page. Needs the network and a build.
+import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { type Browser, chromium } from 'playwright-core';
 import { type Asked, read as readCode, sent } from './offline.ts';
+import { blocks, section } from './reference.ts';
 import { openStrudel } from './strudel-page.ts';
 
 const BUILT = fileURLToPath(new URL('../dist/strudelino.min.js', import.meta.url));
 const ADDRESS = 'https://cdn.jsdelivr.net/npm/strudelino@0.0.0';
-const GUIDE = new URL('../../docs/usage.md', import.meta.url);
 export const WHOLE = new URL('../../firmware/tests/whole.json', import.meta.url);
-/** How long the guide's sounds are, before they repeat, in cycles. */
+/** How long the Reference's sounds are, before they repeat, in cycles. */
 export const CYCLES = 4;
 
 /** A note as whole.json keeps it: seconds from the start, Part, sound, MIDI note, seconds, and the controls in their units. */
 export type Row = [number, number, string, number, number, Record<string, number>];
 
-/** The sounds of the guide: their names, as rave_stab, and their code. */
+/** The sounds of the Reference: their names, as rave_stab, and their code. */
 export function guideSounds(): { name: string; code: string }[] {
-  const section = readFileSync(GUIDE, 'utf8').split('## 17. Sounds to start from')[1]!;
-  return section.split('\n### ').slice(1).map((part) => ({
+  return section('Sounds to start from').split('\n### ').slice(1).map((part) => ({
     name: part.split('\n')[0]!.toLowerCase().replaceAll(' ', '_'),
-    code: part.match(/```js\n([^]*?)```/)![1]!.trim(),
+    code: blocks(part)[0]!.trim(),
   }));
 }
 

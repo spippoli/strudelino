@@ -9,7 +9,7 @@ import { asVersion, buildSite, serve } from './site.ts';
 
 const AXE = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 const VERSION = '1.0.0-beta.2';
-const PAGES = [['Start', ''], ['Install', 'install/'], ['Examples', 'examples/']] as const;
+const PAGES = [['Start', ''], ['Install', 'install/'], ['Reference', 'reference/'], ['Examples', 'examples/']] as const;
 
 let browser: Browser;
 const sites: Record<string, Awaited<ReturnType<typeof serve>>> = {};
@@ -134,6 +134,42 @@ describe('Examples', { concurrency: 4 }, () => {
       const shown = await page.locator('pre code').allTextContents();
       assert.deepEqual(shown.map((code) => `${code}\n`).sort(), files.map((code) => code.replace(/await import.*\n/, '')).sort());
     }));
+});
+
+// What it says is checked with the Library: library/tests/reference.test.ts.
+describe('Reference', { concurrency: 4 }, () => {
+  const line = `await import('https://cdn.jsdelivr.net/npm/strudelino@${VERSION}')\n`;
+
+  test('with a version of the Library: whole code opens with the line that loads it, and each link says which it is', () => on('both', 'reference/', async (page) => {
+    assert.doesNotMatch(await words(page), /not published|Nothing is published/);
+    const shown = await page.locator('.strudel').evaluateAll((all) => all.map((e) => ({ code: `${e.querySelector('code')!.textContent}\n`, link: e.querySelector('a')!.href, name: e.querySelector('a')!.textContent! })));
+    assert.ok(shown.length > 17, `${shown.length} links`);
+    for (const { code, link } of shown) assert.equal(Buffer.from(decodeURIComponent(link.split('#')[1]!), 'base64').toString(), line + code);
+    assert.equal(new Set(shown.map(({ name }) => name)).size, shown.length, 'two links have the same name');
+    assert.ok(shown.some(({ name }) => name === 'Open in Strudel: Techno line'));
+  }));
+
+  for (const site of ['nothing', 'firmware'])
+    test(`with no Library, ${site} published: it says so, and has the code without links`, () => on(site, 'reference/', async (page) => {
+      assert.match(await words(page), site === 'nothing' ? /Nothing is published yet/ : /connects Strudel to the FM-1 is not published yet/);
+      assert.doesNotMatch(await page.content(), /await import|jsdelivr|strudel\.cc\/#/);
+      assert.match(await words(page), /setcpm\(134\/4\)/);
+    }));
+
+  test('with only the Library: that the firmware is missing', () => on('library', 'reference/', async (page) => {
+    assert.match(await words(page), /The firmware is not published yet/);
+  }));
+
+  test('on a phone the big table scrolls, with the keyboard too, and the name of the control stays in sight', () => on('both', 'reference/', async (page) => {
+    const table = page.getByRole('group', { name: 'Table: Every control' }), name = table.locator('td').first();
+    assert.ok(await table.evaluate((e) => e.scrollWidth > e.clientWidth + 100));
+    const before = (await name.boundingBox())!.x;
+    await table.focus();
+    for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight');
+    await page.waitForFunction(() => document.activeElement!.scrollLeft > 50);
+    assert.equal((await name.boundingBox())!.x, before);
+    assert.equal(await page.evaluate(() => scrollX), 0, 'the page itself stays');
+  }, { viewport: { width: 320, height: 640 } }));
 });
 
 describe('every page', { concurrency: 4 }, () => {

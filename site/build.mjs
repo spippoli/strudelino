@@ -23,6 +23,7 @@ import { versionOf } from './src/found.ts';
 const PAGES = [
   { name: 'Start', at: '', from: 'start.md' },
   { name: 'Install', at: 'install/' },
+  { name: 'Reference', at: 'reference/', from: 'reference.md' },
   { name: 'Examples', at: 'examples/', from: 'examples.md' },
 ];
 /** The Device's screens that the pages show, as /screens/NAME.png: the approved ones of the firmware's tests, so they are what the Device draws. */
@@ -89,7 +90,7 @@ for (const page of PAGES) {
     try {
       const published = { firmware: !!meta, library };
       const text = examples(readFileSync(`pages/${page.from}`, 'utf8'), published, (name) => readFileSync(`examples/${name}.js`, 'utf8'));
-      written = write(choose(text, published), ROOT);
+      written = write(choose(text, published), ROOT, library);
     } catch (e) {
       throw new Error(`pages/${page.from}: ${e.message}`);
     }

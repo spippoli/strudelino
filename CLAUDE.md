@@ -102,6 +102,13 @@ measures how many notes fit. On it a blank line in the code divides one pattern 
 everything is, for who does not see it. A change to what a control does changes the page and the drawing. `library/tests/play.test.ts` compares the page with `front.ts`, `FEEL` and
 `protocol.md`, `firmware/tests/test_play.py` with what the firmware does, and `test:live-device` takes its first steps on strudel.cc.
 
+`pages/problems.md` is for who is stuck. Every message of the Library, in the notice or in the log, has its row there: `library/tests/problems.test.ts` reads the messages from the source
+and fails with the words that the page lacks, or no longer needs. A message is written in the code as anywhere else, nothing is to be registered. What was not tried on hardware is in "Not tried yet":
+take a line away only once it was. Published versions of the Library keep the address of `#new-versions`, and of `/update/`.
+
+The install page also reads what the firmware remembers of a crash (`report()` in `src/device.ts`), with `fm1-base`'s readout: `tests/report.test.ts`. It only asks. A power-off forgets it, as
+`crash_history` is off in `fm1.toml`: with it on, `problems.md` and the page change.
+
 - `npm ci`: once per clone or worktree. Needs Node 24 or later.
 - `npm run check`: types.
 - `npm run build -- --package FILE.fwsc --library X.Y.Z`: builds `dist/`, with the package that the install page installs and the version in the import lines. Without

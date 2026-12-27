@@ -21,6 +21,7 @@ from test_notes import RATE
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.append(str(ROOT / "bench"))
+import flash  # noqa: E402
 import listen  # noqa: E402
 import load  # noqa: E402
 import panel  # noqa: E402
@@ -37,6 +38,23 @@ def switch(name=None, value=0, which=None):
 
 def line(name, value):
     return "sysex " + switch(name, value).hex(" ").upper()
+
+
+class Flash(unittest.TestCase):
+    """bench/flash.py, which says whether a backup of the FM-1 holds a package."""
+
+    def test_a_sector_that_is_not_the_packages(self):
+        from fm1pkg_make import ufw, flash_image
+        image = flash_image(bytes(range(256)) * 1000, 0x980F, 0x93000)
+        raw = ufw(image, bytes(64), "FM-1_5466000001")
+        backup = bytearray(b"\xff" * 0x100000)
+        backup[:len(image)] = image
+        end, wrong = flash.compare(bytes(backup), raw)
+        self.assertGreater(end, 0x4000 + 256_000)
+        self.assertEqual(wrong, [])
+        backup[0x12345] ^= 1
+        backup[end] ^= 1                                   # after the firmware: not compared
+        self.assertEqual(flash.compare(bytes(backup), raw)[1], [0x12000])
 
 
 class Switches(unittest.TestCase):

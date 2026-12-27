@@ -409,7 +409,7 @@ class Panel(unittest.TestCase):
         self.assertGreater(drawn(1900), 0)
         self.assertEqual(drawn(50), 0)
         self.assertGreater(drawn(300), 0, "it goes after two seconds")
-        self.assertEqual(drawn(3000), 0)
+        self.assertEqual(drawn(1500), 0)
 
     def test_the_lights_say_what_the_keys_can_play(self):
         self.assertEqual(self.lights(), ["7-dim", "19-dim"])

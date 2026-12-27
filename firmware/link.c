@@ -32,7 +32,7 @@ enum { R_NOTE = 0x01, R_DUCK = 0x02, R_SETTINGS = 0x03, R_KNOB = 0x04, R_RELEASE
 static int notes_wait(uint32_t clock, int at_once, uint32_t part, uint8_t wave, float pitch, float duration,
                       const struct carried *r, uint32_t key);
 static void keys_hear(uint32_t part, uint8_t wave, const struct carried *r);   /* keys.c's, */
-static void keys_follow(uint32_t binding, uint32_t control, uint32_t value), keys_set(const struct carried *r), keys_update(void);   /* as these */
+static void keys_follow(uint32_t binding, uint32_t control, uint32_t value), keys_set(const struct carried *r), keys_update(void), own_update(void);   /* as these */
 static int settings_wait(uint32_t clock, int at_once, const struct controls *c);
 static int duck_wait(uint32_t clock, int at_once, uint32_t orbit, float attack, float depth);
 static void notes_release(void);
@@ -274,7 +274,7 @@ static uint8_t answered, welcome_waits;  /* the last question has its answer; it
 static uint32_t roundtrip = NONE;        /* of the last question, for the next */
 static uint32_t counters[COUNTERS], damaged_seen, full_seen, status_sent[COUNTERS], cores_sent, status_ms;
 static uint8_t mismatch;                 /* the last hello's protocol: which side to update (screen.c) */
-static volatile uint8_t plays_pressed;   /* counts the presses of PLAY: the audio interrupt's (front.c) */
+static volatile uint8_t plays_pressed, homes_pressed;   /* count the presses of PLAY and HOME: the audio interrupt's (front.c) */
 static uint8_t plays_seen;
 static uint32_t seq_next;                /* the seq the next bundle should have; NONE: the first after a welcome */
 
@@ -598,6 +598,7 @@ static void link_poll(void)
     }
     knobs_update();
     keys_update();
+    own_update();
     if (plays_seen != plays_pressed) {
         plays_seen = plays_pressed;
         if (!session)

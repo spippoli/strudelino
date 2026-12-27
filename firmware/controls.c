@@ -24,6 +24,24 @@ static float from_kind(uint32_t kind, uint32_t v)   /* a 14-bit number, back in 
     }
 }
 
+static uint32_t to_kind(uint32_t kind, float x)       /* and from its unit: what the Device itself changes (alone.c) */
+{
+    float v;
+    switch (kind) {
+    case K_FREQ: v = x > 20.0f ? fm_log2f(x / 20.0f) * (16383.0f / 10.0f) : 0.0f; break;
+    case K_TIME: v = x > 0.0f ? fm_maxf(fm_log2f(x / 0.0005f) * 1024.0f + 1.0f, 1.0f) : 0.0f; break;
+    case K_GAIN: v = x * 4096.0f; break;
+    case K_LEVEL: v = x * 8191.0f; break;
+    case K_PAN: v = x * 16382.0f; break;
+    case K_Q: v = x * 256.0f; break;
+    case K_OCTAVES: v = x * 1024.0f + 8192.0f; break;
+    case K_SEMITONES: v = x * 128.0f + 8192.0f; break;
+    case K_SMALL: v = x * 128.0f; break;
+    default: v = x;
+    }
+    return (uint32_t)(fm_clampf(v, 0.0f, 16383.0f) + 0.5f);
+}
+
 /* -------------------------------------------------- section 8: controls --- */
 /* the kind of every control the protocol has, in the order of their ids: 0 is none */
 static const uint8_t control_kind[] = {
@@ -44,6 +62,7 @@ static const uint8_t control_kind[] = {
 #define CTL_LAST (sizeof control_kind - 1u)
 #define CTL_FOLLOW 0x7Fu                 /* not a control: this note's control follows a Binding (the knob record) */
 #define NO_BINDING 127u                  /* Bindings go from 0 to 126 */
+#define OWN_BINDING 128u                 /* none of a page's: the knobs without Strudel move it (alone.c) */
 #define NO_VALUE 0xFFFFu                 /* a control that a record does not carry */
 
 #define PAN_NONE -1.0f                   /* no pan: the sound in full on both sides */

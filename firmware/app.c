@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Strudelino. The keys play the sound of a Part (keys.c), the screen shows the sliders under the knobs (screen.c), the lights how the
- * page is (lights.c), the Device says hello to the Library (link.c) and plays its timed notes, in stereo (notes.c, oscillators.c, lowpass.c,
- * highband.c, distort.c, drums.c, fuzz.c, mix.c), as many as the budget lets sound (costs.c), on both cores (cores.c), and in time (late.c).
+/* Strudelino. The keys play the sound of a Part (keys.c), which the knobs move without Strudel (alone.c), the screen shows what is under
+ * the knobs (screen.c), the lights how the page is (lights.c), the Device says hello to the Library (link.c) and plays its timed notes, in
+ * stereo (notes.c, oscillators.c, lowpass.c, highband.c, distort.c, drums.c, fuzz.c, mix.c), as many as the budget lets sound (costs.c), on
+ * both cores (cores.c), and in time (late.c).
  * The limiter is the last stage (limiter.c); MASTER comes after it, and after the USB recording.
  * Compiled after fm1-base in the same unit (device/unity.c, host/plat_host.c): its drawing (gfx.c), screen reader
  * (announce.c) and USB code are in scope. */
@@ -32,6 +33,7 @@
 #include "notes.c"
 #include "knobs.c"
 #include "keys.c"
+#include "alone.c"
 #include "speaker.c"
 
 #define MIDI_A_BLOCK 64u                 /* the most MIDI messages read in one audio block */

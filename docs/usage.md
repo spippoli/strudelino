@@ -844,7 +844,8 @@ The screen has a row for each knob, in the same order: the control and the Block
 - **`SOUND ONLY`** in a row: the slider has a variable or an expression for its number, so its knob does not change the code.
 - **`add slider() to your code`**: the code has none.
 - **`UPDATE THE FM-1` or `UPDATE THE CODE`**: the firmware and the Library do not speak the same protocol, and that is the older one.
-- Until the first evaluation, and with no page connected, the screen shows Strudelino and its version.
+- Until the first evaluation, the screen shows Strudelino and its version. With no page connected, it shows
+  [the knobs without Strudel](#without-strudel).
 
 Long names and numbers are cut to what fits: 12 characters, and 8 for the number.
 
@@ -900,6 +901,27 @@ lead: s("supersaw").lpf(slider(2000, 100, 8000)).room(.4).keys()
 - Delete the Block, or mute it by hand with `_`, and the keys go back to what they played before.
 - With a drum in it, as in `kit: s("bd").bank("trance").keys()`, the keys play the drums of that Kit, all with those controls.
 - There can be up to four, on the Parts that your patterns leave free. When none is free, it shares one, and the log says so.
+
+### Without Strudel
+
+With no page connected the FM-1 goes on as a small synth: the keys play the last sounds of your code, and the knobs change them. It is so from
+when you switch it on, and as soon as the page closes or the cable is pulled. A computer that sleeps counts as gone after five seconds. What
+sounds is never cut.
+
+| | KNOB 1 | KNOB 2 | KNOB 3 | KNOB 4 |
+|---|---|---|---|---|
+| at first | `lpf` | `lpq` | `release` | `room` |
+| after a turn of SELECT | `attack` | `decay` | `delay` | `fuzz` |
+
+- **They change the sound that the keys play**: that of the Part you choose with PRESETS, or one of `.keys()`. Each knob starts from the
+  value that your code gave. At power-on it is a `sawtooth` without a filter.
+- **The screen** says `NO STRUDEL`, and shows the four controls with their values in Strudel's units, so that you can write them in your code.
+  HOME goes back to the first four.
+- **`lpf` at the top is `OFF`**: no filter at all.
+- **A key that you are holding** follows `lpf`, `lpq`, `delay` and `room`, and `fuzz` if it began with some. The rest is heard from the next key.
+- **PLAY** releases all notes. SAVE, ALGORITHM and the top buttons do nothing.
+- About ten notes of a `sawtooth` fit at once, and four of a stereo `supersaw` with a filter.
+- Nothing is saved: a new evaluation brings the sounds of the code back, and so does switching off, to the `sawtooth`.
 
 ## 14. Messages in Strudel's log
 
@@ -970,7 +992,7 @@ If the check fails, nothing is said.
 - The basic synth sounds, supersaws, FM and drums only, with level, envelope, pan, the filters, distortion, fuzz, delay, reverb,
   [ducking](#ducking) and the controls of [sounds](#5-sounds).
 - From about 4 to 44 notes at once, by [what each one uses](#how-many-notes-at-once).
-- The FM-1's knobs, buttons, keys and lights and the screen's rows were tried in the simulator only. ARP, SEQ and REC do nothing.
+- What the knobs do [without Strudel](#without-strudel) was tried in the simulator only. ARP, SEQ and REC do nothing.
 - No release: the firmware is installed with the developers' tools, and the only published Library is a trial.
 
 What comes next, and in which order: the [spec of the first release](spec/first-release.md).

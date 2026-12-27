@@ -71,6 +71,17 @@ static void keys_follow(uint32_t binding, uint32_t control, uint32_t value)
             drums_said[k].value[control] = (uint16_t)value;
 }
 
+/* A knob without Strudel has changed this sound (alone.c). */
+static void keys_say(uint32_t choice, uint32_t control, uint32_t value)
+{
+    struct said *s = said_by(choice);
+    if (!s->wave) {                      /* nothing said: what the keys play then is one from now on */
+        (void)controls_read(&s->controls, 0, 0);
+        s->wave = W_SAWTOOTH;
+    }
+    s->controls.value[control] = (uint16_t)value;
+}
+
 /* A settings record: the sounds with the delay's time go along with the tempo. (Those with another time asked for that.) */
 static void keys_set(const struct carried *r)
 {
@@ -184,6 +195,8 @@ static int keys_read(const uint8_t *p, const uint8_t *end)
     return 1;
 }
 
+static void own_follow(struct carried *r);   /* alone.c's */
+
 /* A key's note into the waiting room. 0: that is full. */
 static int key_note(uint32_t k, uint32_t press, uint32_t pitch)
 {
@@ -195,8 +208,10 @@ static int key_note(uint32_t k, uint32_t press, uint32_t pitch)
         r = s->controls;
     else
         (void)controls_read(&r, 0, 0);   /* nothing said */
-    if (part)
+    if (part) {
+        own_follow(&r);
         return notes_wait(clock24(), 1, part, s->wave ? s->wave : W_SAWTOOTH, (float)pitch, KEY_HOLD, &r, k + 1u + (press << 8));
+    }
     for (d = 0; d < DRUMS && drum_keys[d] != k; d++)
         ;
     if (d == DRUMS)
@@ -228,24 +243,27 @@ static void keys_update(void)            /* every pass, after the frames */
 
 static uint32_t keys_named(void) { return named; }
 
-/* What the keys play, for the screen: "Part 1, supersaw", or the name that the code gives to a sound of theirs. */
+/* Whose sound it is, for the screen: "Part 1", "Drums", or the name that the code gives to a sound of the keys. */
+static void keys_who(char *to, uint32_t size)
+{
+    uint32_t part = keys_choice();
+    char number[2] = {(char)('0' + part), 0};
+    to[0] = 0;
+    add(to, size, part >= PARTS ? slots[part - PARTS].name : part ? "Part " : "Drums");
+    if (part && part < PARTS)
+        add(to, size, number);
+}
+
+/* And what the keys play: "Part 1, supersaw", or the name that the code gives to a sound of theirs. */
 static void keys_name(char *to, uint32_t size)
 {
     static const char *const waves[W_BD] = {
         [W_SAWTOOTH] = "sawtooth", [W_SUPERSAW] = "supersaw", [W_TRIANGLE] = "triangle", [W_SQUARE] = "square", [W_PULSE] = "pulse",
         [W_SINE] = "sine", [W_FM] = "fm", [W_WHITE] = "white", [W_PINK] = "pink", [W_BROWN] = "brown"};
     uint32_t part = keys_choice(), wave = said_by(part)->wave;
-    char number[2] = {(char)('0' + part), 0};
-    to[0] = 0;
-    if (part >= PARTS) {
-        add(to, size, slots[part - PARTS].name);
-        return;
-    }
-    if (!part) {
-        add(to, size, "Drums");
-        return;
-    }
-    add(to, size, "Part "), add(to, size, number), add(to, size, ", "), add(to, size, waves[wave ? wave : W_SAWTOOTH]);
+    keys_who(to, size);
+    if (part && part < PARTS)
+        add(to, size, ", "), add(to, size, waves[wave ? wave : W_SAWTOOTH]);
 }
 
 /* The keys' lights: the two C dim, or the drums. The ones that are down and play are full. */

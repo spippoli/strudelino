@@ -1266,6 +1266,14 @@ static void change_levels(float *x, float *y, const struct move *m, float from, 
         change_level(y, m, from, to, n);
 }
 
+/* What came out of a low-pass that is not heard, or not yet, or not any more: `plain` is what went in. */
+SELDOM void without_filter(float *x, const float *plain, const struct move *m, float from, float to, uint32_t n)
+{
+    uint32_t k;
+    for (k = 0; k < n; k++)
+        x[k] = x[k] * moving(m, from > 0.0f ? 0.0f : 1.0f, to > 0.0f ? 0.0f : 1.0f, k) + plain[k] * moving(m, from, to, k);
+}
+
 /* The next n frames through the note's filters: in stereo each side has its own, and y is 0 in mono. The right ones
  * start as a copy of the left ones, as both sides are the same until then. On the way back to mono the two sides' may
  * still differ when the sides no longer do, so the right side also moves over to the left one: neither way clicks. */
@@ -1275,6 +1283,8 @@ static void voice_filters(struct voice *v, const struct move *m, float *x, float
     struct lowpass_note own;
     const struct lowpass_note *low = &s->lowpass;
     int follows = s->lowpass.on && s->osc.follows;
+    float open = follows ? s->lowpass.plain : 0.0f, opened = follows && m ? m->from->lowpass.plain : 0.0f;
+    float plain[2][DRIFT_FRAMES];
     struct lowpass *left = &lowpasses[v->sides.lowpass[0]], *right = &lowpasses[v->sides.lowpass[1]];   /* (if s->lowpass.on) */
     if (y) {
         if (!v->two_sides)
@@ -1287,6 +1297,11 @@ static void voice_filters(struct voice *v, const struct move *m, float *x, float
     }
     if (follows) {                       /* (what goes in and comes out moves outside the filter) */
         own = s->lowpass, own.drive = own.level = 1.0f, low = &own;
+        if (open > 0.0f || opened > 0.0f) {
+            memcpy(plain[0], x, n * sizeof x[0]);
+            if (y)
+                memcpy(plain[1], y, n * sizeof y[0]);
+        }
         change_levels(x, y, m, m ? m->from->lowpass.drive : 0.0f, s->lowpass.drive, n);
     }
     if (s->lowpass.on && y)
@@ -1295,6 +1310,11 @@ static void voice_filters(struct voice *v, const struct move *m, float *x, float
         lowpass_run(left, low, x, n);
     if (follows)
         change_levels(x, y, m, m ? m->from->lowpass.level : 0.0f, s->lowpass.level, n);
+    if (open > 0.0f || opened > 0.0f) {
+        without_filter(x, plain[0], m, opened, open, n);
+        if (y)
+            without_filter(y, plain[1], m, opened, open, n);
+    }
     if (m) {
         if (y)
             highband_moves(&v->highband_right, &m->from->highband, &s->highband, m->way, y, n);

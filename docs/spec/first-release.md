@@ -195,6 +195,8 @@ errors in [its ticket](https://github.com/spippoli/strudelino/issues/23), and th
 [tests in Chrome](https://github.com/spippoli/strudelino/issues/35).
 
 - The last sound of each Part stays playable. Nothing is saved to flash and nothing survives power-off.
+- The knobs move the sound that the keys play, from the value it has. A key that is held follows `lpf`, `lpq`, `room` and `delay`, and
+  `fuzz` if it began with some: a fuzz that might come would take the room of half the keys. `lpf` at the top is no filter.
 - The page counts as gone when the cable is pulled, when it says goodbye, or after 5 seconds without an answer.
 - The Library connects and reconnects by itself, the pattern never waits, and the code's values win on return.
 - Without a Device, `.lino()` lines are silent and the page shows a notice. This is also what someone without an FM-1

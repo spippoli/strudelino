@@ -11,7 +11,7 @@
 
 /* the protocol's order */
 static const uint8_t encoder_order[ENCODERS] = {EN_K1, EN_K2, EN_K3, EN_K4, EN_SELECT, EN_ALGO, EN_PRESET};
-enum { E_PRESETS = 6 };                  /* PRESETS in it */
+enum { E_SELECT = 4, E_PRESETS = 6 };    /* SELECT and PRESETS in it */
 static const uint8_t button_order[NB] = {B_PLAY, B_SAVE, B_HOME, B_FX, B_SEL, B_ENV, B_LFO, B_EDIT, B_GLO,
                                          B_OCTDN, B_OCTUP, B_ARP, B_SEQ, B_REC};
 static uint32_t keys_down, buttons_down; /* the audio interrupt's: what is held in this block */
@@ -78,6 +78,8 @@ static void front_begins(void)           /* audio interrupt, at the start of eac
     }
     if (buttons & ~buttons_down & 1u << B_PLAY)
         plays_pressed++;
+    if (buttons & ~buttons_down & 1u << B_HOME)
+        homes_pressed++;
     buttons_down = buttons;
     keys_down = keys;
 }

@@ -1,5 +1,5 @@
 # The splash, and the first screen after it.
 wait 300
 splashshot splash.png
-shot screen.png
+shot alone_start.png
 canvas

@@ -69,7 +69,7 @@ class Approved(Shown):
 
     def test_the_splash_and_the_start(self):
         out = run("screen")
-        for name in ("splash", "screen"):
+        for name in ("splash", "alone_start"):
             with self.subTest(name):
                 new, old = (Image.open(folder / f"{name}.png").convert("RGB") for folder in (out, HERE / "approved"))
                 self.assertIsNone(ImageChops.difference(new, old).getbbox(), f"{name} changed: see {out}")
@@ -100,7 +100,12 @@ class Approved(Shown):
         self.connect(*rows(groups=0))
         self.assert_approved("no_slider")
 
+    def test_a_page_that_has_not_said_its_sliders(self):
+        self.connect()
+        self.assert_approved("screen")
+
     def test_what_the_keys_play_after_presets(self):
+        self.connect()
         self.device.turn("PRESETS", 1)
         self.show(ms=100)
         self.assert_approved("keys_start")
@@ -132,17 +137,17 @@ class What(Shown):
                 self.assertEqual(held[meaning["row"]], "|".join([kind, meaning["name"], meaning["block"], meaning["value"], str(meaning["position"])]))
                 self.assertIn(f"group {meaning['group'] + 1}/{meaning['groups']}", screen)
 
-    def test_the_start_screen_comes_back_when_the_page_goes_and_another_page_shows_its_own_sliders(self):
+    def test_the_devices_own_knobs_come_back_when_the_page_goes_and_another_page_shows_its_own_sliders(self):
         self.connect(*rows(*SONG))
-        self.assertTrue(self.rows()[0].startswith("screen 1 "))
+        self.assertTrue(self.rows()[0].startswith("screen 2 "))
         self.device.send(hello(0, 1, 99))
         self.device.run(20)
-        self.assertTrue(self.rows()[0].startswith("screen 1 "), "nothing flashes in between")
+        self.assertTrue(self.rows()[0].startswith("screen 2 "), "nothing flashes in between")
         self.show(slider(SESSION, 0, name="old", block="x", value="1"), slider(99, 0, name="new", block="y", value="2"))
         self.assertEqual(self.rows()[1][0], "slider|new|y|2|0")
         self.device.run(6000)                          # no answers
-        self.assertTrue(self.rows()[0].startswith("screen 0 "))
-        self.assert_approved("screen")
+        self.assertTrue(self.rows()[0].startswith("screen 1 "))
+        self.assert_approved("alone_start")
 
     def test_a_row_is_lit_from_the_first_click_for_a_second_and_a_half(self):
         self.connect(*rows(*SONG[:3]))
@@ -223,8 +228,14 @@ class Said(unittest.TestCase):
         said = self.said("turned", sysex(HELLO), "wait 10", *map(sysex, rows(groups=0)), "wait 100",
                          *map(sysex, rows(SONG[0], {**cut, "value": "7"})), "wait 100",
                          *turned(0, SONG[0], "1250", "1260"), "wait 400", *turned(1, cut, "8"), "wait 400")
-        self.assertEqual(said[1:], ["STRUDELINO add slider() to your code", "KNOB 1 lpf bass 1240. KNOB 2 cut 7 SOUND ONLY.",
+        self.assertEqual(said[1:], ["STRUDELINO DEV", "STRUDELINO add slider() to your code", "KNOB 1 lpf bass 1240. KNOB 2 cut 7 SOUND ONLY.",
                                     "lpf bass 1260", "cut 8 SOUND ONLY"])
+
+    def test_the_knobs_without_strudel(self):
+        said = self.said("alone", "turn K2 1", "turn K2 1", "wait 400", "turn SELECT 1", "wait 100")
+        self.assertEqual(said, ["NO STRUDEL. 1/2. KNOB 1 lpf Part 1 off. KNOB 2 lpq Part 1 1. KNOB 3 release Part 1 0.01. KNOB 4 room Part 1 0.",
+                                "lpq Part 1 1.39",
+                                "NO STRUDEL. 2/2. KNOB 1 attack Part 1 0.001. KNOB 2 decay Part 1 0.05. KNOB 3 delay Part 1 0. KNOB 4 fuzz Part 1 0."])
 
     def test_which_side_to_update(self):
         said = self.said("update", sysex(hello(0, 2, SESSION)), "wait 100")

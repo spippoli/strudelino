@@ -45,6 +45,8 @@ struct lowpass_note {
     uint8_t env_on;                      /* it has an envelope. Also at 0, if a knob can turn it up */
     float cutoff;                        /* octaves above 1 Hz */
     float feedback, drive, level;
+    float plain;                         /* not 0: no filter is heard, and the wave is so loud without it. But a knob can close it from there
+                                          * (alone.c), so it runs all the same */
     float env;                           /* octaves, negative backwards, 0 none */
     float attack, decay, sustain, release, hold;   /* frames, and sustain a level */
 };
@@ -85,7 +87,8 @@ static void lowpass_note(struct lowpass_note *s, const struct controls *c, float
     s->on = c->lpf > 0.0f || FOLLOWS(c, lpf);
     if (!s->on)
         return;
-    s->cutoff = fm_log2f(fm_maxf(c->lpf, 20.0f));
+    s->plain = c->lpf <= 0.0f && c->binding[CTL_lpf] == OWN_BINDING ? level : 0.0f;
+    s->cutoff = s->plain > 0.0f ? LOWPASS_TOP : fm_log2f(fm_maxf(c->lpf, 20.0f));
     s->ladder = c->ftype == 1.0f;
     s->old = !s->ladder && fuzzed;
     s->env_on = c->lpenv != 0.0f || FOLLOWS(c, lpenv);

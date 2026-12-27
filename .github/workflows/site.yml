@@ -10,6 +10,7 @@ on:
       - library/src/other.ts   # the names of the other firmwares
       - library/src/newer.ts   # which version is newer
       - library/src/front.ts   # the names on the panel
+      - library/src/notice.ts   # the pages that it leads to
       - docs/**   # the pages link to its headings
       - README.md   # and these to theirs
       - library/README.md

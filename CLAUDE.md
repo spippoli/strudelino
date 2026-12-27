@@ -87,8 +87,9 @@ The page that installs, updates and leaves the firmware (`docs/adr/0009-install-
 - `npm run test:wrong`: installs, updates and returns that are cut at random, again and again, then finished by someone who presses the button that the page offers.
   `RUNS=48 SEED=100` for more.
 
-`tests/fm1.ts` is that FM-1: `fm1-base`'s own update code and update loader, compiled for the computer, on a file that is its flash. Switching it off
-stops them wherever they are; when only the cable comes out, they go on, as with the FM-1's battery.
+`tests/fm1.ts` is that FM-1: `fm1-base`'s own update code and update loader, compiled for the computer, on a file that is its flash. When only the cable
+comes out, they go on, as with the FM-1's battery. Switching it off while it is written leaves it `dark`, as M-VAVE's bootloader never goes on with an update: **never ask anyone to try
+that on a real FM-1** (ADR 0009).
 
 ### Checks on the FM-1, in `bench/`
 
@@ -180,6 +181,7 @@ of a followed control must cost the same at every value: the simulator stops if 
 
 - **Writing to the FM-1's flash needs the user's explicit go-ahead each time**, after a full backup. RAM-only runs (`m-flasher run-ram`) are preferred for experiments.
 - Every package must contain the update loader. Never ship or install one without it.
+- An FM-1 that goes off while it is written may not start again, and neither REC nor a backup helps then: charge it first, and never switch it off on purpose.
 - Claim something works on hardware only if it was tested on the real unit. Say "simulator only" otherwise.
 
 ## Firmware Hub requirements

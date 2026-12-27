@@ -40,8 +40,8 @@ as a line that starts with `$:`.
 ## 2. The firmware on the FM-1
 
 [The install page](https://spippoli.github.io/strudelino/install/) installs the firmware, updates it, and puts M-VAVE's official firmware back, from Chrome or Edge.
-It says what your FM-1 runs before it writes anything, and what to do if something goes wrong. An installation that stops goes on when you
-plug the cable in again and press the same button. The page was tried with a simulated FM-1 only, so far.
+It says what your FM-1 runs before it writes anything, and what to do if something goes wrong. If the cable comes out, leave the FM-1 on, plug it in again and press
+the same button: it goes on. **Charge the FM-1 first, and do not switch it off meanwhile: it may not start again.** Tried on one FM-1, from Chrome on Linux.
 
 **What another firmware saved on the FM-1 may be lost.** To keep it, first make a full copy with
 [M-Flasher](https://jvitkauskas.github.io/m-apps/flasher/).

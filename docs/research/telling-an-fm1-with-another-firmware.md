@@ -1,6 +1,7 @@
 # Telling an FM-1 with another firmware from the page
 
-Sources read on **2026-12-26**. **None of this was tried on an FM-1 with another firmware**: it comes from the code of `fm1-base` at the pinned commit
+Sources read on **2026-12-26**. **Tried on one FM-1 on 2026-12-27**, from Chrome on Linux: the official V15 and V16, Felucca 1.8.6 and an update that did not end
+are each recognised. The rest comes from the code of `fm1-base` at the pinned commit
 `d79031f`, and from tests with its answering code compiled on the computer. The code is
 [`library/src/other.ts`](../../library/src/other.ts).
 
@@ -37,11 +38,11 @@ word, `composite`, `sinco`, `usb-midi`, `optimist`, `sloop`, `melodee`, `loom-8`
 at most, then closed, as on Windows an open port keeps other programs out.
 
 - `usb-midi` and `composite` may also be other gear. Its maker's number is not `00 32 45`, so it ignores the question, as MIDI asks of it.
-- The name of the official firmware's port is not known to us. `fm1-base` asks these names to find it.
+- The official firmware's port is called `FM-1` on Linux, V15 and V16 alike, and our update loader's `Felucca Update`.
 - Firmwares whose port has only a name of their own, such as `Elixir`, `Clipper`, `Stallion` and `FOMAJAM`, are not asked: the notice is the plain one.
 
 ## Not tried on hardware
 
-- The answers of the official firmware, of a loader and of FM1 Open, and how soon they come.
-- The official port's name in Chrome.
+- The answer of FM1 Open, and of M-VAVE's own loader.
+- The ports' names on Windows and macOS.
 - Whether a port that another program has open answers, on Windows and macOS.

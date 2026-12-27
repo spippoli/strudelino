@@ -54,7 +54,7 @@ describe('leaving', { concurrency: 4 }, () => {
         t.fm1.onRequest = (mode, count) => {
           if (mode !== 'loader' || count !== 100) return;
           t.fm1.onRequest = undefined;
-          void t.fm1.unplug().then(resolve);
+          void t.fm1.pull().then(resolve);
         };
       });
       await t.press(/^Install the official firmware/);
@@ -83,7 +83,7 @@ describe('leaving', { concurrency: 4 }, () => {
         t.fm1.onRequest = (mode, count) => {
           if (mode !== 'loader' || count !== 40) return;
           t.fm1.onRequest = undefined;
-          void t.fm1.unplug().then(resolve);
+          void t.fm1.pull().then(resolve);
         };
       });
       await t.press(/^Update to/);

@@ -9,6 +9,7 @@ from pathlib import Path
 FIRMWARE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FIRMWARE / "tools"))
 import release  # noqa: E402
+from identity_free import clashes  # noqa: E402
 from check_package import IDENTITY  # noqa: E402
 from fm1pkg_make import ufw  # noqa: E402  (check_package adds its folder)
 
@@ -37,6 +38,18 @@ class Versions(unittest.TestCase):
         self.assertEqual(release.identity("1.0.91"), "FM-1_5466010091")
         self.assertNotEqual(release.identity("1.0.91"), release.identity("1.1.0"))
         self.assertTrue(IDENTITY.fullmatch(release.identity("1.0.91")))
+
+
+class Identity(unittest.TestCase):
+    def test_a_firmware_that_takes_ours_is_found(self):
+        def found(**entry):
+            return clashes({"firmwares": [{"name": "X", **entry}], "reserved": []})
+        self.assertTrue(found(ident=r"FM-1_54\d+"))
+        self.assertTrue(found(ident="FM-1_other", product="FM-1_5466010000"))
+        self.assertFalse(found(ident=r"FM-1_5(?!000201)\d{6}"))        # seven digits: our versions have ten
+        self.assertFalse(found(ident=r"FM-1_\d{3,8}", product="FM-1_610"))
+        self.assertFalse(found(ident="FM-1_("))
+        self.assertFalse(clashes({"firmwares": [{"name": "Strudelino", "ident": r"FM-1_5466\d{6}"}], "reserved": []}))
 
 
 class Files(unittest.TestCase):

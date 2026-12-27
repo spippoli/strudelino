@@ -46,6 +46,27 @@ Library has its own releases: [`library/PUBLISHING.md`](../library/PUBLISHING.md
 6. The workflow `site-deploy` then puts that file on [the install page](https://spippoli.github.io/strudelino/install/), after checking where it came from. Open it, and
    see that it names the new version.
 
+## The Firmware Hub
+
+The Hub reads this repository every three hours. It offers the newest release with a `.fwsc`, so our releases of the Library and the betas after 1.0, which have none, are
+skipped by its rules. The card is `fmhub.json`, in the root: `tests/test_fmhub.py` checks it. Submitting is the maintainer's, with 1.0. Before it:
+
+1. Read <https://thefirmwarehub.com/submit/> again, as rules change.
+2. `python3 tools/identity_free.py`: no other firmware may have taken `FM-1_5466`. Also before the first release of all. The Hub's own "Is my identity free?" takes
+   up to 8 digits, and ours has 10.
+3. Add the `sounds` line to `fmhub.json`. The Hub finds the recordings in `tests/approved/`, which are the firmware's own renders. The line declares that you may share them
+   all, and **you answer for it**, so nobody else writes it:
+
+   ```json
+   "sounds": "own: short renders of the firmware itself, for its tests"
+   ```
+
+4. After the form, add the code that the Hub sends, as `"verify": "hub-…"`, and push.
+
+An installation that was cut can be finished from the Hub too: by its code of 2026-12-27, its page goes on with any loader that answers `ota-FM-1_9NN`, and ours is
+`ota-FM-1_900`. That was read, not tried. Its official firmware is V15, which ends at `0x9225B`, before the `0x93000` where our loader stops writing. V16 does not
+([ADR 0009](../docs/adr/0009-install-from-our-own-page.md)).
+
 ## If something is wrong
 
 - **The workflow stopped, or the test on the FM-1 failed**: delete the draft, if there is one. Fix it on `main`, and tag the next version. A tag is never moved:

@@ -370,13 +370,15 @@ when the cable was pulled, and after a real suspend the notes were out of time f
   loads it with the code of the last evaluation, stopped. Chrome never keeps a page that asked for Web MIDI for its back button, so it is a new page too.
 
 **Stage 6**
-- Our own install page, resuming an interrupted install, and whether the Hub resumes ours. On the simulated FM-1, which runs
+- Our own install page, and resuming an interrupted install. On the simulated FM-1, which runs
   `fm1-base`'s own update code and loader, all of it works.
 - The way back to V16. The FM-1 checks and stages M-VAVE's real file in the simulator, but M-VAVE's loader does not run there.
 - m-bootloader, and the recovery table: safe mode, the calibration, REC at power-on and the download mode after four failed starts
   were read in `fm1-base`'s sources, not tried.
-- That no other firmware uses `FM-1_5466`: check again before the first release.
-- That the Hub skips a release without a `.fwsc`.
+- That no other firmware uses `FM-1_5466`: free on 2026-12-27 among 613. Check again before the first release, with
+  `firmware/tools/identity_free.py`.
+- That the Hub skips a release without a `.fwsc`: its rules say so. To be seen after the first ones.
+- That the Hub resumes our interrupted installs: its page has the code for it. To be tried once we are listed.
 - The release workflows, until the first tag: they were checked piece by piece on a computer, never run on GitHub.
 
 **Stages 7 and 8**

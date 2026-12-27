@@ -1,0 +1,8 @@
+{
+  "what": "Plays your Strudel patterns from strudel.cc, straight from the browser: a subtractive synth with supersaws, FM, four drum kits and effects. The knobs move the sliders in your code, the buttons play, stop and mute, and the keys play the sounds of your patterns.",
+  "author": "spippoli",
+  "kinds": ["synth"],
+  "devices": ["m-vave-fm-1"],
+  "image": "firmware/tests/approved/four_sliders.png",
+  "color": "#FF6A5A"
+}

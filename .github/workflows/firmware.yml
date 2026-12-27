@@ -7,6 +7,8 @@ on:
   pull_request:
     paths: &firmware
       - firmware/**
+      - fmhub.json
+      - LICENSE
       - .gitmodules
       - docs/spec/first-release.md   # the sound's limits
       - .github/workflows/firmware.yml

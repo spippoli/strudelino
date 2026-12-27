@@ -172,11 +172,14 @@ export class Simulator {
     });
   }
 
-  /** Starts recording what the Device plays into a 16-bit stereo WAV at `file`, until stopRecording. */
-  record(file: string) {
+  /**
+   * Starts recording what the Device plays into a 16-bit stereo WAV at `file`, a short path, until stopRecording. `usb`: what a computer records from it,
+   * which has the level that MASTER does not change.
+   */
+  record(file: string, usb = false) {
     return this.queue(() => {
       this.recordedFrom = this.time;
-      return this.command(`expect record ${file}`, (line) => line === 'ok' || line.startsWith('FAIL'));
+      return this.command(`expect record${usb ? '_usb' : ''} ${file}`, (line) => line === 'ok' || line.startsWith('FAIL'));
     });
   }
 
@@ -188,6 +191,13 @@ export class Simulator {
   async taken() {
     const lines = await this.queue(() => this.command('expect taken', (line) => line === 'ok'));
     return lines.map((line) => line.split(' ').at(-1)!);
+  }
+
+  /** The blocks of sound that were not ready in time, and the voices dropped so that they were, since the start. */
+  async lost() {
+    const [work] = await this.queue(() => this.command('expect work', (line) => line === 'ok'));
+    const [late, dropped] = work!.split(' ').slice(2).map(Number);
+    return { late: late!, dropped: dropped! };
   }
 
   /** A key of the Device pressed (velocity > 0) or released. */

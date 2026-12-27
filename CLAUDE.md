@@ -51,6 +51,9 @@ where the budget plans it (`voice_cost()`, and `load_at()` in `notes.c`) and, in
 - `npm run test:device`: the built file in Chrome, on a stand-in for Strudel's page, talking to the firmware in the simulator. Needs a build first, and `make setup simulator` in `firmware/`.
   It also runs `other-firmware.test.ts`, with the answers of `fm1-base`'s own code, and `stops.test.ts`: many stops on one simulated clock, without a browser. `STOPS=600 SEED=1` for more.
 - `npm run test:live-device`: the built file on the live strudel.cc, playing a pattern on the firmware in the simulator, which records it. Needs the network, a build and the simulator.
+- `npm run test:examples`: the site's examples (`site/examples/`) and Start's own code, each opened by the page's link on the live strudel.cc and played on the
+  firmware in the simulator: log, voices, level, and what only one of them must do (`OWN`). A new example needs no new test. `WAVS=DIR` keeps a WAV of each.
+  Needs what `test:live-device` needs, and `npm ci` in `site/`.
 - `npm run test:notice`: the bar above the code that says why the Device is silent (`src/notice.ts`), on the live strudel.cc, for each reason. `SHOTS=DIR` keeps its
   pictures: four of them are in `tests/pictures/`. Needs what `test:live-device` needs.
 - `npm run test:away`: the page stopped and back on the live strudel.cc: a frozen or discarded tab, a computer that sleeps, a stopped browser. Needs what
@@ -79,7 +82,10 @@ The pages that are text, in `site/pages/*.md`, with Start as the front page, and
 published firmware and Library: <https://spippoli.github.io/strudelino/>. Nothing is published yet, so there is nothing to install and no import line.
 
 A new page is a text in `pages/` and a row in `PAGES`, in `build.mjs`, which is the navigation too: only pages that exist. What a text can have besides Markdown is at the
-top of `markdown.ts`: `{{if firmware}}`, `{{LIBRARY}}`, code with a link to strudel.cc. No HTML. A page never shows a version that is not published.
+top of `markdown.ts`: `{{if firmware}}`, `{{LIBRARY}}`, `{{example NAME}}`, code with a link to strudel.cc. No HTML. A page never shows a version that is not published.
+
+An example is a file in `examples/`, CC0, and `{{example NAME}}` in `pages/examples.md`: the page has no copy of its code. It begins with Strudel's own tags
+(`// @title … @by Strudelino @license CC0-1.0`) and the import line with `{{LIBRARY}}`. A new or changed one needs the user's ear.
 
 - `npm ci`: once per clone or worktree. Needs Node 24 or later.
 - `npm run check`: types.
@@ -132,7 +138,7 @@ When goals conflict, the higher one wins:
 
 ## Licences
 
-- Firmware: **GPL-3.0-or-later**. Library: **AGPL-3.0-or-later**, like Strudel's own code. Protocol specification and
+- Firmware: **GPL-3.0-or-later**. Library: **AGPL-3.0-or-later**, like Strudel's own code. Example patterns in `site/examples/`: **CC0-1.0**. Protocol specification and
   examples: **GPL-3.0-or-later**; the Library's tests may read them.
 - `fm1-base` files stay under MPL-2.0: publish any change made to them under that licence.
 - Keep `fm1-base`'s Ableton Link option off (`link = true`): it makes the whole firmware GPL-3.0-only.

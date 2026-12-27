@@ -35,6 +35,11 @@ export async function ready(browser: Browser, device: Simulator, code: string) {
   });
   await s.evaluate(LOAD + code);
   assert.ok((await s.lino()).some((line) => line.startsWith('[lino] Connected')), 'the Device is connected');
+  return hands(s, device, index);
+}
+
+/** An open strudel.cc and its Device, with hands for its knobs and buttons. `index`: what `device.attach` said. */
+export function hands(s: Awaited<ReturnType<typeof openStrudel>>, device: Simulator, index: number) {
   return {
     ...s,
     device,

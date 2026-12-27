@@ -353,13 +353,20 @@ more, and no block was late in the densest songs, on one core and on two: the wo
 - One late block is counted at each start, before any sound. The cause is not known.
 
 **Stage 5**
+
+Checked on the user's FM-1 on 2026-12-27 ([results](https://github.com/spippoli/strudelino/issues/176)): the knobs without Strudel, on synths and drums and on
+battery, the code that wins on return, the notices for a pulled cable, a second tab and a refused MIDI permission, and stock `.midi()`. No block was late in the
+densest songs, on one core and on two: the worst at 97 %. At the hardest use without the Library none was late either. A plain MIDI note sounds 10 ms
+after it is sent, 14 at most, while the screen is still, and 60 of 60 notes among 10,000 other messages were played. Found there and corrected: `decay` was hardly heard, notes hung
+when the cable was pulled, and after a real suspend the notes were out of time for half a minute. Still open:
+
+- After a suspend, while the computer's time service puts its clock right (up to 11 seconds were seen), the notes are uneven: up to 165 ms off in the first two
+  seconds of it and 99 ms in the others, worked out from what the page recorded. Seen on one computer, with Ubuntu's chrony.
 - Recognising an FM-1 that runs another firmware: [settled](../research/telling-an-fm1-with-another-firmware.md) by the identity that each gives to
   the update protocol. Not yet tried on an FM-1 with another firmware.
-- A suspended computer, and a tab that Chrome freezes or discards: settled in the simulator, with the live strudel.cc (`library/tests/live-away.test.ts`).
+- A tab that Chrome freezes or discards: settled in the simulator, with the live strudel.cc (`library/tests/live-away.test.ts`).
   The page connects again by itself within a few seconds, its notes are on time, and those it missed are not played. A discarded tab is a new page: Chrome
   loads it with the code of the last evaluation, stopped. Chrome never keeps a page that asked for Web MIDI for its back button, so it is a new page too.
-  Not yet tried with a computer that really sleeps, where these may differ: whether USB keeps its power, whether the port comes back as the same one,
-  whether the page's clock counts the sleep, and when the browser's sound starts again.
 
 **Stage 6**
 - Our own install page, resuming an interrupted install, and whether the Hub resumes ours.

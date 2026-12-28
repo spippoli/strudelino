@@ -35,7 +35,7 @@ Find what you hear or see. The most likely cause comes first.
 - [New versions](#new-versions)
 - [Known limits](#known-limits), and what was [not tried yet](#not-tried-yet)
 
-An installation that went wrong is on [the install page](/install/#wrong).
+For an installation that went wrong, [see the install page](/install/#wrong).
 
 ## The FM-1 is silent
 
@@ -70,7 +70,7 @@ If the key is silent too:
 If the key sounds, the FM-1 is fine and the pattern does not reach it:
 
 1. Press Ctrl+Enter. The light of PLAY is green while Strudel plays, and red when the code has a mistake.
-2. Look for `.lino()` at the end of the Block. Without it, the Block plays in the browser.
+2. Look for `.lino()` at the end of [the Block](/play/#start-here). Without it, the Block plays in the browser.
 3. Look for a `_` before its name, as in `_bass:`. It is muted: take the `_` away.
 4. With `all(lino)`, look for `$:` or a name before each pattern. Without one, a pattern plays nowhere.
 5. Read [the log](#what-the-log-says). It names a sound that the FM-1 does not have.
@@ -159,7 +159,7 @@ Press PLAY on the FM-1: it stops, and releases everything. It can happen with pl
 - **Everything, after a reload of the page**: press Ctrl+Enter once. It is the code that connects the page to the FM-1.
 - **KNOB 1 to 4**: they turn the `slider()`s of the code. Without one, the screen says `add slider() to your code`. With more than four, [SELECT goes to the others](/play/#more-than-four-sliders).
 - **The slider moves, and the note that sounds does not**: [some controls wait for the next note](/play/#notes-that-already-sound).
-- **ARP, SEQ and REC** do nothing. What the others do is in [Play](/play/#every-control).
+- **ARP, SEQ and REC** do nothing. [Every control](/play/#every-control) says what the others do.
 - **The log says that Strudel has changed**: [look for a new version](#new-versions). The notes still play.
 
 ## After a pulled cable, a sleep or another tab
@@ -192,7 +192,7 @@ A red screen says `STRUDELINO CRASH`, with some numbers. After a few seconds the
 
 If it freezes, wait ten seconds before you switch it off: it should start again by itself, and the report says so.
 
-`STRUDELINO SAFE MODE` means that it failed to start twice. [What to do](/install/#wrong). The report can be read there too.
+`STRUDELINO SAFE MODE` means that it failed to start twice. [How to get out of it](/install/#wrong). The report can be read there too.
 
 ## Report a problem
 
@@ -318,11 +318,14 @@ They need not have the same number. When they do not understand each other, the 
 
 ### Not tried yet
 
-All that these pages say was checked on one FM-1, with Chrome on Linux. Nobody has tried:
+What these pages say was checked on one FM-1, on Linux: Strudel with Chrome, and [the test](/self-test/) with Brave too. Some details were tried only in a simulator. Nobody has tried:
 
-- **the first FM-1s**, with the flash chip `0x856014`. Those sold since autumn 2026 have `0xB36014`, as the one that was tried. It matters when you [install](/install/)
+- **the first FM-1s**, with the memory chip `0x856014`. Those sold since autumn 2026 have `0xB36014`, as the one that was tried. It matters when you [install](/install/)
 - **Windows and macOS**
 - **Edge**. It is made from the same code as Chrome
 - **Bluetooth headphones or speakers, and USB sound cards**, for the browser's sound
+- **a crash report** from an FM-1 that really crashed
+- **a keyboard in the MIDI jack** of the FM-1
+- **a screen reader** on these pages
 
 If you have one of these, [test your FM-1](/self-test/) and [say how it went](#report-a-problem), also when all is well.

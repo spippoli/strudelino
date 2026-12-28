@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { type Browser, chromium } from 'playwright-core';
 import type { Start } from './fm1.ts';
-import { asVersion, buildSite, open, reader, serve, WINDOWS } from './site.ts';
+import { asVersion, buildSite, look, LOOKS, open, reader, serve, WINDOWS } from './site.ts';
 
 const V16: Start = { id: 'FM-1_016', port: 'FM-1', plain: true };
 const OTHER: Start = { id: 'FM-1_600', port: 'Felucca FM-1' };
@@ -36,7 +36,7 @@ describe('the page', { concurrency: 4 }, () => {
         assert.ok(await t.button.isDisabled(), 'the button works before the tick');
         assert.match((await t.page.locator('#consent').textContent())!, /may be lost.*M-Flasher/s);
         assert.ok(!started(t.fm1.sent), 'something was installed by looking');
-        const test = t.page.getByRole('link', { name: 'test it' });
+        const test = t.page.getByRole('link', { name: 'a test of your FM-1' });
         assert.ok(await test.isHidden(), 'nothing to test yet');
         await t.tick();
         await t.press(/^Install Strudelino 0\.2\.0$/);
@@ -266,4 +266,34 @@ describe('the page', { concurrency: 4 }, () => {
       await t.close();
     }
   });
+
+  for (const [how, { colorScheme, viewport }] of LOOKS)
+    test(`how it looks at each step: ${how}`, async () => {
+      const t = await open(browser, site.address, V16, all);
+      try {
+        t.fm1.readout = ['no crash recorded', 'end'];
+        await t.page.emulateMedia({ colorScheme });
+        await t.page.setViewportSize(viewport);
+        await t.press(/^Find my FM-1$/);
+        await t.says(/official firmware/);
+        for (const more of await t.page.locator('details').all()) await more.evaluate((e: HTMLDetailsElement) => (e.open = true));
+        await t.choose(all[0]!); // (not M-VAVE's)
+        await t.file.filter({ hasText: /./ }).waitFor();
+        await look(t.page);
+        await t.tick();
+        await t.press(/^Install Strudelino 0\.2\.0$/);
+        await t.says(/^Writing/);
+        await look(t.page);
+        await t.says(/^Done\./, 60_000);
+        await t.page.getByRole('button', { name: 'Read the crash report' }).click();
+        await t.page.locator('#report').waitFor();
+        await look(t.page);
+        await t.fm1.unplug();
+        await t.says(/^No FM-1 found/);
+        await look(t.page);
+        assert.deepEqual(t.errors, []);
+      } finally {
+        await t.close();
+      }
+    });
 });

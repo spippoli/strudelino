@@ -24,7 +24,7 @@
   <section aria-labelledby="install-title" id="install">
     <h2 id="install-title" class="unseen">Install or update</h2>
     <div id="screen">
-      <p id="status" role="status">Connect the FM-1 with a USB data cable, straight to the computer, and close strudel.cc.</p>
+      <p id="status" role="status">Switch the FM-1 on, connect it with a USB data cable, straight to the computer, and close strudel.cc.</p>
       <p id="alert" role="alert"></p>
       <p id="care" hidden><strong>Do not switch the FM-1 off, and do not unplug it.</strong> Its screen may stay dark. It takes from half a minute to a few minutes. If the cable comes out, leave the FM-1 on and plug it in again.</p>
       <progress id="bar" max="100" value="0" aria-label="Installation" hidden></progress>
@@ -36,11 +36,18 @@
       <p class="tick"><input type="checkbox" id="kept"> <label for="kept">I have a backup, or nothing to keep</label></p>
     </div>
 
-    <p id="test" hidden>Now <a href="{{ROOT}}self-test/">test it</a>: the page asks for every knob, button and key, and it takes about five minutes. Or go on to <a href="{{ROOT}}">the first note</a>.</p>
+{{if library}}
+    <p id="test" hidden>Now <a href="{{ROOT}}#i-use-strudel">make the first sound, from Strudel</a>. There is also <a href="{{ROOT}}self-test/">a test of your FM-1</a>: every knob, button and key, in about five minutes.</p>
+{{else}}
+    <p id="test" hidden>Now <a href="{{ROOT}}play/#without-strudel">play it without Strudel</a>, as the line that connects the two is not published yet. There is also <a href="{{ROOT}}self-test/">a test of your FM-1</a>: every knob, button and key, in about five minutes.</p>
+{{end}}
 
-    <p id="unpublished" hidden><strong>No version of Strudelino is published yet</strong>, so there is nothing to install. What is below works: this page finds your FM-1, and can put the official firmware back on it.</p>
+    <p id="unpublished" hidden><strong>No version of the firmware is published yet</strong>, so there is nothing to install. What is below works: this page finds your FM-1, and can put the official firmware back on it.</p>
 
-    <p id="charged"><strong>Charge the FM-1 first.</strong> If it goes off while it is being written, it may not start again, and then only a small extra board can bring it back. A cable that comes out does no harm, as long as the FM-1 stays on.</p>
+    <div id="before">
+      <p><strong>Charge the FM-1 first.</strong> If it goes off while it is being written, it may not start again, and then only a small extra board can bring it back. A cable that comes out does no harm, as long as the FM-1 stays on.</p>
+      <p>Tried only on an FM-1 with the memory chip <code>0xB36014</code>, sold since autumn 2026. The first ones have <code>0x856014</code>: <strong>nobody has tried it on those yet.</strong></p>
+    </div>
 
     <p id="actions"><button type="button" id="go">Find my FM-1</button></p>
 
@@ -60,11 +67,10 @@
       <p id="port-status" role="status"></p>
     </div>
 
-    <p>Works in Chrome and Edge, on a computer. The browser asks once to let this page use MIDI devices.</p>
-    <p>Tried only on an FM-1 with the flash chip <code>0xB36014</code>, sold since autumn 2026. The first ones have <code>0x856014</code>: <strong>nobody has tried it on those yet.</strong></p>
+    <p>It takes Chrome or Edge, on a computer. The browser asks once to let this page use MIDI devices.</p>
     <details>
       <summary>Details of the installation</summary>
-      <pre id="log" tabindex="0" aria-label="Details of the installation"></pre>
+      <pre id="log" tabindex="0" role="group" aria-label="Details of the installation"></pre>
     </details>
   </section>
 
@@ -79,7 +85,7 @@
         <p id="official-after" hidden>An installation on your FM-1 did not end. <strong>Finish it first</strong>, with the button at the top. Then you can go back to the official firmware.</p>
         <p><button type="button" id="official-go" disabled>Install the official firmware</button></p></li>
     </ol>
-    <p><a href="https://thefirmwarehub.com/#official" target="_blank" rel="noopener">The Firmware Hub</a> has the official firmware too, but V15. It installs the other firmwares for the FM-1 too, over Strudelino as over any other.</p>
+    <p><a href="https://thefirmwarehub.com/#official" target="_blank" rel="noopener">The Firmware Hub</a> installs the other firmwares for the FM-1, over Strudelino as over any other. The official one that it has is V15.</p>
   </section>
 
   <section aria-labelledby="wrong-title" id="wrong">
@@ -97,7 +103,7 @@
         <tr><th scope="row"><b>STRUDELINO SAFE MODE</b></th>
           <td>It failed to start twice. Press PLAY to try again. If it comes back, connect the cable and install it again, or go back to the official firmware: both work from there.</td></tr>
         <tr><th scope="row"><b>STRUDELINO CRASH</b> on a red screen, or <b>RESTARTED AFTER A CRASH</b></th>
-          <td>Leave it on: it starts again by itself. Then <a href="#crash">read what it remembers</a>, and send it.</td></tr>
+          <td>Leave it on: it starts again by itself. Then <a href="#crash">read the crash report</a>, and send it.</td></tr>
         <tr><th scope="row"><b>HARDWARE CALIBRATION</b></th>
           <td>OCT− and OCT+ were held while switching on. Do not touch anything for 30 seconds: it leaves everything as it was.</td></tr>
         <tr><th scope="row">It starts badly, or this page does not find it</th>
@@ -112,7 +118,7 @@
   </section>
 
   <section aria-labelledby="crash-title" id="crash">
-    <h2 id="crash-title">Read what is left of a crash</h2>
+    <h2 id="crash-title">After a crash</h2>
     <p>After a crash Strudelino remembers where it was, <strong>until you switch the FM-1 off</strong>. Leave it on, connect it, close strudel.cc, and press the button. This only reads: nothing is written on the FM-1, and nothing leaves this page.</p>
     <p><button type="button" id="report-go" class="quiet">Read the crash report</button> <button type="button" id="report-copy" class="quiet" hidden>Copy</button></p>
     <p id="report-status" role="status"></p>

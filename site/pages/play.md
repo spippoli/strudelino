@@ -35,7 +35,7 @@ What every knob, button and key of the FM-1 does, with Strudel and without, and 
 
 {{if library}}
 
-Put this in Strudel, click in the code and press Ctrl+Enter:
+**Open this in Strudel** with the button under it, which adds [the line that loads Strudelino](/#i-use-strudel). Click in the code and press Ctrl+Enter.
 
 {{else}}
 
@@ -51,6 +51,8 @@ drums: s("bd*4, ~ cp, hh*8").room(slider(.1)).lino()
 
 lead: s("supersaw").release(.4).gain(.5).keys()
 ```
+
+A line that begins with a name, such as `bass:`, or with `$:`, is a **Block**. Here there are three.
 
 1. **Turn KNOB 1.** The bass opens and closes, and the number of its `lpf` moves in the code. KNOB 2 and 3 are its `lpq` and its `gain`, KNOB 4 the `room` of the drums.
 2. **Press FX.** The bass is silent, and the code says `_bass:`. Press it again and it is back. SEL does it to the drums.

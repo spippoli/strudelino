@@ -13,7 +13,7 @@ body:
     id: report
     attributes:
       label: The text of the test
-      description: Do [the self-test](https://spippoli.github.io/strudelino/self-test/), press "Copy the report" and paste it here, whole. If you stopped half-way, it is of use too.
+      description: Do [the test of your FM-1](https://spippoli.github.io/strudelino/self-test/), press "Copy the report" and paste it here, whole. If you stopped half-way, it is of use too.
       render: text
     validations:
       required: true

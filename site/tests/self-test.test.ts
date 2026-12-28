@@ -3,20 +3,16 @@
 // Needs `make simulator` in firmware/.
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
-import type { Page } from 'playwright-core';
 import { read } from '../../library/tests/recording.ts';
 import { Simulator } from '../../library/tests/simulator.ts';
 import { QUERY } from '../../library/src/other.ts';
 import { CONTROLS } from '../src/controls.ts';
 import { FM1, type Start } from './fm1.ts';
-import { asVersion } from './site.ts';
+import { asVersion, look, LOOKS } from './site.ts';
 import { connect, lastFrame, minute, open, type Options, site, skipOn, type Test, touch, wait, withDevice } from './tester.ts';
-
-const AXE = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 
 test('a good FM-1, from the first button to the report', async () => {
   const folder = mkdtempSync(join(tmpdir(), 's-'));
@@ -323,33 +319,48 @@ describe('no FM-1', { concurrency: 4 }, () => {
 });
 
 describe('how it looks', { concurrency: 4 }, () => {
-  async function look(page: Page) {
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, 'wider than the screen');
-    await page.evaluate(AXE);
-    const { violations } = await page.evaluate(() => (globalThis as any).axe.run(document, { resultTypes: ['violations'] }));
-    assert.deepEqual(violations.map((v: any) => `${v.id}: ${v.nodes.map((n: any) => n.target).join(', ')}`), []);
-  }
-  for (const colorScheme of ['light', 'dark'] as const)
-    for (const [device, viewport] of [['a computer', { width: 1280, height: 800 }], ['a phone', { width: 320, height: 640 }]] as const)
-      test(`${colorScheme}, on ${device}`, () => withDevice(async (t) => {
-        await look(t.page);
-        await connect(t);
-        await t.press('Skip the minute');
-        await touch(t, 'EDIT');
-        await touch(t, 'KNOB 1');
-        await t.press('It does nothing');
-        await look(t.page);
-        await t.press('Skip the rest');
-        await t.press('Skip it');
-        await t.press('Skip it');
-        await t.page.locator('#output').selectOption('the FM-1 itself');
-        await t.press('Start the clicks');
-        await t.says(/^Two clicks/);
-        await look(t.page);
-        await t.page.locator('#shift').fill('28');
-        await t.press('They are one');
-        await look(t.page);
-      }, { colorScheme, viewport, settles: 2000 }));
+  for (const [how, options] of LOOKS)
+    test(`${how}, at each step`, () => withDevice(async (t) => {
+      const { page, device } = t;
+      await connect(t);
+      await look(page);
+      await t.press('Start the minute');
+      await t.says(/^Measuring/);
+      await look(page);
+      await device.unplug();
+      await t.complains(/no longer connected/);
+      await look(page);
+      await device.plug(true);
+      await t.press('Go on to the knobs');
+      await touch(t, 'EDIT');
+      await touch(t, 'KNOB 1');
+      await t.press('It does nothing');
+      await look(page);
+      await t.press('Skip the rest');
+      await look(page);
+      await t.press('Skip it');
+      await t.press('Play the notes');
+      await t.press('No');
+      await look(page);
+      await t.press('Still nothing');
+      await t.press('Start the clicks');
+      await t.complains(/Choose an answer/);
+      await look(page);
+      await page.locator('#output').selectOption('the FM-1 itself');
+      await t.press('Start the clicks');
+      await t.says(/^Two clicks/);
+      await look(page);
+      await page.locator('#shift').fill('28');
+      await t.press('They are one');
+      await look(page);
+      await t.press('Go on');
+      await device.unplug();
+      await t.says(/Plug the cable in again/);
+      await look(page);
+      await device.plug(true);
+      await t.says(/free again/);
+      await look(page);
+    }, { ...options, settles: 2000 }));
 
   test('it is not in the navigation, which leads to the six pages, and Problems and the install page lead here', async () => {
     const t = await open();

@@ -188,7 +188,7 @@ describe('leaving', { concurrency: 4 }, () => {
     const empty = await serve(buildSite('unpublished'));
     const t = await open(browser, empty.address, { id: 'FM-1_600', port: 'Felucca FM-1' }, all);
     try {
-      await t.page.getByText('No version of Strudelino is published yet').waitFor();
+      await t.page.getByText('No version of the firmware is published yet').waitFor();
       await t.press(/^Find my FM-1$/);
       await t.says(/Your FM-1 runs/);
       assert.equal(await t.button.textContent(), 'Look again');

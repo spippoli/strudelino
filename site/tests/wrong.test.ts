@@ -101,7 +101,10 @@ describe('cut at random', { concurrency: 8 }, () => {
           if ('ms' in at) await wait(at.ms);
           else {
             await new Promise<void>((resolve) => {
-              const late = setTimeout(resolve, 20_000); // (an update may need fewer reads than that)
+              const late = setTimeout(() => {
+                fm1.onRequest = undefined; // (or it would pull the cable later on, with nobody to plug it in again)
+                resolve();
+              }, 20_000); // (an update may need fewer reads than that)
               fm1.onRequest = (mode, count) => {
                 if (mode !== at.mode || count < at.read) return;
                 fm1.onRequest = undefined;

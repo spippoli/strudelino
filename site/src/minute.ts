@@ -17,9 +17,9 @@ import type { FromDevice, Question, Status, Welcome } from '../../library/src/pr
  */
 export const ERROR_MS = 1;
 const READINGS = 0.8;
-/** Two crystals do not run apart faster than this: past it one of the clocks is not right. The user's FM-1 and computer: 44. */
+/** Two crystals do not run apart faster than this: past it one of the clocks is not right. The user's FM-1 and computer: 44, and 71 a week later (spippoli/strudelino#218). */
 export const DRIFT_PPM = DRIFT_MOST * 1e6;
-/** If no question was sure within this, the clock cannot be judged. */
+/** If no question was sure within this, the clock cannot be judged. On that FM-1 the way there and back took 0.5 to 11.75 ms, 5.5 in the middle: it is the best that counts. */
 export const UNSURE_MS = 2;
 /** The Library's clock settles in the first seconds after a hello. */
 const SETTLES_MS = 10_000;

@@ -108,7 +108,7 @@ for (const page of [...PAGES, SELF_TEST]) {
       TITLE: escape(page.at ? `${title} - Strudelino` : `Strudelino: ${title}`), DESCRIPTION: escape(description),
     });
   } else {
-    html = fill(src(page.html), { ROOT, TOP, PACKAGE: JSON.stringify(meta), BOOTLOADER: JSON.stringify(boot), PANEL: panel('The panel of the FM-1, with the control that is asked for marked. The words above say where it is.') });
+    html = choose(fill(src(page.html), { ROOT, TOP, PACKAGE: JSON.stringify(meta), BOOTLOADER: JSON.stringify(boot), PANEL: panel('The panel of the FM-1, with the control that is asked for marked. The words above say where it is.') }), { firmware: !!meta, library });
   }
   mkdirSync(`${out}/${page.at}`, { recursive: true });
   writeFileSync(`${out}/${page.at}index.html`, html);

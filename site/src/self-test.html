@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Test your FM-1 with Strudelino</title>
-<meta name="description" content="A guided test of an FM-1 that runs Strudelino: the connection, and every knob, button and key. It ends with a report to paste.">
+<meta name="description" content="A guided test of an FM-1 that runs Strudelino: the connection, every knob, button and key, the sound and its delay. It ends with a report to paste.">
 <link rel="icon" href="{{ROOT}}icon.svg">
 <link rel="stylesheet" href="{{ROOT}}fonts/fonts.css">
 <link rel="stylesheet" href="{{ROOT}}style.css">
@@ -17,7 +17,7 @@
 <main id="content">
 <header>
   <h1>Test your FM-1</h1>
-  <p>For an FM-1 that runs <a href="{{ROOT}}">Strudelino</a>. It takes a few minutes: one that the FM-1 spends in silence, then you touch every knob, button and key. It ends with a short text to paste in a report.</p>
+  <p>For an FM-1 that runs <a href="{{ROOT}}">Strudelino</a>. It takes about five minutes: one that the FM-1 spends in silence, then you touch every knob, button and key, listen to it, and pull its cable once. You can skip any of it. It ends with a short text to paste in a report.</p>
   <p><strong>This page writes nothing on the FM-1, and sends nothing to anyone.</strong></p>
 </header>
 <section aria-labelledby="test-title">
@@ -26,14 +26,31 @@
     <p id="status" role="status">Switch the FM-1 on, plug it in with a USB data cable, and close strudel.cc and music programs.</p>
     <p id="alert" role="alert"></p>
     <p id="note"></p>
-    <progress id="bar" max="100" value="0" aria-label="The minute" hidden></progress>
+    <progress id="bar" max="100" value="0" aria-label="How far it is" hidden></progress>
   </div>
-  <p id="actions"><button type="button" id="go">Connect the FM-1</button> <button type="button" id="second" class="quiet" hidden></button> <button type="button" id="third" class="quiet" hidden></button></p>
+  <p id="actions"><button type="button" id="go">Connect the FM-1</button> <button type="button" id="second" class="quiet" hidden></button> <button type="button" id="third" class="quiet" hidden></button> <button type="button" id="fourth" class="quiet" hidden></button> <button type="button" id="fifth" class="quiet" hidden></button></p>
   <p id="to-install" hidden><a href="{{ROOT}}install/">Install or update Strudelino</a></p>
   <noscript><p>This page needs JavaScript.</p></noscript>
   <div id="drawing" hidden>
 {{PANEL}}
     <p class="legend"><span class="asked">Asked for now</span> <span class="answered">Answered</span> <span class="dead">No answer</span></p>
+  </div>
+  <div id="delay" hidden>
+    <div id="aligning">
+      <p><label for="shift">The FM-1 plays</label> <output id="shifted" for="shift"></output></p>
+      <input type="range" id="shift" value="0" step="1">
+      <p class="steps"><button type="button" class="quiet" data-by="-10">10 ms earlier</button> <button type="button" class="quiet" data-by="-1">1 ms earlier</button> <button type="button" class="quiet" data-by="1">1 ms later</button> <button type="button" class="quiet" data-by="10">10 ms later</button></p>
+    </div>
+    <div id="line">
+      <pre tabindex="0" role="group" aria-label="Code"><code id="code"></code></pre>
+      <p><button type="button" id="copy-line">Copy the line</button> <span id="line-copied" role="status"></span></p>
+      <p>Put it in your code in Strudel, on a line of its own, and <strong>remove it before you share a pattern</strong>: it is right only for this computer and this sound output. <a href="{{ROOT}}reference/#timing-and-linolatencyms">More on this line</a>.</p>
+    </div>
+    <div class="ask">
+      <label for="output">The sound of the computer comes out of</label>
+      <select id="output"><option value="">I do not know</option><option>the computer's speakers</option><option>headphones or speakers on a cable</option><option>Bluetooth</option><option>a USB sound card</option><option>the FM-1 itself</option><option>a monitor or TV (HDMI)</option><option>something else</option></select>
+    </div>
+    <p id="through"><strong>Then the computer plays through the FM-1</strong>, about 30 ms late. It may have chosen it by itself when you plugged it in. To hear the computer from its own speakers, choose them in its sound settings, and do this test again.</p>
   </div>
 </section>
 
@@ -46,8 +63,26 @@
       <tr><th scope="row">Nothing lost on the way</th><td id="r-frames">Not done yet</td></tr>
       <tr><th scope="row">The two clocks together</th><td id="r-clock">Not done yet</td></tr>
       <tr><th scope="row">Knobs, buttons and keys</th><td id="r-controls">Not done yet</td></tr>
+      <tr><th scope="row">Sound</th><td id="r-sound">Not done yet</td></tr>
+      <tr><th scope="row">In time with the browser</th><td id="r-delay">Not done yet</td></tr>
+      <tr><th scope="row">Cable out and in</th><td id="r-cable">Not done yet</td></tr>
     </tbody>
   </table>
+</section>
+
+<section aria-labelledby="strudel-title">
+  <h2 id="strudel-title">Does it play in Strudel?</h2>
+{{if library}}
+  <p>This page cannot see that. When the test is over, open <a href="{{ROOT}}examples/#four-knobs" target="_blank" rel="noopener">the example Four knobs</a> in Strudel, click in its code and press Ctrl+Enter. If the browser asks, allow MIDI devices. Then turn KNOB 1 to 4.</p>
+  <div class="ask">
+    <label for="played">On the FM-1, it</label>
+    <select id="played"><option value="">I did not try</option><option>played</option><option>did not play</option></select>
+    <label for="moved">The knobs moved the numbers in the code</label>
+    <select id="moved"><option value="">I did not try</option><option>all four</option><option>not all</option></select>
+  </div>
+{{else}}
+  <p>That cannot be tried yet: the line of code that connects Strudel to the FM-1 is not published. The report says "not tried", and that is right.</p>
+{{end}}
 </section>
 
 <section aria-labelledby="chip-title">
@@ -67,7 +102,8 @@
   <textarea id="report" aria-label="Report" rows="24" readonly></textarea>
   <p><button type="button" id="copy">Copy the report</button></p>
   <p id="copied" role="status"></p>
-  <p>Then <a href="{{ROOT}}problems/#report-a-problem">report how it went</a>, also when all is well.</p>
+  <p>Then <a href="https://github.com/spippoli/strudelino/issues/new?template=beta-report.yml" target="_blank" rel="noopener">paste it in a beta report on GitHub</a>, also when all is well. It asks a few things that this page cannot know.</p>
+  <p>Without an account on GitHub, paste it as an answer where you read about this test: the post, the thread or the message that led you here.</p>
 </section>
 </main>
 <footer>

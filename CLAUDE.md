@@ -114,7 +114,8 @@ a change to the session or the clock reaches it. `minute.ts` has what it measure
 `controls.ts` what it asks for, and `words.ts` the report: a name in it keeps its meaning, so that reports can be compared, and `FORMAT` goes up when one does not. A new cause in
 `notice.ts` needs its words in `words.ts` too: the types ask for them. It writes nothing on the FM-1: its tests check every frame that it sends.
 `clicks.ts` is the delay step: the browser's click goes out as Strudel's sounds do, and the FM-1's is timed with the Library's `output.ts`, so the number is the one of `lino.latencyMs()`.
-`tests/delay.test.ts` hides a delay from Chrome and has a robot find it: run it after any change to `output.ts`, `load.ts` or the clicks. `cable.ts` is the reconnection. The steps after the
+`tests/delay.test.ts` hides a delay from Chrome and has a robot find it: run it after any change to `output.ts`, `load.ts` or the clicks. It measures milliseconds, so `npm test` runs it alone, and it needs
+a sound output whose clock holds still: without a sound server Chrome's does not, and the page rightly refuses. `cable.ts` is the reconnection. The steps after the
 minute are in `ORDER`, and `tests/tester.ts` has what their tests share. The report goes in `.github/ISSUE_TEMPLATE/beta-report.yml`, which `tests/form.test.ts` checks by GitHub's rules.
 
 - `npm ci`: once per clone or worktree. Needs Node 24 or later.

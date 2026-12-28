@@ -21,10 +21,11 @@ after(async () => {
   site.close();
 });
 
-export type Options = Parameters<Browser['newContext']>[0] & { minute?: number; settles?: number; change?: [string, string]; script?: { run: (x: any) => void; with?: unknown } };
-/** The page, before its first button. `settles`: how long the browser's sound takes, 45 s for real. `change`: words of its script that are others. */
+export type Options = Parameters<Browser['newContext']>[0] & { minute?: number; settles?: number; steady?: boolean; change?: [string, string]; script?: { run: (x: any) => void; with?: unknown } };
+/** The page, before its first button. `settles`: how long the browser's sound takes, 45 s for real. `steady`: a clock of its sound that jumps does not matter, unless it takes as long as for real.
+ *  Without a sound server Chrome's jumps all the time, and on GitHub's computers now and then: the page rightly waits, and what follows could not be tested. `change`: words of its script that are others. */
 export async function open(options: Options = {}) {
-  const { minute = SHORT, settles = 45_000, change, script, ...rest } = options;
+  const { minute = SHORT, settles = 45_000, steady = settles < 45_000, change, script, ...rest } = options;
   const context = await browser.newContext(rest), page = await context.newPage();
   const errors: string[] = [], asked: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -33,7 +34,7 @@ export async function open(options: Options = {}) {
   await page.route('**/self-test.js', async (route) => {
     const response = await route.fetch();
     let body = await response.text();
-    for (const [from, to] of [['MINUTE_MS = 6e4', `MINUTE_MS = ${minute}`], ['SETTLED = 45e3', `SETTLED = ${settles}`], ...(change ? [change] : [])] as const) {
+    for (const [from, to] of [['MINUTE_MS = 6e4', `MINUTE_MS = ${minute}`], ['SETTLED = 45e3', `SETTLED = ${settles}`], ...(steady ? [['STEP = 2;', 'STEP = 1e9;']] : []), ...(change ? [change] : [])] as const) {
       assert.ok(body.includes(from), `the page does not have ${from}`);
       body = body.replace(from, to);
     }

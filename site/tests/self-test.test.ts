@@ -90,7 +90,7 @@ test('a good FM-1, from the first button to the report', async () => {
       for (const cell of await page.locator('#results td').allTextContents()) assert.match(cell, /^Good/);
       if (process.env.REPORT) console.log(await page.locator('#report').inputValue());
       assert.equal(r.firmware, 'a development build');
-    }, { minute: 60_000 });
+    }, { minute: 60_000, steady: true });
   } finally {
     rmSync(folder, { recursive: true });
   }

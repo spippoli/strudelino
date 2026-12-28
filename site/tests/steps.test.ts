@@ -151,6 +151,31 @@ describe('the delay', { concurrency: 3 }, () => {
     assert.match((await t.report()).delay!, /^not measured, the browser does not say/);
   }, { script: { run: () => (AudioContext.prototype.getOutputTimestamp = () => ({ contextTime: 0, performanceTime: 0 })) } }));
 
+  test('a sound whose clock never holds still: the page says so, and the clicks come once it does', () => from(async (t) => {
+    await toDelay(t);
+    await t.press('Start the clicks');
+    await t.page.locator('#note', { hasText: 'A moment more' }).waitFor();
+    await t.says(/does not settle/, 30_000);
+    assert.match(await t.page.locator('#note').innerText(), /another sound output/);
+    await t.press('Try again');
+    await t.says(/Is the FM-1 in time/);
+    const r = await t.report();
+    assert.deepEqual([r.delay, r.delays], ['not measured, the sound of the browser did not settle', '1 not measured']);
+    await t.page.evaluate(() => ((window as any).calm = true));
+    await t.press('Start the clicks');
+    await t.says(/^Two clicks/, 20_000);
+  }, { steady: false, script: { run: () => {
+    // Chrome's audio clock as it was on Linux without a sound server: 5 ms a second slow, and every three seconds it jumps back to where it should be.
+    let behind = 0;
+    const seconds = () => {
+      const now = performance.now();
+      if (!(window as any).calm) behind = (now % 3000) / 200;
+      return Math.max(0, now - behind) / 1000;
+    };
+    Object.defineProperty(BaseAudioContext.prototype, 'currentTime', { get: seconds });
+    AudioContext.prototype.getOutputTimestamp = () => ({ contextTime: Math.max(0, seconds() - 0.03), performanceTime: performance.now() });
+  } } }));
+
   test('the cable comes out in the middle: the test waits for it, and learns the browser\'s sound again', () => from(async (t) => {
     await toDelay(t);
     await start(t);

@@ -21,6 +21,8 @@ const TICKS_PER_MS = 4;
  * (spippoli/strudelino#34).
  */
 export const FIXED_LATENCY_MS = 3.5;
+/** What lino.latencyMs() takes, in ms. Below -100 the notes would reach the Device too close to their time. */
+export const LATENCY = { least: -100, most: 1000 };
 /** Frames to the Device in any second, at most: on Linux, more than the Device reads are lost (section 10). */
 export const FRAMES_A_SECOND = 100;
 /** Slider rows in any second, at most: the notes and the knobs keep the rest. */

@@ -68,7 +68,7 @@ The piano comes out of the computer and the rest out of the FM-1, so listen to b
 
 One for each of the FM-1's four drum kits. Each lasts 32 bars, about a minute, changes on the way, and goes round again.
 
-The buttons FX, SEL, ENV, LFO, EDIT and GLO mute the parts of a song, in the order of the code. Take one away for a few bars, then bring it back. The knobs turn the `slider()`s.
+The buttons FX, SEL, ENV, LFO, EDIT and GLO [mute](/play/#mutes) the Blocks of a song, such as `bass:`, in the order of the code. Take one away for a few bars, then bring it back. The knobs turn the `slider()`s.
 
 ### Techno
 

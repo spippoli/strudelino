@@ -7,10 +7,14 @@ Strudelino is a firmware for the M-VAVE FM-1 and one line for strudel.cc. Your p
 ![The screen of the FM-1, with a row for each of its four knobs: lpf of the bass at 1240, lpq of the bass at 4.5, gain of the lead at 0.8, room of the hh at 0.25.](/screens/four_sliders.png)
 
 1. [I use Strudel](#i-use-strudel)
-   {{if nothing}}
-   What is missing, and what already works
-   {{else}}
+   {{if library}}
+   {{if firmware}}
    From here to the first sound
+   {{else}}
+   What is still missing, and what is there
+   {{end}}
+   {{else}}
+   What is still missing, and what is there
    {{end}}
 2. [I have an FM-1](#i-have-an-fm-1)
    What Strudel is, and where to begin
@@ -23,7 +27,7 @@ Strudelino is a firmware for the M-VAVE FM-1 and one line for strudel.cc. Your p
 
 Until then:
 
-- [Play](/play/) says what the knobs, keys and buttons do, [the Reference](/reference/) has every sound and every control that already works, with code to read, and [Problems](/problems/#known-limits) the limits. It was checked on one FM-1, and some details only in a simulator.
+- [Play](/play/) says what the knobs, keys and buttons do, [the Reference](/reference/) has every sound and every control that already works, with code to read, and [Problems](/problems/) the limits. It was checked on one FM-1, and some details only in a simulator.
 - To know when a version comes out, watch the releases of [the repository](https://github.com/spippoli/strudelino). It has the source of everything, for anyone who wants to build it.
 
 {{else}}
@@ -41,7 +45,7 @@ You need the FM-1, a USB data cable, and Chrome or Edge on a computer.
 {{end}}
 {{if library}}
 
-2. **Open this in Strudel**, or paste it there. Click in the code and press Ctrl+Enter. If Chrome asks whether strudel.cc may use your MIDI devices, allow it.
+2. **Open this in Strudel** with the button, or paste it there in place of the code that you find. Click in the code and press Ctrl+Enter. If Chrome asks whether strudel.cc may use your MIDI devices, allow it.
 
    ```strudel
    await import('https://cdn.jsdelivr.net/npm/strudelino@{{LIBRARY}}')
@@ -52,15 +56,15 @@ You need the FM-1, a USB data cable, and Chrome or Edge on a computer.
      .lino()
    ```
 
-3. **Turn KNOB 1.** The slider moves in your code, and the sound with it.
+3. **The FM-1 plays four notes, round and round.** Turn KNOB 1: the slider moves in your code, and the sound with it. Ctrl+. stops the music.
 
-In a pattern of yours, put the first line at the top and `.lino()` at the end. If the FM-1 is silent, a bar above the code says why, and [Problems](/problems/) what to do.
+In a pattern of yours, put the first line at the top and `.lino()` at the end. If the FM-1 is silent, turn MASTER up, and look for a bar above the code: it says why, and [Problems](/problems/) what to do.
 
 [The examples](/examples/) are the next thing to open: the four knobs, the keys, and the FM-1 together with the browser's own sounds.
 
 {{else}}
 
-2. **The line for Strudel is not published yet**, so Strudel cannot reach the FM-1 as it will.
+2. **The line for Strudel is not published yet**, so Strudel cannot reach the FM-1 as it will. Until then the FM-1 plays [without Strudel](/play/#without-strudel), and over [plain MIDI](/play/#plain-midi).
 
 {{end}}
 
@@ -81,5 +85,5 @@ With Strudelino, the FM-1 becomes its instrument. The notes, the drums and the e
 2. **Then the FM-1**: [from the firmware to the first sound](#i-use-strudel).
 {{end}}
 {{if library}}
-3. **Go on with the tutorial**: copy one of its patterns to strudel.cc, with the line that loads Strudelino at the top and `.lino()` at the end. A sound that the FM-1 does not have is silent, and Strudel's log names it.
+3. **Go on with the tutorial**: copy one of its patterns to strudel.cc, with the line that loads Strudelino at the top and `.lino()` at the end. A sound that the FM-1 does not have is silent, and Strudel's log, its `console` tab, names it.
 {{end}}

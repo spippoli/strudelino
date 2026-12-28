@@ -44,6 +44,11 @@ test('tables, code, links and pictures', () => {
   assert.match(write('# T\n[s](/)', '').opening, /href="\.\/"/);
 });
 
+test('the drawing of the panel says the same in words', () => {
+  assert.match(write('# T\n\n![Two "keys" & a knob](/panel)', '../').opening, /<span class="panel" role="img" aria-label="Two &quot;keys&quot; &amp; a knob"><span class="left"><svg /);
+  assert.throws(() => write('# T\n\n![](/panel)', ''), /has no words/);
+});
+
 test('a table can be reached with the keyboard, and says what it is about', () => {
   const table = '| A |\n|---|\n| b |';
   assert.match(write(`# T\n\n## The \`x\`\n\n${table}`, '').body, /<div class="wide" tabindex="0" role="group" aria-label="Table: The x"><table>/);

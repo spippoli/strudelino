@@ -98,6 +98,10 @@ An example is a file in `examples/`, CC0, and `{{example NAME}}` in `pages/examp
 compares its tables with the Library's and with `protocol.md`, `test:live` tries its names and every pattern on strudel.cc, `test:live-device` plays them, and `test_dense.py`
 measures how many notes fit. On it a blank line in the code divides one pattern from the next, and comments have their own line.
 
+`pages/play.md` is the one text about the knobs, buttons, keys, screen and lights, and about plain `.midi()`. `panel.ts` draws the panel, for `![words](/panel)`: the words say where
+everything is, for who does not see it. A change to what a control does changes the page and the drawing. `library/tests/play.test.ts` compares the page with `front.ts`, `FEEL` and
+`protocol.md`, `firmware/tests/test_play.py` with what the firmware does, and `test:live-device` takes its first steps on strudel.cc.
+
 - `npm ci`: once per clone or worktree. Needs Node 24 or later.
 - `npm run check`: types.
 - `npm run build -- --package FILE.fwsc --library X.Y.Z`: builds `dist/`, with the package that the install page installs and the version in the import lines. Without

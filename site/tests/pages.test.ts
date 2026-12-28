@@ -5,11 +5,13 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { after, before, describe, test } from 'node:test';
 import { type Browser, chromium, type Page } from 'playwright-core';
+import { BUTTONS, DRUMS, KEYS, KNOBS, LEFT, OCTAVES } from '../panel.ts';
+import { BUTTONS as SENT, ENCODERS } from '../../library/src/front.ts';
 import { asVersion, buildSite, serve } from './site.ts';
 
 const AXE = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 const VERSION = '1.0.0-beta.2';
-const PAGES = [['Start', ''], ['Install', 'install/'], ['Reference', 'reference/'], ['Examples', 'examples/']] as const;
+const PAGES = [['Start', ''], ['Install', 'install/'], ['Play', 'play/'], ['Reference', 'reference/'], ['Examples', 'examples/']] as const;
 
 let browser: Browser;
 const sites: Record<string, Awaited<ReturnType<typeof serve>>> = {};
@@ -170,6 +172,58 @@ describe('Reference', { concurrency: 4 }, () => {
     assert.equal((await name.boundingBox())!.x, before);
     assert.equal(await page.evaluate(() => scrollX), 0, 'the page itself stays');
   }, { viewport: { width: 320, height: 640 } }));
+});
+
+// What it says is checked with the Library (library/tests/play.test.ts) and the firmware (firmware/tests/test_play.py).
+describe('Play', { concurrency: 4 }, () => {
+  const names = [...LEFT, ...OCTAVES, ...KNOBS.map((name) => [name, 'your sliders']), ...BUTTONS] as [string, string][];
+
+  test('the drawing has every control once, with what it does as the table has it', () => on('both', 'play/', async (page) => {
+    assert.deepEqual(names.map(([name]) => name).sort(), ['MASTER', ...ENCODERS, ...SENT].sort());
+    assert.deepEqual([KEYS.length, KEYS[0], KEYS.at(-1), KEYS.filter((note) => note === 'C').length], [27, 'F', 'G', 2]);
+    const drawn = await page.locator('.panel text').allTextContents();
+    for (const [name] of names) assert.equal(drawn.filter((words) => words === name).length, 1, name);
+    assert.deepEqual(drawn.filter((words) => (DRUMS as readonly string[]).includes(words)), [...DRUMS]);
+    assert.deepEqual(BUTTONS.slice(0, 6).map(([, does]) => does), [1, 2, 3, 4, 5, 6].map((k) => `mute ${k}`));
+
+    const rows = await page.locator('main table').first().locator('tbody tr').evaluateAll((all) => all.map((row) => [...row.children].map((cell) => cell.textContent!)));
+    const said = new Map(rows.flatMap(([controls, does]) => controls!.split(', ').map((name) => [name, does!] as const)));
+    assert.deepEqual([...said.keys()], [...names.map(([name]) => name), 'Keys'].sort((a, b) => [...said.keys()].indexOf(a) - [...said.keys()].indexOf(b)));
+    for (const [name, does] of names) assert.equal(does === 'nothing', said.get(name) === 'nothing', name);
+    // for who does not see it: where each one is
+    const words = (await page.getByRole('img', { name: /^The panel of the FM-1/ }).getAttribute('aria-label'))!;
+    const places = names.filter(([name]) => !name.startsWith('KNOB')).map(([name]) => words.search(new RegExp(`(?<![A-Z])${name.replace('+', '\\+')}(?![A-Z])`)));
+    assert.ok(places.every((at, k) => at > (places[k - 1] ?? 0)), `not in the order of the FM-1: ${places}`);
+    assert.match(words, /KNOB 1 to KNOB 4.*27 keys/);
+  }));
+
+  for (const [device, viewport, least] of [['a computer', { width: 1280, height: 800 }, 14], ['a small window', { width: 900, height: 700 }, 12], ['a phone', { width: 320, height: 640 }, 10]] as const)
+    test(`on ${device} the words of the drawing can be read, and stay in their shapes`, () => on('both', 'play/', async (page) => {
+      const { small, out } = await page.locator('.panel').evaluate((panel) => {
+        const all = [...panel.querySelectorAll('text')];
+        return {
+          small: Math.min(...all.map((text) => parseFloat(getComputedStyle(text).fontSize) * text.getScreenCTM()!.a)),
+          out: all.filter((text) => {
+            const around = (text.parentElement!.querySelector(':scope > .key') && text.parentElement!.localName === 'g' ? text.parentElement!.querySelector('.key')! : text.ownerSVGElement!).getBoundingClientRect(), own = text.getBoundingClientRect();
+            return own.left < around.left || own.right > around.right || own.top < around.top - 1 || own.bottom > around.bottom + 1;
+          }).map((text) => text.textContent),
+        };
+      });
+      assert.ok(small >= least, `${small} pixels`);
+      assert.deepEqual(out, []);
+    }, { viewport }));
+
+  for (const site of ['nothing', 'firmware'])
+    test(`with no Library, ${site} published: it says so, and has the code without links`, () => on(site, 'play/', async (page) => {
+      assert.match(await words(page), site === 'nothing' ? /Nothing is published yet/ : /connects Strudel to the FM-1 is not published yet/);
+      assert.doesNotMatch(await page.content(), /await import|jsdelivr|strudel\.cc\/#/);
+    }));
+
+  test('with a version of the Library: a link opens the first pattern with the line that loads it', () => on('both', 'play/', async (page) => {
+    assert.doesNotMatch(await words(page), /not published|Nothing is published/);
+    const link = (await page.locator('.strudel a', { hasText: 'Open in Strudel: Hands on' }).getAttribute('href'))!;
+    assert.ok(Buffer.from(decodeURIComponent(link.split('#')[1]!), 'base64').toString().startsWith(`await import('https://cdn.jsdelivr.net/npm/strudelino@${VERSION}')\nbass: `));
+  }));
 });
 
 describe('every page', { concurrency: 4 }, () => {

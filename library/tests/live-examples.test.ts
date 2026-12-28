@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The site's examples (site/examples/) and Start's own code, each opened on the live https://strudel.cc by the page's own link, and played on the firmware in
 // the simulator. A new example is tested without a line here: what is particular to one goes in OWN. Needs what live-device.test.ts needs, and `npm ci` in site/.
+// WHOLE=1 plays the songs to their end: songs.test.ts does it much faster, without the page.
 // WAVS=DIR keeps what the Device played, as a computer records it over USB: DIR/first-note.wav and so on.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -20,7 +21,7 @@ import { openStrudel } from './strudel-page.ts';
 const SITE = fileURLToPath(new URL('../../site/', import.meta.url));
 const VERSION = '1.0.0'; // (the browser gets FILE: nothing is asked to jsDelivr)
 const ADDRESS = `https://cdn.jsdelivr.net/npm/strudelino@${VERSION}`;
-const PLAYS_MS = 12_000;
+const PLAYS_MS = process.env.WHOLE ? 62_000 : 12_000;
 
 const dir = mkdtempSync(join(tmpdir(), 'strudelino-')); // (short: the simulator cuts a long path)
 execFileSync('node', [`${SITE}build.mjs`, '--out', `${dir}/site`, '--library', VERSION], { stdio: 'pipe' });
@@ -46,7 +47,7 @@ type Played = ReturnType<typeof hands> & { notes: (since?: number) => ReturnType
 /** What only one of them must do, while it plays. */
 const OWN: Record<string, (s: Played) => Promise<void>> = {
   async knobs(s) {
-    const said = [...page('examples/').matchAll(/<td>KNOB (\d)<\/td><td><code>(\w+)<\/code><\/td>/g)].map(([, knob, control]) => [Number(knob), control!] as const);
+    const said = [...page('examples/').split('<h3 ').find((part) => part.startsWith('id="four-knobs"'))!.matchAll(/<td>KNOB (\d)<\/td><td><code>(\w+)<\/code><\/td>/g)].map(([, knob, control]) => [Number(knob), control!] as const);
     assert.deepEqual(said.map(([knob]) => knob), [1, 2, 3, 4], 'the page says what each knob moves');
     const values = async () => (await s.sliders()).map(({ text }) => Number(text));
     /** the bytes of a control in the latest note that has it */

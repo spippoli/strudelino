@@ -39,7 +39,7 @@ test('tables, code, links and pictures', () => {
   assert.match(page.opening, /<h1 .*First/s);
   assert.match(page.body, /^<h2 id="then">/);
   assert.match(page.body, /<th scope="col">A<\/th>.*<td><code>x&lt;y&gt;<\/code><\/td><td><a href="\.\.\/install\/#leave">/s);
-  assert.match(page.body, /<pre><code>s\(&quot;a&quot;\) \/\/ &lt;b&gt;<\/code><\/pre>/);
+  assert.match(page.body, /<pre tabindex="0" role="group" aria-label="Code"><code>s\(&quot;a&quot;\) \/\/ &lt;b&gt;<\/code><\/pre>/);
   assert.match(page.body, /<img src="\.\.\/screens\/k\.png" alt="A key"> <a href="\.\.\/">/);
   assert.match(write('# T\n[s](/)', '').opening, /href="\.\/"/);
 });

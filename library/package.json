@@ -47,6 +47,8 @@
     "test:away": "node --test tests/live-away.test.ts",
     "test:leaving": "node --test tests/live-leaving.test.ts",
     "test:everything": "node --test tests/live-everything.test.ts",
+    "test:songs": "node --test tests/songs.test.ts",
+    "render-songs": "node tests/songs.ts",
     "guide-sounds": "node tests/guide-sounds.ts",
     "test:published": "node --test tests/published.test.ts"
   },

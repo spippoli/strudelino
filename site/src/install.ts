@@ -77,6 +77,8 @@ function draw() {
   officialGo.textContent = stock ? `Install the official firmware (V${Number(stock.product.slice(5))})` : 'Install the official firmware';
   officialFile.disabled = busy === 'writing';
   care.hidden = bar.hidden = busy !== 'writing';
+  $('before').hidden = busy === 'writing';
+  go.classList.toggle('quiet', found.kind === 'ours' && Boolean(version) && found.version === version); // (it is all done: what comes next is above it)
 }
 
 async function look() {

@@ -28,6 +28,10 @@
     <p id="note"></p>
     <progress id="bar" max="100" value="0" aria-label="How far it is" hidden></progress>
   </div>
+  <div id="heard" class="ask" hidden>
+    <label for="output">The sound of the computer comes out of</label>
+    <select id="output"><option value="">Choose one</option><option>the computer's speakers</option><option>headphones or speakers on a cable</option><option>Bluetooth</option><option>a USB sound card</option><option>the FM-1 itself</option><option>a monitor or TV (HDMI)</option><option>something else</option><option>I do not know</option></select>
+  </div>
   <p id="actions"><button type="button" id="go">Connect the FM-1</button> <button type="button" id="second" class="quiet" hidden></button> <button type="button" id="third" class="quiet" hidden></button> <button type="button" id="fourth" class="quiet" hidden></button> <button type="button" id="fifth" class="quiet" hidden></button></p>
   <p id="to-install" hidden><a href="{{ROOT}}install/">Install or update Strudelino</a></p>
   <noscript><p>This page needs JavaScript.</p></noscript>
@@ -45,10 +49,6 @@
       <pre tabindex="0" role="group" aria-label="Code"><code id="code"></code></pre>
       <p><button type="button" id="copy-line">Copy the line</button> <span id="line-copied" role="status"></span></p>
       <p>Put it in your code in Strudel, on a line of its own, and <strong>remove it before you share a pattern</strong>: it is right only for this computer and this sound output. <a href="{{ROOT}}reference/#timing-and-linolatencyms">More on this line</a>.</p>
-    </div>
-    <div class="ask">
-      <label for="output">The sound of the computer comes out of</label>
-      <select id="output"><option value="">I do not know</option><option>the computer's speakers</option><option>headphones or speakers on a cable</option><option>Bluetooth</option><option>a USB sound card</option><option>the FM-1 itself</option><option>a monitor or TV (HDMI)</option><option>something else</option></select>
     </div>
     <p id="through"><strong>Then the computer plays through the FM-1</strong>, about 30 ms late. It may have chosen it by itself when you plugged it in. To hear the computer from its own speakers, choose them in its sound settings, and do this test again.</p>
   </div>
@@ -87,7 +87,7 @@
 
 <section aria-labelledby="chip-title">
   <h2 id="chip-title">Which FM-1 is it?</h2>
-  <p>There are two, with another memory chip inside. The page cannot see which one yours has. <a href="https://jvitkauskas.github.io/m-apps/flasher/" target="_blank" rel="noopener">M-Flasher</a> can: when it makes a backup of an FM-1, it writes the chip in the <code>.json</code> file next to it, after <code>flash</code>. If you have no backup, say only when you bought it.</p>
+  <p>There are two kinds, each with its own memory chip. The page cannot see which one yours has. <a href="https://jvitkauskas.github.io/m-apps/flasher/" target="_blank" rel="noopener">M-Flasher</a> can: when it makes a backup of an FM-1, it writes the chip in the <code>.json</code> file next to it, after <code>flash</code>. If you have no backup, say only when you bought it.</p>
   <div class="ask">
     <label for="chip">Memory chip</label>
     <select id="chip"><option value="">I do not know</option><option>0x856014</option><option>0xB36014</option></select>

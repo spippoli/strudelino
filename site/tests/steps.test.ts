@@ -59,8 +59,13 @@ describe('the sound', { concurrency: 3 }, () => {
 });
 
 describe('the delay', { concurrency: 3 }, () => {
-  const start = async (t: Test) => {
+  const ask = async (t: Test) => {
+    const output = t.page.getByLabel('The sound of the computer comes out of');
+    if (!await output.inputValue()) await output.selectOption("the computer's speakers");
     await t.press('Start the clicks');
+  };
+  const start = async (t: Test) => {
+    await ask(t);
     await t.says(/^Two clicks/);
   };
 
@@ -120,6 +125,22 @@ describe('the delay', { concurrency: 3 }, () => {
     assert.deepEqual([r.delay, r['audio output'], r.delays], ['9 ms, by ear', 'Bluetooth', '1 31 ms, the FM-1 itself; 2 9 ms, Bluetooth']);
   }));
 
+  test('the clicks wait until it is said which output it is, and not to know is an answer', () => from(async (t) => {
+    await toDelay(t);
+    const output = t.page.getByLabel('The sound of the computer comes out of');
+    assert.equal(await output.locator('option').first().textContent(), 'Choose one');
+    await t.press('Start the clicks');
+    await t.complains(/Choose an answer below.*"I do not know" is one too/);
+    assert.equal(await t.page.evaluate(() => document.activeElement!.id), 'output', 'the keyboard is where the answer goes');
+    await output.selectOption('I do not know');
+    assert.equal(await t.page.locator('#alert').textContent(), '');
+    assert.equal((await t.report())['audio output'], 'the tester does not know');
+    await start(t);
+    assert.ok(await output.isHidden());
+    await t.press('They are one');
+    assert.equal((await t.report()).delays, '1 0 ms, the tester does not know');
+  }));
+
   test('not both heard: what to do, and the report says so when it is skipped', () => from(async (t) => {
     await toDelay(t);
     await start(t);
@@ -132,7 +153,7 @@ describe('the delay', { concurrency: 3 }, () => {
 
   test('the wait says how long it is, and can be skipped', () => from(async (t) => {
     await toDelay(t);
-    await t.press('Start the clicks');
+    await ask(t);
     await t.says(/Wait a little/);
     const left = parseInt((await t.page.locator('#note').textContent())!);
     assert.ok(left > 5 && left <= 45, `${left} seconds`);
@@ -145,7 +166,7 @@ describe('the delay', { concurrency: 3 }, () => {
 
   test('a browser that does not say when its sound is heard: not measured, and it is not the fault of the FM-1', () => from(async (t) => {
     await toDelay(t);
-    await t.press('Start the clicks');
+    await ask(t);
     await t.says(/does not say when its sound is heard/, 25_000);
     await t.press('Go on');
     assert.match((await t.report()).delay!, /^not measured, the browser does not say/);
@@ -153,7 +174,7 @@ describe('the delay', { concurrency: 3 }, () => {
 
   test('a sound whose clock never holds still: the page says so, and the clicks come once it does', () => from(async (t) => {
     await toDelay(t);
-    await t.press('Start the clicks');
+    await ask(t);
     await t.page.locator('#note', { hasText: 'A moment more' }).waitFor();
     await t.says(/does not settle/, 30_000);
     assert.match(await t.page.locator('#note').innerText(), /another sound output/);
@@ -162,7 +183,7 @@ describe('the delay', { concurrency: 3 }, () => {
     const r = await t.report();
     assert.deepEqual([r.delay, r.delays], ['not measured, the sound of the browser did not settle', '1 not measured']);
     await t.page.evaluate(() => ((window as any).calm = true));
-    await t.press('Start the clicks');
+    await ask(t);
     await t.says(/^Two clicks/, 20_000);
   }, { steady: false, script: { run: () => {
     // Chrome's audio clock as it was on Linux without a sound server: 5 ms a second slow, and every three seconds it jumps back to where it should be.

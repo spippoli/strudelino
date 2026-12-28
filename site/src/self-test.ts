@@ -73,6 +73,8 @@ let melody = false, unheard = false;
 let clicks: Clicks | undefined;
 /** What the delay step is at: which output it is, then the clicks, then what they gave. */
 let delay: 'asks' | 'clicks' | 'found' = 'asks';
+/** The clicks were asked for without saying which output it is. */
+let unsaid = false;
 /** The clicks were not both heard. */
 let missed = false;
 /** Each time that they were lined up, or why they were not. */
@@ -241,11 +243,18 @@ function listen() {
   clicks?.start((at) => device?.play({ at: at + shift.valueAsNumber, part: 0, sound: 'rim', pitch: 0, duration: 0, gain: 0.8 }));
   draw();
 }
+/** Without the output that it is for, the number says little: so the clicks wait for an answer, and not to know is one. */
+function starts() {
+  if (speaker.value) return listen();
+  unsaid = true;
+  draw();
+  speaker.focus();
+}
 function hush() {
   clicks?.stop();
   device?.release();
 }
-const OUTPUT = () => speaker.value || 'not told';
+const OUTPUT = () => ({ '': 'not told', 'I do not know': 'the tester does not know' })[speaker.value] ?? speaker.value;
 function lined() {
   delays.push({ ms: shift.valueAsNumber, output: OUTPUT(), told: clicks!.told });
   hush();
@@ -457,8 +466,9 @@ function draw(): void {
     }
   } else if (step === 'delay') {
     if (delay === 'asks') {
-      put('status', 'Is the FM-1 in time with this computer? Say below what the sound of the computer comes out of, then turn its volume up a little.');
-      offer(['Start the clicks', listen], ['Skip it', leaveDelay]);
+      put('status', 'Is the FM-1 in time with this computer? First choose what the sound of the computer comes out of, and turn its volume up a little.');
+      if (unsaid) alert = 'Choose an answer below, then start the clicks. "I do not know" is one too.';
+      offer(['Start the clicks', starts], ['Skip it', leaveDelay]);
     } else if (delay === 'found') {
       const { ms } = delays.at(-1) as { ms: number }, near = Math.abs(ms) <= TOGETHER_MS;
       put('status', near ? 'Good: the two are together, and there is nothing to set.' : `For this sound output, the FM-1 has to play ${Math.abs(ms)} ms ${ms > 0 ? 'later' : 'earlier'}. The line below does it.`);
@@ -503,6 +513,7 @@ function draw(): void {
   }
   const found = step === 'delay' && delay === 'found' ? (delays.at(-1) as { ms: number }).ms : 0;
   $('aligning').hidden = step !== 'delay' || delay !== 'clicks' || settling;
+  $('heard').hidden = step !== 'delay' || delay !== 'asks' || !connected;
   $('through').hidden = speaker.value !== 'the FM-1 itself';
   $('line').hidden = Math.abs(found) <= TOGETHER_MS;
   put('code', `lino.latencyMs(${found})`);
@@ -523,7 +534,7 @@ function begin(then: Later) {
     sound = undefined;
   } else if (then === 'delay') {
     delay = 'asks';
-    missed = false;
+    missed = unsaid = false;
     shift.value = '0';
     speaker.value = ''; // (another output, perhaps: what was said of the one before is not said of this)
     moves();
@@ -568,7 +579,10 @@ function write() {
 }
 
 for (const answer of [chip, bought, played, moved]) answer?.addEventListener('change', write);
-speaker.addEventListener('change', draw);
+speaker.addEventListener('change', () => {
+  unsaid = false;
+  draw();
+});
 [shift.min, shift.max] = [String(LATENCY.least), String(LATENCY.most)];
 shift.addEventListener('input', moves);
 moves();

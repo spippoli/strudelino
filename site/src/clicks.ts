@@ -14,7 +14,7 @@ import { LOOK_EVERY, looked, Output, SETTLED } from '../../library/src/output.ts
 export const EVERY_MS = 1200;
 /** How long before their time they are given out: the Device's have then at least 100 ms, also with the lowest latency. */
 const AHEAD_MS = 300;
-/** Chrome should have settled by then: it does not say when its sound is heard, or has none. */
+/** Chrome should have settled by then. */
 const GIVE_UP_MS = 20_000;
 
 /** What the browser says of its sound, for the report. The two latencies are in ms. */
@@ -78,9 +78,11 @@ export class Clicks {
     return this.learned ? 0 : Math.max(1, Math.ceil(this.output.settles(performance.now()) / 1000));
   }
 
-  /** The browser does not say when its sound is heard, or has no sound. */
-  get fails() {
-    return !this.learned && performance.now() - this.closer > GIVE_UP_MS;
+  /** Why the clicks do not come: the browser does not say when its sound is heard, or the clock of its sound never holds still, as on some sound outputs. */
+  get fails(): 'silent' | 'unsteady' | undefined {
+    const now = performance.now();
+    if (this.learned || now - this.closer <= GIVE_UP_MS) return undefined;
+    return this.output.settles(now) > 0 ? 'silent' : 'unsteady';
   }
 
   get told(): Told {

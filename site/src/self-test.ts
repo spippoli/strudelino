@@ -252,13 +252,18 @@ function lined() {
   delay = 'found';
   draw();
 }
+/** The clicks came to nothing: the report says why. */
+function unmeasured() {
+  if (delay === 'clicks') delays.push({ failed: clicks?.fails ? { silent: 'the browser does not say when its sound is heard', unsteady: 'the sound of the browser did not settle' }[clicks.fails] : missed ? 'the tester did not hear both clicks' : 'skipped' });
+}
 function leaveDelay() {
-  if (delay === 'clicks') delays.push({ failed: clicks?.fails ? 'the browser does not say when its sound is heard' : missed ? 'the tester did not hear both clicks' : 'skipped' });
+  unmeasured();
   hush();
   onward();
 }
 /** The same for another output of the computer: what was learned of the one before does not hold. */
 function another() {
+  unmeasured();
   clicks?.close();
   clicks = hearOut();
   begin('delay');
@@ -460,11 +465,13 @@ function draw(): void {
       put('note', 'With Bluetooth or a USB sound card it may be another number. If you have one, choose it in the sound settings of the computer, then do the test again.');
       offer(['Go on', onward], ['Do it again with another output', another]);
     } else if (clicks?.fails) {
-      put('status', 'This browser does not say when its sound is heard, so the delay cannot be measured here.');
-      offer(['Go on', leaveDelay]);
+      const silent = clicks.fails === 'silent';
+      put('status', silent ? 'This browser does not say when its sound is heard, so the delay cannot be measured here.' : 'The sound of this browser does not settle, so the delay cannot be measured now.');
+      if (!silent) put('note', 'Try again. If it stays so, choose another sound output in the settings of the computer.');
+      offer(...(silent ? [] : [['Try again', another] as Action]), ['Go on', leaveDelay]);
     } else if (settling) {
       put('status', 'Wait a little: for most of a minute the browser is not sure when its own sound is heard.');
-      put('note', `${clicks!.left} seconds left`);
+      put('note', clicks!.left > 1 ? `${clicks!.left} seconds left` : 'A moment more');
       bar.value = 100 - (100_000 * clicks!.left) / SETTLED;
       offer(['Skip it', leaveDelay]);
     } else {

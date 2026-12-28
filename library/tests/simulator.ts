@@ -52,6 +52,16 @@ export class Simulator {
   recordedFrom = 0;
   /** Pages whose messages no longer reach the Device, as if the cable were pulled on their side. */
   private readonly cut = new Set<number>();
+  /** How fast the Device's clock goes, against the wall's: 1.002 is 2000 parts in a million too fast. */
+  pace = 1;
+  /**
+   * Time catches up with the wall before a page's message is handed over. Without, a message can reach the Device at a time
+   * before it left, by as much as the simulator is behind: too little to hear, but not for who measures the clock.
+   */
+  exact = false;
+  private simulated = 0;
+  /** Which of the pages' messages never reach the Device. */
+  loses = (_data: number[]) => false;
   /** The Device's cable is out: nothing goes either way. */
   private unplugged = false;
   private jumped = 0;
@@ -103,9 +113,11 @@ export class Simulator {
   async attach(page: Page) {
     const index = this.pages.push(page) - 1;
     const sent = (data: number[]) => {
-      if (this.cut.has(index) || this.unplugged) return;
+      if (this.cut.has(index) || this.unplugged || this.loses(data)) return;
       this.traffic.push({ from: index, data, at: this.time }); // (it reaches the Device in the next step)
       this.queue(async () => {
+        const due = this.due();
+        if (this.exact && due >= 1) await this.step(Math.min(MOST_MS, Math.round(due)));
         this.write(data[0] === 0xf0 ? `sx ${hex(data)}` : `midi ${hex([data[0]! >> 4, ...data, 0].slice(0, 4).reverse())}`);
       });
     };
@@ -200,6 +212,11 @@ export class Simulator {
     return { late: late!, dropped: dropped! };
   }
 
+  /** From now on, one core or both, as if the second had failed. */
+  cores(n: 1 | 2) {
+    return this.queue(() => this.command(`expect cores ${n}`, (line) => line === 'ok'));
+  }
+
   /** A key of the Device pressed (velocity > 0) or released. */
   key(k: number, velocity: number) {
     return this.queue(() => this.command(`key ${k} ${velocity}`, (line) => line === 'ok'));
@@ -249,30 +266,37 @@ export class Simulator {
   private async pump() {
     this.steppingSince = performance.now();
     this.began = performance.timeOrigin + this.steppingSince;
-    let simulated = 0;
     while (this.running) {
       const started = Date.now();
-      const due = performance.now() - this.steppingSince - simulated;
+      const due = this.due();
       this.behind = Math.max(this.behind, due);
       const step = Math.max(1, Math.min(MOST_MS, Math.round(due)));
-      simulated += step;
-      await this.queue(async () => {
-        this.time = simulated + this.jumped;
-        const sent = (await this.command(`run ${step}`, (line) => line.startsWith('ok '))).filter((l) => l.startsWith('sx '));
-        const plain = await this.command('expect plain_out', (line) => line === 'ok');
-        const messages = [
-          ...sent.map((l) => Array.from(Buffer.from(l.slice(3), 'hex'))),
-          ...plain.map((l) => l.slice(3).split(' ').map((b) => parseInt(b, 16))),
-        ];
-        for (const data of messages) {
-          if (this.unplugged) break;
-          this.traffic.push({ from: 'device', data, at: this.time });
-          if (this.silence !== 'lost' && this.silence) this.held.push({ data, left: performance.timeOrigin + performance.now() });
-          if (this.silence) continue;
-          for (const page of this.pages) this.deliver(page, data);
-        }
-      });
+      await this.queue(() => this.step(step));
       await new Promise((resolve) => setTimeout(resolve, Math.max(0, STEP_MS - (Date.now() - started))));
+    }
+  }
+
+  /** ms that the simulator is behind the wall. */
+  private due() {
+    return (performance.now() - this.steppingSince) * this.pace - this.simulated;
+  }
+
+  /** Only from the queue. */
+  private async step(ms: number) {
+    this.simulated += ms;
+    this.time = this.simulated + this.jumped;
+    const sent = (await this.command(`run ${ms}`, (line) => line.startsWith('ok '))).filter((l) => l.startsWith('sx '));
+    const plain = await this.command('expect plain_out', (line) => line === 'ok');
+    const messages = [
+      ...sent.map((l) => Array.from(Buffer.from(l.slice(3), 'hex'))),
+      ...plain.map((l) => l.slice(3).split(' ').map((b) => parseInt(b, 16))),
+    ];
+    for (const data of messages) {
+      if (this.unplugged) break;
+      this.traffic.push({ from: 'device', data, at: this.time });
+      if (this.silence !== 'lost' && this.silence) this.held.push({ data, left: performance.timeOrigin + performance.now() });
+      if (this.silence) continue;
+      for (const page of this.pages) this.deliver(page, data);
     }
   }
 
@@ -338,6 +362,7 @@ function webMidi({ name, leaving }: { name: string; leaving: string }) {
       removeEventListener: (type: string, listener: (e: unknown) => void) =>
         type === 'midimessage' && listeners.set(input, (listeners.get(input) ?? []).filter((l) => l !== listener)),
       async open() { input.connection = 'open'; return input; },
+      async close() { input.connection = 'closed'; return input; },
     };
     const output: any = {
       id: 'device-out', name, type: 'output', state: 'connected', connection: 'open',
@@ -349,6 +374,7 @@ function webMidi({ name, leaving }: { name: string; leaving: string }) {
         else g.strudelinoSend(Array.from(data));
       },
       async open() { return output; },
+      async close() { return output; },
     };
     return { input, output };
   };

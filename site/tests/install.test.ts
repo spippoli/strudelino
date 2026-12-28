@@ -36,9 +36,12 @@ describe('the page', { concurrency: 4 }, () => {
         assert.ok(await t.button.isDisabled(), 'the button works before the tick');
         assert.match((await t.page.locator('#consent').textContent())!, /may be lost.*M-Flasher/s);
         assert.ok(!started(t.fm1.sent), 'something was installed by looking');
+        const test = t.page.getByRole('link', { name: 'test it' });
+        assert.ok(await test.isHidden(), 'nothing to test yet');
         await t.tick();
         await t.press(/^Install Strudelino 0\.2\.0$/);
         await t.says(/^Done\. Your FM-1 runs Strudelino 0\.2\.0\.$/, 60_000);
+        assert.ok((await test.getAttribute('href'))!.endsWith('/self-test/') && await test.isVisible());
         assert.ok(t.fm1.has(now.raw));
         assert.ok(!t.fm1.waits);
         assert.deepEqual(t.fm1.starts, [start.id, 'ota-FM-1_900', 'FM-1_5466000200']);

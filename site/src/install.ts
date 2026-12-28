@@ -67,6 +67,7 @@ function draw() {
   else go.textContent = now.button ?? 'Look again';
   const writes = Boolean(device && now.button);
   consent.hidden = !(writes && now.asks) || busy === 'writing';
+  $('test').hidden = found.kind !== 'ours' || Boolean(busy);
   go.disabled = Boolean(busy) || (writes && (!pkg || (Boolean(now.asks) && !kept.checked)));
   bootOption.hidden = !(writes && pkg && boot) || busy === 'writing';
   const clears = found.kind === 'other';

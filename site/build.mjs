@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Builds the site into dist/: the pages of pages/*.md, and the install page with the package it installs, which is checked here too. A link or an anchor of
+// Builds the site into dist/: the pages of pages/*.md, the self-test, and the install page with the package it installs, which is checked here too. A link or an anchor of
 // ours that leads nowhere stops it.
 //   node build.mjs --package FILE.fwsc --library X.Y.Z
 // The package and the version are those that are published. Without them the pages say that there are none.
@@ -13,21 +13,24 @@ import { productOf, sha256hex } from '../firmware/fm1-base/web/fm1pkg.js';
 import { pick } from './library.mjs';
 import { dead } from './links.ts';
 import { choose, escape, examples, write } from './markdown.ts';
+import { panel } from './panel.ts';
 import { bootloader, ours } from './src/packages.ts';
 import { versionOf } from './src/found.ts';
 
 /**
- * The pages, in the order of the navigation. `at` is the page's address. `from` is its text, in pages/. The install page has none: it is src/install.html.
+ * The pages, in the order of the navigation. `at` is the page's address. `from` is its text, in pages/. The install page has none: `html` is its own, in src/.
  * Only what exists goes here.
  */
 const PAGES = [
   { name: 'Start', at: '', from: 'start.md' },
-  { name: 'Install', at: 'install/' },
+  { name: 'Install', at: 'install/', html: 'install.html' },
   { name: 'Play', at: 'play/', from: 'play.md' },
   { name: 'Reference', at: 'reference/', from: 'reference.md' },
   { name: 'Examples', at: 'examples/', from: 'examples.md' },
   { name: 'Problems', at: 'problems/', from: 'problems.md' },
 ];
+/** Not in the navigation: other pages lead to it. */
+const SELF_TEST = { name: 'Self-test', at: 'self-test/', html: 'self-test.html' };
 /** The Device's screens that the pages show, as /screens/NAME.png: the approved ones of the firmware's tests, so they are what the Device draws. */
 const SCREENS = ['four_sliders', 'second_group', 'alone_start'];
 
@@ -63,18 +66,21 @@ await bootloader(bootRaw, boot);
 mkdirSync(`${out}/m-bootloader`);
 for (const file of [BOOT, 'LICENSE']) copyFileSync(`${BASE}m-bootloader/${file}`, `${out}/m-bootloader/${file}`);
 
-await build({
+const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
+const script = (name, banner, define) => build({
   absWorkingDir: import.meta.dirname, // esbuild keeps the folder that this was started from
-  entryPoints: ['src/install.ts'],
-  outfile: `${out}/install/install.js`,
+  entryPoints: [`src/${name}.ts`],
+  outfile: `${out}/${name}/${name}.js`,
   bundle: true,
   format: 'esm',
   target: 'es2022',
   legalComments: 'none',
-  banner: {
-    js: '// SPDX-License-Identifier: AGPL-3.0-or-later AND MPL-2.0\n// The parts marked firmware/fm1-base/ are fm1-base\'s, unmodified: https://github.com/charlesvestal/fm1-base, MPL-2.0.\n// The source of the rest: https://github.com/spippoli/strudelino/tree/main/site',
-  },
+  define,
+  banner: { js: banner },
 });
+await script('install', '// SPDX-License-Identifier: AGPL-3.0-or-later AND MPL-2.0\n// The parts marked firmware/fm1-base/ are fm1-base\'s, unmodified: https://github.com/charlesvestal/fm1-base, MPL-2.0.\n// The source of the rest: https://github.com/spippoli/strudelino/tree/main/site');
+// Its report says from which commit the page was made.
+await script('self-test', '// SPDX-License-Identifier: AGPL-3.0-or-later\n// The source: https://github.com/spippoli/strudelino/tree/main/site, and library/', { PAGE: JSON.stringify(git('describe', '--always', '--dirty', '--exclude', '*').trim()) });
 
 /** Puts the values in the template's {{NAMES}}. */
 const fill = (template, values) => template.replace(/\{\{([A-Z]+)\}\}/g, (_, name) => {
@@ -82,7 +88,7 @@ const fill = (template, values) => template.replace(/\{\{([A-Z]+)\}\}/g, (_, nam
   return values[name];
 });
 const src = (file) => readFileSync(`src/${file}`, 'utf8');
-for (const page of PAGES) {
+for (const page of [...PAGES, SELF_TEST]) {
   const ROOT = page.at && '../';
   const links = PAGES.map((p) => `<li><a href="${ROOT}${p.at}"${p === page ? ' aria-current="page"' : ''}>${p.name}</a></li>`.replace('href=""', 'href="./"'));
   const TOP = fill(src('top.html'), { ROOT, PAGES: links.join('') }).trimEnd();
@@ -102,7 +108,7 @@ for (const page of PAGES) {
       TITLE: escape(page.at ? `${title} - Strudelino` : `Strudelino: ${title}`), DESCRIPTION: escape(description),
     });
   } else {
-    html = fill(src('install.html'), { ROOT, TOP, PACKAGE: JSON.stringify(meta), BOOTLOADER: JSON.stringify(boot) });
+    html = fill(src(page.html), { ROOT, TOP, PACKAGE: JSON.stringify(meta), BOOTLOADER: JSON.stringify(boot), PANEL: panel('The panel of the FM-1, with the control that is asked for marked. The words above say where it is.') });
   }
   mkdirSync(`${out}/${page.at}`, { recursive: true });
   writeFileSync(`${out}/${page.at}index.html`, html);
@@ -124,7 +130,6 @@ if (wrong.length) throw new Error(`links that lead nowhere:\n  ${wrong.join('\n 
 
 // The words that a screen reader says for the FM-1's screen (firmware/words.tsv). Each firmware names the file it was built with, so the files of every version
 // that was tagged stay, with those of this commit.
-const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
 const work = mkdtempSync(join(tmpdir(), 'strudelino-words-'));
 for (const ref of [undefined, ...git('tag', '--list', 'firmware-v*').split('\n').filter(Boolean)]) {
   const words = ref ? git('show', `${ref}:firmware/words.tsv`) : readFileSync('../firmware/words.tsv', 'utf8');

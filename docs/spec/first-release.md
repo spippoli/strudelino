@@ -225,6 +225,10 @@ Six pages (Start; Install, update, leave; Play; Reference; Examples; Problems), 
 self-test page with a report to paste, and a short video filmed by the user. The install page shows what the FM-1 remembers of a
 crash, until it is switched off, to paste in an issue.
 
+The self-test is at `/self-test/`, and other pages lead to it. It speaks to the Device with the Library's own code, and writes nothing on it. The firmware
+does not report its flash chip: `fm1-base` reads it at every start and keeps only whether it is one that it knows, and leaves it out of the identity on purpose, as
+The Firmware Hub's installer then finds no FM-1. So the page asks the tester, who can read it in a backup made with M-Flasher.
+
 The documentation must state these limits:
 
 - more than half of the published patterns use `gm_*` or piano and play only in part
@@ -390,7 +394,6 @@ install does **not** go on after the FM-1 was switched off, against what `fm1-ba
 **Stages 7 and 8**
 - Flash chip `0x856014`, any FM-1 other than the user's, and how many have a faulty second core.
 - Windows, macOS, Edge, Bluetooth and USB sound cards.
-- Whether the firmware can report its flash chip.
 - The rules of the places where the beta is announced.
 
 ## Out of scope

@@ -109,12 +109,17 @@ take a line away only once it was. Published versions of the Library keep the ad
 The install page also reads what the firmware remembers of a crash (`report()` in `src/device.ts`), with `fm1-base`'s readout: `tests/report.test.ts`. It only asks. A power-off forgets it, as
 `crash_history` is off in `fm1.toml`: with it on, `problems.md` and the page change.
 
+The self-test (`/self-test/`: `src/self-test.html` and `self-test.ts`) is not in the navigation: Problems and the install page lead to it. It is made with the Library's own code, so
+a change to the session or the clock reaches it. `minute.ts` has what it measures, with the limits and where they come from, `song.ts` the silent song that it sends meanwhile,
+`controls.ts` what it asks for, and `words.ts` the report: a name in it keeps its meaning, so that reports can be compared, and `FORMAT` goes up when one does not. A new cause in
+`notice.ts` needs its words in `words.ts` too: the types ask for them. It writes nothing on the FM-1: its tests check every frame that it sends.
+
 - `npm ci`: once per clone or worktree. Needs Node 24 or later.
 - `npm run check`: types.
 - `npm run build -- --package FILE.fwsc --library X.Y.Z`: builds `dist/`, with the package that the install page installs and the version in the import lines. Without
   them the pages say that there is none. It fails on a link or an anchor of ours that leads nowhere, also those to files of this repository on GitHub.
-- `npm run serve`: the built page at `http://127.0.0.1:8000/install/`. **It can write to a real FM-1 that is connected**, once its button is pressed.
-- `npm test`: the builder, every page in Chrome, and the install page on a simulated FM-1. Needs `make setup package` in `firmware/`, and a C compiler.
+- `npm run serve`: the built pages at `http://127.0.0.1:8000/install/` and `/self-test/`. The install page **can write to a real FM-1 that is connected**, once its button is pressed.
+- `npm test`: the builder, every page in Chrome, the install page on a simulated FM-1, and the self-test with the firmware in the simulator. Needs `make setup package simulator` in `firmware/`, and a C compiler.
   `STOCK=~/Downloads/FM-1.fwsc` uses M-VAVE's real V16 instead of a stand-in: never commit that file.
 
 - `npm run test:wrong`: installs, updates and returns that are cut at random, again and again, then finished by someone who presses the button that the page offers.

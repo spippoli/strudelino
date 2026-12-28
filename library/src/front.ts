@@ -15,11 +15,15 @@ export interface Hands {
   /** clicks: clockwise positive. at: when they reached the page, on its clock in ms */
   turned?(encoder: Encoder, clicks: number, at: number): void;
   pressed?(button: Button, down: boolean): void;
+  /** A key of the keyboard: the MIDI note that it plays, with the octave shift. The Library asks for none, the self-test page does (site/). */
+  key?(note: number, down: boolean): void;
   /** This page is in control from now: the Device has nothing of it yet. */
   connected?(): void;
 }
 
 const CHANNEL_16_CC = 0xbf;
+const KEY_DOWN = 0x9f;
+const KEY_UP = 0x8f;
 const FIRST_ENCODER = 20;
 const FIRST_BUTTON = 102;
 /** A question may have left before a message that arrives ahead of it: only an encoder still for this long is repaired. */
@@ -47,8 +51,9 @@ export class Front {
     });
   }
 
-  /** A plain message from the Device. Keys, and what is not in the protocol, do nothing on the page. */
+  /** A plain message from the Device. What is not in the protocol does nothing on the page. */
   message([status, controller, value]: ArrayLike<number> & Iterable<number>, at: number) {
+    if ((status === KEY_DOWN || status === KEY_UP) && controller !== undefined) this.hands.key?.(controller, status === KEY_DOWN);
     if (status !== CHANNEL_16_CC || controller === undefined || value === undefined) return;
     const encoder = controller - FIRST_ENCODER;
     if (encoder >= 0 && encoder < ENCODERS.length) {

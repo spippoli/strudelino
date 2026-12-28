@@ -26,7 +26,7 @@ const AGEING_KNOWN = 20e-6;
 /** An estimate this far outside a sample's bounds is wrong for sure, and moves at once. */
 const PROVEN_WRONG = 1;
 /** No two crystals drift apart faster than this, as a rate: more is a clock that is being put right. */
-const DRIFT_MOST = 500e-6;
+export const DRIFT_MOST = 500e-6;
 /** Until a sample this sure arrives, or eight samples, the estimate takes the best sample as it is. */
 const SETTLED_DOUBT = 2;
 /** A question this far from where the last one and the time since put it: the Device restarted. */
@@ -41,7 +41,7 @@ export interface Asked {
   roundtrip: number | null;
 }
 
-interface Sample {
+export interface Sample {
   /** Device time in ms minus the page's, when the question arrived `at` */
   offset: number;
   at: number;
@@ -143,7 +143,7 @@ function stepped(a: Sample, b: Sample) {
 }
 
 /** The drift between the clocks, in ms a ms: the slope of the offsets, each weighed by how sure it is. */
-function drift(samples: Sample[]) {
+export function drift(samples: Sample[]) {
   const first = samples[0]!;
   if (samples.at(-1)!.at - first.at < DRIFT_AFTER_MS) return 0;
   let w = 0, t = 0, o = 0, tt = 0, to = 0;

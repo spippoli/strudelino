@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The pages that are written as text, in pages/*.md. Markdown, and four things of ours:
+// The pages that are written as text, in pages/*.md. Markdown, and five things of ours:
 //   {{LIBRARY}}                     the version of the Library that is published. A page that shows it when there is none does not build
 //   {{if firmware}} … {{else}} … {{end}}   what to say with a published firmware, and without. Also {{if library}}, and {{if nothing}}: neither is published
 //   ```strudel                      code with a link that opens it on strudel.cc
+//   {{example NAME}}                the code of examples/NAME.js, with that link. Without a published Library, the code without the line that loads it, and no link
 //   [text](/install/#leave)         a page of this site, from its front page, wherever the link is
 import { Marked, type Tokens } from 'marked';
 
@@ -38,6 +39,17 @@ export function choose(text: string, { firmware, library }: Published): string {
     return library;
   });
 }
+
+/** The line of an example that loads the Library. */
+const LOADS = /^await import\(.*\{\{LIBRARY\}\}'\)\n/m;
+
+/** Puts the examples in a text, before `choose`. `read` gives the code of one: the page has no copy of it. */
+export const examples = (text: string, { library }: Published, read: (name: string) => string) =>
+  text.replace(/^\{\{example (.*)\}\}$/gm, (_, name) => {
+    const code = read(name).trimEnd();
+    if (!LOADS.test(code)) throw new Error(`the example ${name} has no line that loads the Library's {{LIBRARY}}`);
+    return library ? `\`\`\`strudel\n${code}\n\`\`\`` : `\`\`\`js\n${code.replace(LOADS, '')}\n\`\`\``;
+  });
 
 /** A heading's anchor, as GitHub makes it: a text can move from docs/ to here and keep its links. */
 export const anchor = (heading: string) => heading.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, '').trim().replaceAll(' ', '-');
@@ -75,7 +87,9 @@ export function write(text: string, root: string): Written {
       },
       code({ text, lang }) {
         const code = `<pre><code>${escape(text)}</code></pre>\n`;
-        return lang === 'strudel' ? `<div class="strudel">${code}<p><a class="button" href="${onStrudel(`${text}\n`)}" target="_blank" rel="noopener">Open in Strudel</a></p></div>\n` : code;
+        if (lang !== 'strudel') return code;
+        const title = /@title (.*?)(?= @|$)/m.exec(text)?.[1]; // (as Strudel reads it: a page with many links says which is which)
+        return `<div class="strudel">${code}<p><a class="button" href="${onStrudel(`${text}\n`)}" target="_blank" rel="noopener">Open in Strudel${title ? `<span class="unseen">: ${escape(title)}</span>` : ''}</a></p></div>\n`;
       },
       table(token) {
         const row = (cells: Tokens.TableCell[], tag: string) => `<tr>${cells.map((c) => `<${tag}>${this.parser.parseInline(c.tokens)}</${tag.split(' ')[0]}>`).join('')}</tr>\n`;

@@ -70,7 +70,7 @@ Each part has its own, with its text in its folder. The `LICENSE` in the root is
 
 - **Firmware:** GPL-3.0-or-later. The files that come from fm1-base stay under MPL-2.0.
 - **Strudel library:** AGPL-3.0-or-later, like Strudel itself.
-- **Install page:** AGPL-3.0-or-later. It uses fm1-base's update code, which stays under MPL-2.0.
+- **Site:** AGPL-3.0-or-later. The install page uses fm1-base's update code, which stays under MPL-2.0. The example patterns, in `site/examples/`: CC0-1.0.
 - **Protocol specification and its examples:** GPL-3.0-or-later.
 
 ## Credits

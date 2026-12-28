@@ -56,6 +56,8 @@ You need the FM-1, a USB data cable, and Chrome or Edge on a computer.
 
 In a pattern of yours, put the first line at the top and `.lino()` at the end. If the FM-1 is silent, a bar above the code says why.
 
+[The examples](/examples/) are the next thing to open: the four knobs, the keys, and the FM-1 together with the browser's own sounds.
+
 {{else}}
 
 2. **The line for Strudel is not published yet**, so Strudel cannot reach the FM-1 as it will.

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The built site on a local address, in Chrome, with a simulated FM-1 on its Web MIDI. The packages are the firmware's own, with the versions that
 // the tests need.
+import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -52,6 +54,20 @@ export function buildSite(name: string, file?: string, library?: string): string
   const out = join(DIR, name);
   execFileSync('node', [here('../build.mjs'), '--out', out, ...(file ? ['--package', file] : []), ...(library ? ['--library', library] : [])], { stdio: 'pipe', cwd: here('../..') });
   return out;
+}
+
+const AXE = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
+/** In light and dark, on a computer and on a phone. 320 pixels are also what is left of 1280 at a zoom of 400 %. */
+export const LOOKS = (['light', 'dark'] as const).flatMap((colorScheme) => ([['a computer', { width: 1280, height: 800 }], ['a phone', { width: 320, height: 640 }]] as const)
+  .map(([device, viewport]) => [`${colorScheme}, on ${device}`, { colorScheme, viewport }] as const));
+/** What a page is as it stands now: it fits, its headings go down a step at a time, and axe finds nothing. What a script draws is another page: look again. */
+export async function look(page: Page) {
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, 'wider than the screen');
+  const levels = await page.locator('h1, h2, h3, h4').evaluateAll((all) => all.filter((h) => h.checkVisibility()).map((h) => Number(h.localName[1])));
+  assert.ok(levels[0] === 1 && levels.every((level, k) => !k || (level > 1 && level <= levels[k - 1]! + 1)), `headings: ${levels}`);
+  await page.evaluate(AXE);
+  const { violations } = await page.evaluate(() => (globalThis as any).axe.run(document, { resultTypes: ['violations'], rules: { 'target-size': { enabled: true } } }));
+  assert.deepEqual(violations.map((v: any) => `${v.id}: ${v.nodes.map((n: any) => n.target).join(', ')}`), []);
 }
 
 export const WINDOWS = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36';

@@ -2,14 +2,12 @@
 // Every page in Chrome: with nothing published, with only one of the two, and with both. In light and dark, on a computer and on a phone.
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { after, before, describe, test } from 'node:test';
 import { type Browser, chromium, type Page } from 'playwright-core';
 import { BUTTONS, DRUMS, KEYS, KNOBS, LEFT, OCTAVES } from '../panel.ts';
 import { BUTTONS as SENT, ENCODERS } from '../../library/src/front.ts';
-import { asVersion, buildSite, serve } from './site.ts';
+import { asVersion, buildSite, look, LOOKS, serve } from './site.ts';
 
-const AXE = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 const VERSION = '1.0.0-beta.2';
 const PAGES = [['Start', ''], ['Install', 'install/'], ['Play', 'play/'], ['Reference', 'reference/'], ['Examples', 'examples/'], ['Problems', 'problems/']] as const;
 
@@ -307,14 +305,47 @@ describe('every page', { concurrency: 4 }, () => {
       assert.ok(await page.evaluate(() => document.querySelector('main')!.contains(document.activeElement)), 'it skips to somewhere else');
     }));
 
-    for (const site of ['nothing', 'both'])
-      for (const colorScheme of ['light', 'dark'] as const)
-        for (const [device, viewport] of [['a computer', { width: 1280, height: 800 }], ['a phone', { width: 320, height: 640 }]] as const)
-          test(`${name}, ${site} published, ${colorScheme}, on ${device}`, () => on(site, path, async (page) => {
-            assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, 'wider than the screen');
-            await page.evaluate(AXE);
-            const { violations } = await page.evaluate(() => (globalThis as any).axe.run(document, { resultTypes: ['violations'] }));
-            assert.deepEqual(violations.map((v: any) => `${v.id}: ${v.nodes.map((n: any) => n.target).join(', ')}`), []);
-          }, { colorScheme, viewport }));
   }
+});
+
+// As it opens. What the scripts of the install page and of the self-test draw after that is in install.test.ts and self-test.test.ts.
+describe('for everyone', { concurrency: 4 }, () => {
+  for (const [name, path] of [...PAGES, ['Self-test', 'self-test/']] as const) {
+    for (const site of ['nothing', 'both']) for (const [how, options] of LOOKS) test(`${name}, ${site} published, ${how}`, () => on(site, path, look, options));
+
+    test(`${name}: at a zoom of 200 %`, () => on('both', path, look, { viewport: { width: 640, height: 400 }, deviceScaleFactor: 2 }));
+
+    test(`${name}: the Tab key goes through all of it, in its order, and shows where it is`, () => on('both', path, async (page) => {
+      const all = await page.evaluate(() => {
+        const stops = [...document.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, summary, [tabindex="0"]')].filter((e) => e.checkVisibility() && !(e as HTMLButtonElement).disabled);
+        stops.forEach((e, k) => (e.dataset.stop = String(k)));
+        return stops.length;
+      });
+      assert.ok(all > 8);
+      for (let k = 0; k < all; k++) {
+        await page.keyboard.press('Tab');
+        const at = await page.evaluate(() => {
+          const e = document.activeElement as HTMLElement, box = e.getBoundingClientRect();
+          const lines = [getComputedStyle(e), getComputedStyle(e, '::after')].map((s) => (s.outlineStyle === 'none' ? 0 : parseFloat(s.outlineWidth)));
+          return { stop: Number(e.dataset.stop), line: Math.max(...lines), seen: box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth, words: e.outerHTML.slice(0, 100) };
+        });
+        assert.ok(at.stop === k && at.line >= 2 && at.seen, `stop ${k}: ${JSON.stringify(at)}`);
+      }
+    }));
+
+    test(`${name}: a link says where it leads without the words around it, and the same words lead to the same place`, () => on('both', path, async (page) => {
+      const links = await page.locator('a[href]').evaluateAll((all) => all.map((a) => ({ words: a.textContent!.trim().replace(/\s+/g, ' ').toLowerCase(), to: (a as HTMLAnchorElement).href })));
+      const places = new Map<string, string>();
+      for (const { words, to } of links) {
+        assert.doesNotMatch(words, /^(|here|this|more|link|read more|this page|click here)$/, to);
+        assert.equal(places.get(words) ?? to, to, `"${words}" leads to two places`);
+        places.set(words, to);
+      }
+    }));
+  }
+
+  test('nothing moves by itself, so there is nothing to turn off for who asks for less motion', () => {
+    const files = readdirSync(new URL('../src/', import.meta.url)).map((file) => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')).join('\n');
+    assert.doesNotMatch(files, /@keyframes|\banimation\b|\btransition\b|behavior: '?smooth/);
+  });
 });

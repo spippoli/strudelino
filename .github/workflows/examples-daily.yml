@@ -1,0 +1,128 @@
+# Every day, the examples on the live strudel.cc, with the Library from main and with the last one published: Strudel changes often, and nobody tells us. After two failures at
+# least an hour apart, library/daily.mjs opens one issue, and updates it until all plays again. What it means and what to do: library/DAILY.md.
+#
+# On a PR that changes how this works, it only tries. The job that writes the issue runs one script of ours: nothing from npm, and nothing that saw the page.
+name: examples-daily
+
+on:
+  schedule:
+    - cron: "23 5 * * *"
+    - cron: "53 6 * * *"   # only to try again after a failure. GitHub is often late, so more than an hour later
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/examples-daily.yml
+      - .github/workflows/examples-play.yml
+      - library/daily.mjs
+      - site/library.mjs
+
+permissions: {}
+
+concurrency:
+  group: examples-daily-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: What to try
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read   # how the last run went
+    outputs:
+      try: ${{ steps.plan.outputs.try }}
+      npm: ${{ steps.npm.outcome }}
+      version: ${{ steps.npm.outputs.version }}
+    steps:
+      # every action pinned to a commit, since a tag can be moved
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce   # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Is it time?
+        id: plan
+        shell: bash   # (with pipefail)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node library/daily.mjs plan | tee -a "$GITHUB_OUTPUT"
+
+      - name: The Library's highest published version
+        id: npm
+        continue-on-error: true   # main's is tried all the same, and the issue says that npm did not answer
+        shell: bash
+        run: |
+          version=$(curl --fail --silent --show-error --retry 3 https://registry.npmjs.org/strudelino | node site/library.mjs)
+          if [ -z "$version" ]; then echo "::notice::no version of the Library is published: only main's is tried"; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  main:
+    name: Main's
+    needs: plan
+    if: needs.plan.outputs.try == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/examples-play.yml
+    with:
+      ref: main
+      alone: true
+
+  published:
+    name: The published one's
+    needs: plan
+    if: needs.plan.outputs.try == 'true' && needs.plan.outputs.version != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/examples-play.yml
+    with:
+      ref: refs/tags/library-v${{ needs.plan.outputs.version }}
+      published: ${{ needs.plan.outputs.version }}
+      alone: true
+
+  report:
+    name: The issue
+    needs: [plan, main, published]
+    if: ${{ !cancelled() && needs.plan.outputs.try == 'true' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    outputs:
+      bad: ${{ steps.report.outputs.bad }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce   # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - id: report
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAIN: ${{ toJSON(needs.main) }}
+          PUBLISHED: ${{ toJSON(needs.published) }}
+          NPM: ${{ needs.plan.outputs.npm }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: node library/daily.mjs report | tee -a "$GITHUB_OUTPUT"
+
+  # daily.mjs looks for this job, by its name, in the last run. A run that failed would do, but GitHub writes to the maintainer about those, at the first failure
+  failed:
+    name: It failed
+    needs: report
+    if: ${{ !cancelled() && needs.report.outputs.bad == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: echo "::warning::The examples do not play on strudel.cc, or could not be tried. The next run looks for this job. See library/DAILY.md"

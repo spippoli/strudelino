@@ -9,6 +9,7 @@ on:
     paths:
       - library/**
       - .github/workflows/library.yml
+      - .github/workflows/examples-*.yml   # daily.test.ts reads them
 
 permissions:
   contents: read

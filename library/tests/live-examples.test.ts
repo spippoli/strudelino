@@ -50,6 +50,17 @@ const OWN: Record<string, (s: Played) => Promise<void>> = {
     const said = [...page('examples/').split('<h3 ').find((part) => part.startsWith('id="four-knobs"'))!.matchAll(/<td>KNOB (\d)<\/td><td><code>(\w+)<\/code><\/td>/g)].map(([, knob, control]) => [Number(knob), control!] as const);
     assert.deepEqual(said.map(([knob]) => knob), [1, 2, 3, 4], 'the page says what each knob moves');
     const values = async () => (await s.sliders()).map(({ text }) => Number(text));
+    /** the same once they stay: on a computer with few cores the last clicks can reach the page after the wait of `turn` */
+    const settled = async () => {
+      let now = await values();
+      for (let tries = 0; tries < 20; tries++) {
+        await wait(200);
+        const next = await values();
+        if (next.join() === now.join()) return now;
+        now = next;
+      }
+      throw new Error(`the numbers still move: ${now}`);
+    };
     /** the bytes of a control in the latest note that has it */
     const sent = (control: string, since: number) => {
       const { controls } = s.notes(since).filter((n) => n.sound === SOUNDS.sawtooth).at(-1)!;
@@ -60,7 +71,7 @@ const OWN: Record<string, (s: Played) => Promise<void>> = {
       assert.equal((await s.device.rows())[knob]!.split('|')[1], control, `the screen's row of KNOB ${knob}`);
       const before = await values(), was = sent(control, 0), code = await s.code();
       await s.turn(knob as 1, 24, 10);
-      const now = await values(), moved = now.map((v, k) => v !== before[k]);
+      const now = await settled(), moved = now.map((v, k) => v !== before[k]);
       assert.deepEqual(moved, [1, 2, 3, 4].map((k) => k === knob), `KNOB ${knob} moves one number: ${before} to ${now}`);
       const written = new RegExp(`\\.${control}\\(slider\\(([\\d.]+)`);
       assert.equal(Number(written.exec(await s.code())![1]), now[knob - 1], `and it is that of ${control}`);

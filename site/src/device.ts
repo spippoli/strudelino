@@ -25,6 +25,12 @@ export class Stopped extends Error {
 const READOUT = [0xf0, 0x7d, 0x4c, 0x47, 0xf7];
 const READOUT_MS = 4000;
 
+/**
+ * Whether the FM-1 had stopped, and its watchdog started it again, by what report() gives. Bit 2 of `reset p3` says so of the last start. The place where it was is kept through
+ * the starts after that, but a power-off does not clear it: it leaves there whatever the RAM had, and the readout then says "?".
+ */
+export const froze = (lines: readonly string[]) => lines.some((line) => /^last watchdog reset in [^?]/.test(line) || (parseInt(/^reset p3 ([0-9A-F]{2})\b/.exec(line)?.[1] ?? '0', 16) & 4) !== 0);
+
 const PICKED = 'strudelino-ports'; // the ports of unusual names that turned out to be an FM-1, for the next visits
 
 export class Device {

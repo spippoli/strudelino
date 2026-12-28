@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The page that installs, updates and leaves the firmware (docs/adr/0009-install-from-our-own-page.md). It says what the FM-1 runs before
 // anything is written, and one button goes on from wherever it is, also from an install that stopped.
-import { type Phase, Device, Stopped } from './device.ts';
+import { type Phase, Device, froze, Stopped } from './device.ts';
 import { type Found, type Offer, offer, takesOfficial, versionOf } from './found.ts';
 import { bootloader, type Meta, official, ours, type Package } from './packages.ts';
 
@@ -248,7 +248,7 @@ reportGo.addEventListener('click', async () => {
   report.value = lines.join('\n');
   report.hidden = reportCopy.hidden = false;
   says(!lines.includes('no crash recorded') ? 'It remembers a crash. Copy this into your report, with what you were doing.'
-    : lines.some((line) => line.startsWith('last watchdog reset')) ? 'It had stopped, and started again by itself. Copy this into your report, with what you were doing.'
+    : froze(lines) ? 'It had stopped, and started again by itself. Copy this into your report, with what you were doing.'
     : 'It remembers no crash: there was none since it was switched on. Copy this into your report all the same: it says how the FM-1 is.');
 });
 reportCopy.addEventListener('click', async () => {

@@ -9,6 +9,8 @@ on:
       - firmware/**
       - library/src/**   # the self-test is made with it, and the install page and the drawing of the panel use some
       - library/tests/simulator.ts   # the firmware behind the self-test
+      - library/tests/recording.ts
+      - .github/ISSUE_TEMPLATE/**   # the pages lead to its form
       - docs/**   # the pages link to its headings
       - README.md   # and these to theirs
       - library/README.md

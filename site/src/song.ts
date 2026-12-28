@@ -26,3 +26,8 @@ export function notes(from: number, to: number): Timed[] {
       if (on.includes(step % 16)) for (const pitch of pitches) all.push({ ...line, pitch, at: step * STEP, gain: 0 });
   return all;
 }
+
+/** What the self-test plays to be heard: four notes of a chord, one on the other, soft and round. High enough for the FM-1's own small speaker. */
+export const MELODY: Timed[] = [57, 64, 69, 73].map((pitch, k) => ({
+  part: 1, sound: 'supersaw', pitch, at: k * 260, duration: 0.5, gain: 0.35, controls: { attack: 0.01, release: 0.9, lpf: 1800, room: 0.3 },
+}));

@@ -228,6 +228,8 @@ crash, until it is switched off, to paste in an issue.
 The self-test is at `/self-test/`, and other pages lead to it. It speaks to the Device with the Library's own code, and writes nothing on it. The firmware
 does not report its flash chip: `fm1-base` reads it at every start and keeps only whether it is one that it knows, and leaves it out of the identity on purpose, as
 The Firmware Hub's installer then finds no FM-1. So the page asks the tester, who can read it in a backup made with M-Flasher.
+It finds the number for `lino.latencyMs()` by ear, with the Library's own clocks, and asks for the cable last: a computer may move its sound to an FM-1 that is plugged in, and Chrome then needs
+most of a minute to say again when that sound is heard. The report is pasted by hand in the "Beta report" form on GitHub. What comes after the controls is tested in the simulator only.
 
 The documentation must state these limits:
 

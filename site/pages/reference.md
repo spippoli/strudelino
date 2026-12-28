@@ -704,6 +704,7 @@ $: note("a1*4").s("sawtooth").clip(.25).lino()
 ```
 
 - It takes milliseconds, from -100 to 1000. A negative number plays the FM-1 earlier. Anything else stops the evaluation with a message.
+- [The test](/self-test/) finds the number for your computer, by ear.
 - It holds for the whole song, from that evaluation on. Remove the line and evaluate, and it goes back to 0.
 - **Remove it before you share a pattern**: it is right only for your computer.
 

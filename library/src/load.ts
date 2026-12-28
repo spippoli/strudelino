@@ -2,7 +2,7 @@
 import { keepAwake } from './awake.ts';
 import { type Binding, Bindings, KNOBS } from './bindings.ts';
 import { type Curve, controls, type Message, movedBy, OURS } from './controls.ts';
-import { connect, type Device } from './device.ts';
+import { connect, type Device, LATENCY } from './device.ts';
 import { type Duck, ducks } from './ducks.ts';
 import { Effects, SYNC } from './effects.ts';
 import { type Button, ENCODERS, type Hands } from './front.ts';
@@ -12,7 +12,7 @@ import { Knobs } from './knobs.ts';
 import { MUTE_NEEDS, Mutes, type MutesPage } from './mutes.ts';
 import { isDrum, levels, type Sound, sound } from './notes.ts';
 import { Notice, type NoticePage } from './notice.ts';
-import { Output } from './output.ts';
+import { LOOK_EVERY, looked, Output } from './output.ts';
 import { byHand, type Line, name, Parts, PARTS, type Place } from './parts.ts';
 import { LOOK_EVERY as LOOK_AT_PAGE_EVERY, Player, PLAYER_NEEDS, type PlayerPage, undo } from './player.ts';
 import type { BlockState, KeysSound, Knob, PageState, Row } from './protocol.ts';
@@ -103,7 +103,6 @@ type Lino = ((this: Pattern, part?: unknown) => Pattern) & { [VERSION]?: string 
 const MUTE_BUTTONS: Button[] = ['FX', 'SEL', 'ENV', 'LFO', 'EDIT', 'GLO'];
 /** How long after the audio clock the sound is heard, in ms: output.ts. */
 const DELAY_KEPT = 'strudelino.outputDelay';
-const LOOK_EVERY = 50; // ms
 /** How long before its time a change without a note is sent, in ms. */
 const SETTINGS_AHEAD = 50;
 
@@ -119,9 +118,6 @@ export const NEEDS = [
  * this many ms, because Strudel's scheduler waits meanwhile. A line that starts later gets its Part at its first note.
  */
 const AHEAD = { cycles: 8, ms: 20 };
-
-/** What lino.latencyMs() takes, in ms. Below -100 the notes would reach the Device too close to their time. */
-const LATENCY = { least: -100, most: 1000 };
 
 /** Marks our `.lino()`, so that another copy of the Library can tell it from somebody else's. */
 const VERSION = Symbol.for('strudelino.version');
@@ -306,10 +302,7 @@ export function load(
   });
   const look = () => {
     try {
-      const context = page.getAudioContext!();
-      const current = context.currentTime * 1000;
-      const { performanceTime, contextTime } = context.getOutputTimestamp();
-      output.look({ now: performance.now(), current, heardAt: performanceTime ?? 0, heard: (contextTime ?? 0) * 1000 });
+      output.look(looked(page.getAudioContext!()));
     } catch {}
   };
 

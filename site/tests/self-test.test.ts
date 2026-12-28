@@ -1,123 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The self-test page in Chrome, with the real firmware in the simulator on its Web MIDI (library/tests/simulator.ts): on a good FM-1, and on ways to a bad one.
+// The self-test page in Chrome, with the real firmware in the simulator on its Web MIDI (tester.ts): on a good FM-1, and on ways to a bad one.
 // Needs `make simulator` in firmware/.
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { after, before, describe, test } from 'node:test';
-import { type Browser, chromium, type Page } from 'playwright-core';
+import { describe, test } from 'node:test';
+import type { Page } from 'playwright-core';
+import { read } from '../../library/tests/recording.ts';
 import { Simulator } from '../../library/tests/simulator.ts';
-import type { Button, Encoder } from '../../library/src/front.ts';
 import { QUERY } from '../../library/src/other.ts';
 import { CONTROLS } from '../src/controls.ts';
 import { FM1, type Start } from './fm1.ts';
-import { asVersion, buildSite, serve } from './site.ts';
+import { asVersion } from './site.ts';
+import { connect, lastFrame, minute, open, type Options, site, skipOn, type Test, touch, wait, withDevice } from './tester.ts';
 
 const AXE = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
-/** The minute in the tests that need not all of it. The clock's drift needs more than 20 seconds. */
-const SHORT = 26_000;
-
-let browser: Browser, site: Awaited<ReturnType<typeof serve>>;
-before(async () => {
-  browser = await chromium.launch({ channel: 'chrome', args: ['--mute-audio'] });
-  site = await serve(buildSite('self-test'));
-});
-after(async () => {
-  await browser.close();
-  site.close();
-});
-
-type Options = Parameters<Browser['newContext']>[0] & { minute?: number; change?: [string, string]; script?: () => void };
-/** The page, before its first button. `change`: words of its script that are others. */
-async function open(options: Options = {}) {
-  const { minute = SHORT, change, script, ...rest } = options;
-  const context = await browser.newContext(rest), page = await context.newPage();
-  const errors: string[] = [], asked: string[] = [];
-  page.on('pageerror', (e) => errors.push(e.message));
-  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-  page.on('request', (r) => asked.push(r.url()));
-  await page.route('**/self-test.js', async (route) => {
-    const response = await route.fetch();
-    let body = await response.text();
-    for (const [from, to] of [['MINUTE_MS = 6e4', `MINUTE_MS = ${minute}`], ...(change ? [change] : [])] as const) {
-      assert.ok(body.includes(from), `the page does not have ${from}`);
-      body = body.replace(from, to);
-    }
-    await route.fulfill({ response, body });
-  });
-  if (script) await page.addInitScript(script);
-  const status = page.locator('#status');
-  const says = (text: RegExp, timeout = 15_000) => status.filter({ hasText: text }).waitFor({ timeout }).catch(async () => { throw new Error(`"${text.source}" did not come: "${await status.textContent()}", "${await page.locator('#alert').textContent()}"`); });
-  return {
-    page, says,
-    go: () => page.goto(`${site.address}self-test/`),
-    press: (name: string | RegExp) => page.getByRole('button', { name, exact: true }).click({ timeout: 15_000 }),
-    complains: (text: RegExp, timeout = 15_000) => page.locator('#alert').filter({ hasText: text }).waitFor({ timeout }),
-    /** The report, by its names. */
-    report: async () => {
-      const [title, ...lines] = (await page.locator('#report').inputValue()).split('\n');
-      assert.equal(title, 'Strudelino self-test');
-      return Object.fromEntries(lines.map((line) => [line.slice(0, line.indexOf(': ')), line.slice(line.indexOf(': ') + 2)]));
-    },
-    close: async () => {
-      await context.close();
-      assert.deepEqual(errors, []);
-      assert.deepEqual(asked.filter((url) => !url.startsWith(site.address)), [], 'asked an outside host');
-    },
-  };
-}
-type Test = Awaited<ReturnType<typeof open>> & { device: Simulator };
-
-/** With the firmware in the simulator. */
-async function withDevice(run: (t: Test) => Promise<void>, options: Options & { set?: (device: Simulator) => unknown } = {}) {
-  const { set, ...rest } = options, device = new Simulator(), t = await open(rest);
-  device.exact = true;
-  try {
-    await set?.(device);
-    await device.attach(t.page);
-    await t.go();
-    await run({ ...t, device });
-    // Whatever happened, it was sent nothing but frames of our protocol: those for the flash have others (protocol.md, section 2).
-    const sent = device.traffic.filter(({ from }) => from !== 'device');
-    assert.ok(sent.length);
-    for (const { data } of sent) assert.deepEqual([data.slice(0, 3), [0x01, 0x02, 0x03, 0x10, 0x20, 0x22].includes(data[3]!), data.at(-1)], [[0xf0, 0x7d, 0x55], true, 0xf7], String(data));
-    await t.close();
-  } finally {
-    await device.stop();
-    await t.page.context().close();
-  }
-}
-const connect = async (t: Test) => {
-  await t.press('Connect the FM-1');
-  await t.says(/The FM-1 is connected/);
-};
-const minute = async (t: Test) => {
-  await t.press(/^(Start the minute|Do the minute again)$/);
-  await t.says(/^Measuring/);
-  await t.says(/^(Good:|The minute)/, 75_000);
-};
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-/** A hand on the control that the page asks for. */
-async function touch({ device, page }: Test, id: string) {
-  const { kind } = CONTROLS.find((c) => c.id === id)!;
-  if (kind === 'knob') {
-    await device.turn(id as Encoder, 2);
-    await wait(30);
-    await device.turn(id as Encoder, -2);
-  } else if (kind === 'button') {
-    await device.hold(id as Button);
-    await wait(30);
-    await device.hold();
-  } else {
-    await device.key(Number(id.slice(4)) - 1, 100);
-    await wait(30);
-    await device.key(Number(id.slice(4)) - 1, 0);
-  }
-  await page.locator(`[data-control="${id}"].answered`).waitFor({ timeout: 5000 });
-}
-const lastFrame = (device: Simulator) => device.traffic.filter(({ from }) => from !== 'device').at(-1)!.data;
 
 test('a good FM-1, from the first button to the report', async () => {
   const folder = mkdtempSync(join(tmpdir(), 's-'));
@@ -143,6 +42,31 @@ test('a good FM-1, from the first button to the report', async () => {
       }
       await t.says(/MASTER/);
       await t.press('Yes');
+
+      await device.record(join(folder, 'b.wav'), true);
+      await t.press('Play the notes');
+      await t.says(/Did you hear four notes/);
+      await wait(2000);
+      await device.stopRecording();
+      const { x } = read(join(folder, 'b.wav')), peak = x.reduce((most, v) => Math.max(most, Math.abs(v)), 0);
+      assert.ok(peak > 0.05 && peak < 0.5, `the notes are at ${peak}`);
+      await t.press('Yes');
+
+      await t.says(/Is the FM-1 in time/);
+      await page.getByLabel('The sound of the computer comes out of').selectOption("the computer's speakers");
+      await t.press('Start the clicks');
+      await t.says(/^Two clicks/, 1000); // (it had the whole minute to settle)
+      await t.press('They are one');
+      await t.says(/there is nothing to set/);
+      assert.ok(await page.locator('#line').isHidden());
+      await t.press('Go on');
+
+      await t.says(/pull its USB cable out/);
+      await device.unplug();
+      await t.says(/Plug the cable in again/);
+      assert.equal(await page.locator('#alert').textContent(), '', 'it is not a fault');
+      await wait(1000);
+      await device.plug(true);
       await t.says(/The FM-1 is free again/);
       assert.equal(lastFrame(device)[3], 0x02, 'it says goodbye');
       await wait(1500);
@@ -158,8 +82,15 @@ test('a good FM-1, from the first button to the report', async () => {
       assert.match(r.bundles!, /^[6-9]\d\d sent in 6[01] s, 0 lost$|^1\d\d\d sent in 6[01] s, 0 lost$/);
       assert.deepEqual([r['controls answered'], r['controls without an answer'], r['controls not tried'], r.MASTER], ['48 of 48', 'none', 'none', 'works, by ear']);
       assert.equal(r['memory chip'], '0xB36014, told by the tester');
+      assert.deepEqual([r.sound, r.delay, r['audio output'], r.delays, r.cable, r['FM-1 without the cable'], r['connection lost']],
+        ['heard', '0 ms, by ear', "the computer's speakers", "1 0 ms, the computer's speakers", 'good, it came back by itself', 'stayed on', '0']);
+      assert.match(r['browser sound']!, /^\d+ Hz, base latency [\d.]+ ms, output latency [\d.]+ ms$/);
+      assert.match(r['cable back after']!, /^\d{1,3} ms from the port to the session, away for 1(\.\d)? s$/);
+      assert.deepEqual([r['example on strudel.cc'], r['knobs on strudel.cc']], ['not tried', 'not tried']);
+      for (const cell of await page.locator('#results td').allTextContents()) assert.match(cell, /^Good/);
+      if (process.env.REPORT) console.log(await page.locator('#report').inputValue());
       assert.equal(r.firmware, 'a development build');
-    }, { minute: 60_000 });
+    }, { minute: 60_000, steady: true });
   } finally {
     rmSync(folder, { recursive: true });
   }
@@ -274,6 +205,7 @@ describe('the controls', { concurrency: 3 }, () => {
     assert.match(r['controls not tried']!, /^KNOB 3, KNOB 4, SELECT.*key 1 to 8, key 10 to 27$/);
     await t.press('Skip the rest');
     await t.press('No');
+    await skipOn(t);
     await t.says(/free again/);
     assert.equal((await t.report()).MASTER, 'does nothing, by ear');
     await t.press('Ask again for the 46 left');
@@ -291,6 +223,7 @@ describe('the controls', { concurrency: 3 }, () => {
     assert.match((await t.device.rows())[1]!, /KNOB 1\|self-test/);
     await t.press('Skip the rest');
     await t.press('Skip it');
+    await skipOn(t);
     await wait(200);
     assert.equal(await t.device.keysPlay(), before);
   }));
@@ -320,8 +253,16 @@ describe('the controls', { concurrency: 3 }, () => {
     await t.page.keyboard.press('Enter');
     assert.equal(await focused(), 'Skip it');
     await t.page.keyboard.press('Enter');
+    await t.says(/four soft notes/);
+    assert.equal(await focused(), 'Play the notes');
+    await t.page.keyboard.press('Tab');
+    await t.page.keyboard.press('Enter');
+    await t.says(/Is the FM-1 in time/);
+    await t.page.keyboard.press('Enter');
+    await t.says(/pull its USB cable/);
+    await t.page.keyboard.press('Enter');
     await t.says(/free again/);
-    assert.match((await focused())!, /^Ask again/);
+    assert.equal(await focused(), 'Do the minute again');
   }));
 });
 
@@ -346,11 +287,11 @@ describe('no FM-1', { concurrency: 4 }, () => {
   const port = (more: string) => `{ name: 'Strudelino FM-1', state: 'connected', addEventListener() {}, removeEventListener() {}, close: async () => {}, send() {}, ${more} }`;
   const one = (more: string) => `(() => { const p = ${port(more)}; return { inputs: new Map([['a', p]]), outputs: new Map([['b', p]]), addEventListener() {} }; })()`;
 
-  test('a browser without Web MIDI', () => fails({ script: midi('undefined') }, /Open this page in Chrome or Edge/, /^bad, unsupported$/));
-  test('no permission', () => fails({ script: midi("async () => { throw new DOMException('no', 'NotAllowedError'); }") }, /allow MIDI devices/, /^bad, refused$/));
-  test('nothing plugged in', () => fails({ script: midi(`async () => ${none}`) }, /Switch it on, and plug it in/, /^bad, absent$/, true));
-  test('another program has it', () => fails({ script: midi(`async () => ${one("open: async () => { throw new DOMException('taken', 'InvalidAccessError'); }")}`) }, /Another program holds the FM-1/, /^bad, failed$/));
-  test('it does not answer', () => fails({ script: midi(`async () => ${one('open: async () => {}')}`) }, /it does not answer/, /^bad, silent$/));
+  test('a browser without Web MIDI', () => fails({ script: { run: midi('undefined') } }, /Open this page in Chrome or Edge/, /^bad, unsupported$/));
+  test('no permission', () => fails({ script: { run: midi("async () => { throw new DOMException('no', 'NotAllowedError'); }") } }, /allow MIDI devices/, /^bad, refused$/));
+  test('nothing plugged in', () => fails({ script: { run: midi(`async () => ${none}`) } }, /Switch it on, and plug it in/, /^bad, absent$/, true));
+  test('another program has it', () => fails({ script: { run: midi(`async () => ${one("open: async () => { throw new DOMException('taken', 'InvalidAccessError'); }")}`) } }, /Another program holds the FM-1/, /^bad, failed$/));
+  test('it does not answer', () => fails({ script: { run: midi(`async () => ${one('open: async () => {}')}`) } }, /it does not answer/, /^bad, silent$/));
 
   for (const [name, minor, says, short, install] of [['an older firmware', 2, /too old for this test/, /^bad, firmware too old$/, true], ['an older page', 0, /This page is older/, /^bad, page too old$/, false]] as const)
     test(name, async () => {
@@ -398,7 +339,17 @@ describe('how it looks', { concurrency: 4 }, () => {
         await touch(t, 'KNOB 1');
         await t.press('It does nothing');
         await look(t.page);
-      }, { colorScheme, viewport }));
+        await t.press('Skip the rest');
+        await t.press('Skip it');
+        await t.press('Skip it');
+        await t.page.locator('#output').selectOption('the FM-1 itself');
+        await t.press('Start the clicks');
+        await t.says(/^Two clicks/);
+        await look(t.page);
+        await t.page.locator('#shift').fill('28');
+        await t.press('They are one');
+        await look(t.page);
+      }, { colorScheme, viewport, settles: 2000 }));
 
   test('it is not in the navigation, which leads to the six pages, and Problems and the install page lead here', async () => {
     const t = await open();
@@ -406,8 +357,9 @@ describe('how it looks', { concurrency: 4 }, () => {
       await t.go();
       assert.deepEqual(await t.page.getByRole('navigation').getByRole('link').allTextContents(), ['Start', 'Install', 'Play', 'Reference', 'Examples', 'Problems']);
       assert.equal(await t.page.locator('nav [aria-current]').count(), 0);
-      await t.page.getByRole('link', { name: 'report how it went' }).click();
-      assert.ok(t.page.url().endsWith('/problems/#report-a-problem'));
+      assert.equal(await t.page.getByRole('link', { name: 'paste it in a beta report' }).getAttribute('href'), 'https://github.com/spippoli/strudelino/issues/new?template=beta-report.yml');
+      await t.page.getByRole('navigation').getByRole('link', { name: 'Problems' }).click();
+      assert.ok(await t.page.getByRole('link', { name: 'beta report' }).getAttribute('href').then((to) => to!.endsWith('?template=beta-report.yml')));
       await t.page.getByRole('link', { name: 'test your FM-1' }).nth(1).click();
       assert.ok(t.page.url().endsWith('/self-test/'));
       await t.close();

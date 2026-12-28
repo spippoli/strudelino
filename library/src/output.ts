@@ -20,6 +20,16 @@ export interface Look {
   heard: number;
 }
 
+/** How often to look, in ms. */
+export const LOOK_EVERY = 50;
+
+/** What Chrome says now of the page's sound. */
+export function looked(context: AudioContext): Look {
+  const current = context.currentTime * 1000;
+  const { performanceTime, contextTime } = context.getOutputTimestamp();
+  return { now: performance.now(), current, heardAt: performanceTime ?? 0, heard: (contextTime ?? 0) * 1000 };
+}
+
 /** What is kept from one page to the next: the delay in ms. */
 export interface Memory {
   read(): number | undefined;
@@ -34,7 +44,7 @@ const STEP_LOOKS = 15;
 const FEWEST = 5; // fewer looks, as in a hidden page, do not tell the pace
 const AGREE_OVER = 2000; // Chrome's answers of this long, by their median,
 const AGREE = 30; // must be this close to the memory: further off, it is another sound card
-const SETTLED = 45_000; // from here on Chrome's answers are right,
+export const SETTLED = 45_000; // from here on Chrome's answers are right,
 const SETTLED_OVER = 15_000; // by their median over this long
 const SLEW = 0.0005; // ms a ms
 const SLEPT = 1000; // the audio clock stood still for this long between two looks: the computer slept
@@ -93,6 +103,11 @@ export class Output {
     this.given = { now, pace: smooth };
     this.held = true;
     return seconds * 1000 + smooth + this.delay;
+  }
+
+  /** In how many ms Chrome's answers will have settled. For the self-test page (site/), which waits for that. */
+  settles(now: number) {
+    return this.started === undefined ? SETTLED : Math.max(0, this.started + SETTLED - now);
   }
 
   private pace(now: number) {

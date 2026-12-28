@@ -166,6 +166,13 @@ th, td { text-align: left; vertical-align: top; padding: 12px 16px 12px 0; borde
 .legend .asked::before { border: 4px solid var(--button); background: var(--amber); }
 .legend .answered::before { background: var(--ink); }
 .legend .dead::before { border-style: dashed; }
+#delay { max-width: 720px; }
+#aligning { margin: 24px 0; }
+#aligning > p:first-child { margin: 0; font-size: 21px; }
+#shifted { font-weight: 700; }
+input[type=range] { width: 100%; height: 44px; margin: 0; accent-color: var(--button); }
+.steps { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 0; }
+.steps button { padding: 8px 14px; }
 #results th { width: 30%; font-weight: 600; }
 .ask { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 12px 16px; align-items: center; }
 select { min-height: 44px; max-width: 100%; justify-self: start; padding: 8px 12px; border: 2px solid var(--line); border-radius: 6px; background: var(--paper); color: inherit; }

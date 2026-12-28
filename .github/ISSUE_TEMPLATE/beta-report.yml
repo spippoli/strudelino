@@ -1,0 +1,78 @@
+name: Beta report
+description: How Strudelino went on your FM-1, with the text of the self-test. Also when all is well.
+title: "Beta report: "
+labels: [needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for trying Strudelino. **This is public**: leave out your name, your address and serial numbers. The text of the test has none.
+
+        For a problem that has nothing to do with the test, [open a plain issue](https://github.com/spippoli/strudelino/issues/new) instead.
+  - type: textarea
+    id: report
+    attributes:
+      label: The text of the test
+      description: Do [the self-test](https://spippoli.github.io/strudelino/self-test/), press "Copy the report" and paste it here, whole. If you stopped half-way, it is of use too.
+      render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: before
+    attributes:
+      label: What did the FM-1 run before Strudelino?
+      options:
+        - The official firmware, V15
+        - The official firmware, V16
+        - The official firmware, I do not know which
+        - Another firmware
+        - An earlier Strudelino
+        - I do not know
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did the installation go?
+      options:
+        - At the first try
+        - After some tries
+        - It did not work
+    validations:
+      required: true
+  - type: dropdown
+    id: back
+    attributes:
+      label: Did you put the official firmware back, with our install page?
+      description: Nobody has to. If you did, it is good to know how it went.
+      options:
+        - I did not try
+        - It worked
+        - It did not work
+    validations:
+      required: true
+  - type: dropdown
+    id: strudel
+    attributes:
+      label: Had you used Strudel before?
+      options:
+        - It was my first time
+        - I had used it before
+    validations:
+      required: true
+  - type: dropdown
+    id: alone
+    attributes:
+      label: Did you get to your first sound from Strudel with our pages alone?
+      options:
+        - With the pages alone
+        - I needed other help
+        - I did not get there
+        - I did not try
+    validations:
+      required: true
+  - type: textarea
+    id: words
+    attributes:
+      label: What went wrong, or was not clear?
+      description: What you did, what happened, and what you expected. Leave it empty if there is nothing to say.

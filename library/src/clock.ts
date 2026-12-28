@@ -81,9 +81,7 @@ export class Clock {
   question(q: Asked, arrived: number) {
     const last = this.last;
     if (last) {
-      const elapsed = (arrived - last.arrived) * TICKS_PER_MS;
-      const moved = (((q.time - last.time) % WRAP) + WRAP) % WRAP;
-      if (Math.abs(moved - elapsed) > RESTART_TICKS) {
+      if (restarted(last, q, arrived)) {
         this.reset();
         this.question(q, arrived);
         return;
@@ -135,6 +133,12 @@ export class Clock {
     this.since = now;
     this.target = best.offset;
   }
+}
+
+/** Whether a question is not where the last one and the time since put it: the Device was off meanwhile, and its clock began again. */
+export function restarted(last: { time: number; arrived: number }, { time }: { time: number }, arrived: number) {
+  const moved = (((time - last.time) % WRAP) + WRAP) % WRAP;
+  return Math.abs(moved - (arrived - last.arrived) * TICKS_PER_MS) > RESTART_TICKS;
 }
 
 /** Whether no drift explains how far apart two samples are. */

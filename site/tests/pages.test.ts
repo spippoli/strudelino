@@ -11,7 +11,7 @@ import { asVersion, buildSite, serve } from './site.ts';
 
 const AXE = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 const VERSION = '1.0.0-beta.2';
-const PAGES = [['Start', ''], ['Install', 'install/'], ['Play', 'play/'], ['Reference', 'reference/'], ['Examples', 'examples/']] as const;
+const PAGES = [['Start', ''], ['Install', 'install/'], ['Play', 'play/'], ['Reference', 'reference/'], ['Examples', 'examples/'], ['Problems', 'problems/']] as const;
 
 let browser: Browser;
 const sites: Record<string, Awaited<ReturnType<typeof serve>>> = {};
@@ -226,6 +226,41 @@ describe('Play', { concurrency: 4 }, () => {
   }));
 });
 
+// Its messages are compared with the Library's in library/tests/problems.test.ts, and what it says of a crash with the firmware's in report.test.ts.
+describe('Problems', { concurrency: 4 }, () => {
+  test('begins with the FM-1 that is silent, and each cause of the first table has something to do', () => on('both', 'problems/', async (page) => {
+    assert.equal(await page.locator('.text h2').first().textContent(), 'The FM-1 is silent');
+    const rows = await page.locator('main table').first().locator('tbody tr').evaluateAll((all) => all.map((row) => row.lastElementChild!.textContent!.trim()));
+    assert.ok(rows.length > 11 && rows.every((does) => does.length >= 10), String(rows));
+    assert.doesNotMatch(await words(page), /not published|Nothing is published/);
+    assert.match(await words(page), new RegExp(`https://unpkg\\.com/strudelino@${VERSION.replaceAll('.', '\\.')}'`));
+  }));
+
+  test('the limits of the spec (section 8), and what nobody has tried', () => on('both', 'problems/', async (page) => {
+    const [limits, untried] = await page.evaluate(() => ['known-limits', 'not-tried-yet'].map((id) => {
+      let text = '';
+      for (let at = document.getElementById(id)!.nextElementSibling; at && !/^H[23]$/.test(at.tagName); at = at.nextElementSibling) text += at.textContent;
+      return text;
+    }));
+    for (const what of [/half of the published patterns.*gm_.*piano/, /One core is a reduced mode/, /\.midi\(\), drum patterns without note are silent.*a note can hang/, /browser's own sound is not in the USB recording/,
+      /PLAY needs one click on the page first/, /lino\.latencyMs\(\) is to be removed before you share/]) assert.match(limits!, what);
+    for (const what of [/0x856014/, /Windows and macOS/, /Edge/, /Bluetooth/, /USB sound cards/]) assert.match(untried!, what);
+  }));
+
+  for (const site of ['nothing', 'firmware'])
+    test(`with no Library, ${site} published: it says so, and gives no address of a version`, () => on(site, 'problems/', async (page) => {
+      assert.match(await words(page), site === 'nothing' ? /Nothing is published yet/ : /connects Strudel to the FM-1 is not published yet/);
+      assert.doesNotMatch(await page.content(), /unpkg|strudelino@\d|strudel\.cc\/#/);
+    }));
+
+  test('the crash report is one click away, on the page that reads it', () => on('both', 'problems/', async (page) => {
+    await page.getByRole('link', { name: 'Read the crash report' }).click();
+    assert.ok(await page.getByRole('button', { name: 'Read the crash report' }).isVisible());
+    await page.getByRole('link', { name: 'report the problem' }).click();
+    assert.equal(page.url(), `${sites.both!.address}problems/#report-a-problem`);
+  }));
+});
+
 describe('every page', { concurrency: 4 }, () => {
   for (const [name, path] of PAGES) {
     test(`${name}: the navigation has the pages that exist, and says which one this is`, () => on('both', path, async (page) => {
@@ -236,6 +271,20 @@ describe('every page', { concurrency: 4 }, () => {
         await links.filter({ hasText: other }).click();
         assert.equal(page.url(), sites.both!.address + to);
       }
+    }));
+
+    test(`${name}: on a small phone every page of the navigation is there, whole, and tall enough for a finger`, () => on('both', path, async (page) => {
+      const boxes = await page.getByRole('navigation', { name: 'Strudelino' }).getByRole('link').evaluateAll((all) => all.map((a) => a.getBoundingClientRect().toJSON() as DOMRect));
+      assert.equal(boxes.length, PAGES.length);
+      for (const [k, box] of boxes.entries()) {
+        assert.ok(box.left >= 0 && box.right <= 320 && box.height >= 44, `${PAGES[k]![0]}: ${JSON.stringify(box)}`);
+        for (const other of boxes.slice(k + 1)) assert.ok(box.right <= other.left || box.bottom <= other.top, `${PAGES[k]![0]} is under another`);
+      }
+    }, { viewport: { width: 320, height: 640 } }));
+
+    test(`${name}: no key is told by its colour, as the FM-1's 27 are all of one`, () => on('both', path, async (page) => {
+      const said = [await words(page), ...await page.locator('[aria-label], [alt]').evaluateAll((all) => all.map((at) => at.getAttribute('aria-label') ?? at.getAttribute('alt')!))].join('\n');
+      assert.doesNotMatch(said, /\b(white|black) (keys?|ones?)\b/i);
     }));
 
     test(`${name}: experimental comes before any way to the install`, () => on('both', path, async (page) => {

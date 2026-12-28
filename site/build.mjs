@@ -26,6 +26,7 @@ const PAGES = [
   { name: 'Play', at: 'play/', from: 'play.md' },
   { name: 'Reference', at: 'reference/', from: 'reference.md' },
   { name: 'Examples', at: 'examples/', from: 'examples.md' },
+  { name: 'Problems', at: 'problems/', from: 'problems.md' },
 ];
 /** The Device's screens that the pages show, as /screens/NAME.png: the approved ones of the firmware's tests, so they are what the Device draws. */
 const SCREENS = ['four_sliders', 'second_group', 'alone_start'];

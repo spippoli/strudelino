@@ -2,67 +2,54 @@
 
 **Play the M-VAVE FM-1 from [Strudel](https://strudel.cc), and play Strudel from the FM-1.**
 
-Strudelino is two things designed together:
+A firmware for the FM-1, and one line of code for strudel.cc. Your patterns play on the FM-1, and its knobs, keys and buttons act on your code.
 
-- **a new firmware for the FM-1**, written for sound quality, with synth engines shaped around Strudel's own vocabulary
-- **a library for strudel.cc** that makes the FM-1 feel like part of Strudel: patterns play the synth, and its knobs, keys and buttons act on your code
-
-> **Status: just started.** Nothing is released: the [firmware](firmware/README.md) is built from this repository, and its keys play the last sound of a pattern. The [library](library/README.md) loads on strudel.cc and sends the notes of a pattern to the FM-1, which plays them with Strudel's basic synth sounds at the moment Strudel means, and silences them on stop. The knobs, buttons, keys and screen act on the code as described below. Without Strudel the knobs move the sound of the keys, Strudel's own `.midi()` plays the FM-1 too, and a notice in the page says why it is silent. All this was checked on one FM-1. [The install page](https://spippoli.github.io/strudelino/install/) puts the official firmware back, and will install ours once a version is published: tried on one FM-1. Every sound and every control, with examples: [the Reference](https://spippoli.github.io/strudelino/reference/). What every knob, button and key does: [Play](https://spippoli.github.io/strudelino/play/). How to use the rest of what works today: the [usage guide](docs/usage.md). What else is below is planned: the details are in the [spec of the first release](docs/spec/first-release.md).
-
-## What it should feel like
-
-Plug in the FM-1, open strudel.cc in Chrome or Edge, add one line, press play:
+> **Nothing is published yet**: there is no firmware to install, and no line to paste. Everything below works when it is built from this repository. It was checked on one FM-1, with Chrome on Linux, and some details only in a simulator.
 
 ```js
 await import('https://cdn.jsdelivr.net/npm/strudelino@1.0.0') // not published yet
 
-note("c2 eb2 g2 bb2")
-  .s("sawtooth")
-  .lpf(slider(800, 100, 8000)) // turn KNOB 1: this slider moves
-  .room(.3)
-  .lino()
+bass: note("<a1 c2 g1 e2>*8").s("sawtooth").clip(.8)
+  .lpf(slider(800, 100, 5000)) // KNOB 1 turns this
+  .lino()                      // and this sends it to the FM-1
+
+drums: s("bd*4, ~ cp, hh*8").lino()
 ```
 
-### Strudel → FM-1
+![The screen of the FM-1, with a row for each of its four knobs: lpf of the bass at 1240, lpq of the bass at 4.5, gain of the lead at 0.8, room of the hh at 0.25.](firmware/tests/approved/four_sliders.png)
 
-- Use the controls you already know (`note`, `s`, `lpf`, `attack`, `room`…) in the same units.
-- Take an existing pattern, add the output call, and hear it on the hardware.
+- **Sounds**: Strudel's basic synths, supersaws, FM and four drum kits, with filters, distortion, delay, reverb and ducking. They have Strudel's own names and units, and all of them are made in the FM-1.
+- **Knobs** move the `slider()`s of your code, on the page too, and the screen shows which.
+- **Buttons** play, stop, evaluate, undo, and mute the first six patterns.
+- **Keys** play the FM-1 directly, with the sound of a pattern.
+- **Without the page** the FM-1 is a small synth of its own, and Strudel's `.midi()` plays it too.
 
-### FM-1 → Strudel
+## The site
 
-| On the FM-1 | In Strudel |
-| --- | --- |
-| **KNOB 1–4** | Move the `slider()`s in your code, on screen too |
-| **Screen** | Shows the name and value of what each knob controls |
-| **Keys** | Play the FM-1 directly, with the sound of a pattern |
-| **Buttons** | Play, stop, evaluate, undo, and mute the first six patterns |
+**<https://spippoli.github.io/strudelino/>**
 
-The knobs are endless encoders, so a value never jumps when you touch one.
+- [Start](https://spippoli.github.io/strudelino/): what you need, and the first sound
+- [Install](https://spippoli.github.io/strudelino/install/): puts the firmware on the FM-1, and the official one back
+- [Play](https://spippoli.github.io/strudelino/play/): every knob, button and key
+- [Reference](https://spippoli.github.io/strudelino/reference/): every sound and control, with code
+- [Examples](https://spippoli.github.io/strudelino/examples/): short patterns and whole songs
+- [Problems](https://spippoli.github.io/strudelino/problems/): when it is silent, every message, the known limits
 
-## Principles
+## In this repository
 
-1. **Sound first.** Low aliasing, low noise and smooth parameter changes matter more than the number of engines.
-2. **Immediate.** No mapping files, MIDI channels or device menus for the common case.
-3. **Strudel stays Strudel.** Standard names, standard units, and the unmodified strudel.cc site.
-4. **Always reversible.** You can return to the official firmware at any time.
+| Folder | What it has |
+|---|---|
+| [`firmware/`](firmware/README.md) | the firmware, on fm1-base, with a simulator |
+| [`library/`](library/README.md) | what the line loads into strudel.cc |
+| [`protocol/`](protocol/protocol.md) | how the two talk |
+| [`site/`](site/pages) | the site |
+| [`docs/`](docs/spec/first-release.md) | what the first release is to have, and why |
 
-## Roadmap
-
-- [ ] **Prove the risky parts:** a knob moving an on-screen slider on the live site, and one high-quality voice measured on the real FM-1
-- [ ] **First loop:** one engine, notes from patterns, knobs to sliders
-- [ ] **Instrument:** more engines, effects, multiple parts
-- [ ] **Control surface:** keys, buttons and screen feedback
-- [ ] **Public beta:** web installer, documentation, example patterns, demo video
-- [ ] **Release:** listing on [The Firmware Hub](https://thefirmwarehub.com/) and announcement to the Strudel and FM-1 communities
-
-## Requirements
-
-- An M-VAVE FM-1 and a USB data cable
-- Chrome or Edge, for Web MIDI with SysEx
+To install a firmware that you built: [`bench/README.md`](bench/README.md#before-installing).
 
 ## Contributing
 
-It is early, so ideas and experience with FM-1 audio or Strudel internals are especially useful. Please [open an issue](https://github.com/spippoli/strudelino/issues) before starting a large change.
+Ideas, and experience with the FM-1's audio or with Strudel's internals, are welcome. Please [open an issue](https://github.com/spippoli/strudelino/issues) before you start a large change. For something that goes wrong, [what to write](https://spippoli.github.io/strudelino/problems/#report-a-problem).
 
 ## Licence
 

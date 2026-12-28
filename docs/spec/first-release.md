@@ -222,7 +222,8 @@ Details: [ADR 0009](../adr/0009-install-from-our-own-page.md), [ADR 0007](../adr
 Details: [documentation, examples and beta](https://github.com/spippoli/strudelino/issues/37).
 
 Six pages (Start; Install, update, leave; Play; Reference; Examples; Problems), eight CC0 example patterns, a guided
-self-test page with a report to paste, and a short video filmed by the user.
+self-test page with a report to paste, and a short video filmed by the user. The install page shows what the FM-1 remembers of a
+crash, until it is switched off, to paste in an issue.
 
 The documentation must state these limits:
 

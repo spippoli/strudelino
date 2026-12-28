@@ -21,6 +21,10 @@ export class Stopped extends Error {
   }
 }
 
+/** Asks for fm1-base's readout (device/main_fm1.c, log_frame), which has the last crash. The answer is a message for each line, `end` the last. */
+const READOUT = [0xf0, 0x7d, 0x4c, 0x47, 0xf7];
+const READOUT_MS = 4000;
+
 const PICKED = 'strudelino-ports'; // the ports of unusual names that turned out to be an FM-1, for the next visits
 
 export class Device {
@@ -109,6 +113,32 @@ export class Device {
       if (!(await this.updater().probe(name))) return false;
       this.keep([name]);
       return true;
+    } finally {
+      await this.release();
+    }
+  }
+
+  /**
+   * What Strudelino remembers of its last crash, with how it has been since: a line each. It writes nothing on the FM-1. undefined: no Strudelino, or it did not
+   * tell everything.
+   */
+  async report(): Promise<string[] | undefined> {
+    try {
+      const up = this.updater();
+      const dev = await up.findAny((id: Identity) => whatRuns(id, '', IS_MVAVE_LOADER).kind === 'ours');
+      if (!dev) return undefined;
+      const lines = [dev.id.text as string], until = Date.now() + READOUT_MS;
+      dev.link.drain();
+      dev.link.send(READOUT);
+      for (let left = READOUT_MS; left > 0; left = until - Date.now()) {
+        const message: Uint8Array | null = await dev.link.read(left);
+        if (!message) break;
+        if (READOUT.slice(0, 4).some((b, k) => message[k] !== b)) continue; // (the firmware's own messages come in between)
+        const line = String.fromCharCode(...message.slice(4, -1));
+        if (line === 'end') return lines;
+        lines.push(line);
+      }
+      return undefined;
     } finally {
       await this.release();
     }

@@ -94,6 +94,8 @@
           <td>Choose M-VAVE's file above, and press "Install the official firmware". After that you can install Strudelino.</td></tr>
         <tr><th scope="row"><b>STRUDELINO SAFE MODE</b></th>
           <td>It failed to start twice. Press PLAY to try again. If it comes back, connect the cable and install it again, or go back to the official firmware: both work from there.</td></tr>
+        <tr><th scope="row"><b>STRUDELINO CRASH</b> on a red screen, or <b>RESTARTED AFTER A CRASH</b></th>
+          <td>Leave it on: it starts again by itself. Then <a href="#crash">read what it remembers</a>, and send it.</td></tr>
         <tr><th scope="row"><b>HARDWARE CALIBRATION</b></th>
           <td>OCT− and OCT+ were held while switching on. Do not touch anything for 30 seconds: it leaves everything as it was.</td></tr>
         <tr><th scope="row">It starts badly, or this page does not find it</th>
@@ -105,6 +107,15 @@
       </tbody>
     </table>
     <p><strong>The key is REC, not OCT−.</strong> General advice for the FM-1 says to hold OCT− while switching on. With Strudelino that does nothing, and OCT− together with OCT+ opens the calibration.</p>
+  </section>
+
+  <section aria-labelledby="crash-title" id="crash">
+    <h2 id="crash-title">Read what is left of a crash</h2>
+    <p>After a crash Strudelino remembers where it was, <strong>until you switch the FM-1 off</strong>. Leave it on, connect it, close strudel.cc, and press the button. This only reads: nothing is written on the FM-1, and nothing leaves this page.</p>
+    <p><button type="button" id="report-go" class="quiet">Read the crash report</button> <button type="button" id="report-copy" class="quiet" hidden>Copy</button></p>
+    <p id="report-status" role="status"></p>
+    <textarea id="report" aria-label="Crash report" rows="12" readonly hidden></textarea>
+    <p>Then <a href="{{ROOT}}problems/#report-a-problem">report the problem</a>, with this text.</p>
   </section>
 </main>
 <footer>

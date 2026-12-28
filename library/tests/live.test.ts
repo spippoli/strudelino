@@ -180,3 +180,23 @@ test("every pattern of the Reference has notes for the Device, and it plays all 
   assert.ok(silent <= 1, `${silent} without notes`);
   assert.deepEqual(s.errors, []);
 });
+
+test("Strudel's own words on the Problems page, for a line that does not load Strudelino, and the code there that tells early from late", async () => {
+  const said = table(section('Strudel stops with an error', 'problems')).map((row) => names(row['Strudel says']!));
+  const s = await strudel();
+  await s.page.route('https://missing.invalid/**', (route) => route.fulfill({ status: 404 }));
+  for (const [k, code] of [
+    [0, 'note("a1").s("sawtooth").lino()'], [0, `$: note("a1").s("sawtooth")\nall(lino)`], [1, `await import("${ADDRESS}")\nnote("a1")`], [2, `await import('https://missing.invalid/strudelino')\nnote("a1")`],
+  ] as const) {
+    const before = (await s.log()).length;
+    await s.evaluate(code);
+    const error = (await s.log()).slice(before).find((message) => message.startsWith('[eval] error'))!;
+    assert.ok(said[k]!.some((words) => error?.includes(words)), `"${error}" is not on the page, which has ${said[k]}`);
+  }
+  const before = (await s.log()).length;
+  await s.evaluate(LOAD + blocks(section('It is early or late', 'problems'))[0]!);
+  const log = (await s.log()).slice(before);
+  assert.equal(await s.evalError(), undefined);
+  assert.deepEqual(log.filter((message) => (message.startsWith('[lino]') && !NO_DEVICE.test(message)) || /not found|error/i.test(message)), []);
+  assert.deepEqual(s.errors, []);
+});

@@ -10,6 +10,7 @@ on:
       - library/**
       - site/pages/reference.md   # its tables and its patterns are tested here
       - site/pages/play.md
+      - site/pages/problems.md   # has every message
       - protocol/protocol.md   # and compared with its controls
       - .github/workflows/library.yml
       - .github/workflows/examples-*.yml   # daily.test.ts reads them

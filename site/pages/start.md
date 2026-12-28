@@ -23,7 +23,7 @@ Strudelino is a firmware for the M-VAVE FM-1 and one line for strudel.cc. Your p
 
 Until then:
 
-- [Play](/play/) says what the knobs, keys and buttons do, [the Reference](/reference/) has every sound and every control that already works, with code to read, and [the usage guide](https://github.com/spippoli/strudelino/blob/main/docs/usage.md) the rest. It was checked on one FM-1, and some details only in a simulator.
+- [Play](/play/) says what the knobs, keys and buttons do, [the Reference](/reference/) has every sound and every control that already works, with code to read, and [Problems](/problems/#known-limits) the limits. It was checked on one FM-1, and some details only in a simulator.
 - To know when a version comes out, watch the releases of [the repository](https://github.com/spippoli/strudelino). It has the source of everything, for anyone who wants to build it.
 
 {{else}}
@@ -54,7 +54,7 @@ You need the FM-1, a USB data cable, and Chrome or Edge on a computer.
 
 3. **Turn KNOB 1.** The slider moves in your code, and the sound with it.
 
-In a pattern of yours, put the first line at the top and `.lino()` at the end. If the FM-1 is silent, a bar above the code says why.
+In a pattern of yours, put the first line at the top and `.lino()` at the end. If the FM-1 is silent, a bar above the code says why, and [Problems](/problems/) what to do.
 
 [The examples](/examples/) are the next thing to open: the four knobs, the keys, and the FM-1 together with the browser's own sounds.
 

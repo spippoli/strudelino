@@ -229,6 +229,36 @@ window.addEventListener('beforeunload', (e) => {
   if (busy === 'writing') e.preventDefault();
 });
 
+const reportGo = $<HTMLButtonElement>('report-go'), reportCopy = $<HTMLButtonElement>('report-copy'), report = $<HTMLTextAreaElement>('report');
+reportGo.addEventListener('click', async () => {
+  const says = (text: string) => ($('report-status').textContent = text);
+  if (busy) return;
+  if (!(await open())) return says('The browser does not let this page use MIDI devices.');
+  busy = 'looking'; // (nothing is written meanwhile)
+  draw();
+  reportGo.disabled = true;
+  report.hidden = reportCopy.hidden = true;
+  says('Reading…');
+  const lines = await device!.report().catch((e) => void log(String(e)));
+  busy = undefined;
+  reportGo.disabled = false;
+  draw();
+  if (!lines) return says('No answer. Is it Strudelino that the FM-1 runs, is it on, with a USB data cable, and are strudel.cc and other programs that use it closed?');
+  report.value = lines.join('\n');
+  report.hidden = reportCopy.hidden = false;
+  says(!lines.includes('no crash recorded') ? 'It remembers a crash. Copy this into your report, with what you were doing.'
+    : lines.some((line) => line.startsWith('last watchdog reset')) ? 'It had stopped, and started again by itself. Copy this into your report, with what you were doing.'
+    : 'It remembers no crash: there was none since it was switched on. Copy this into your report all the same: it says how the FM-1 is.');
+});
+reportCopy.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(report.value);
+    $('report-status').textContent = 'Copied.';
+  } catch {
+    report.select();
+  }
+});
+
 async function load({ file }: Meta) {
   const response = await fetch(file);
   if (!response.ok) throw new Error(`the server answers ${response.status}`);
@@ -237,7 +267,7 @@ async function load({ file }: Meta) {
 
 async function start() {
   if (!navigator.requestMIDIAccess) {
-    go.disabled = true;
+    go.disabled = reportGo.disabled = true;
     say('This browser cannot reach the FM-1. Open this page in Chrome or Edge, on a computer.');
     return;
   }

@@ -131,7 +131,7 @@ Strudelino puts the FM-1 in time with the browser's sound. With the computer's o
 
 **You need a correction when the browser's sound goes through something that adds a delay without telling Chrome.** It happens when the FM-1 itself is the sound output of the computer, which may choose it when you plug it in: the browser's sound then comes out of the FM-1, about 30 ms late. Choose the speakers again in the sound settings, or correct it. Bluetooth and other sound cards may do the same: they were not tried.
 
-To know, play the same hit on both:
+**[The test](/self-test/) finds the number**: two clicks, a slider that makes them one, and the line to copy. You can skip what comes before. Or find it in Strudel, with the same hit on both:
 
 ```js open
 $: s("rim*2").bank("RolandTR909")
@@ -196,9 +196,9 @@ If it freezes, wait ten seconds before you switch it off: it should start again 
 
 ## Report a problem
 
-**First [test your FM-1](/self-test/)**, if it is about the connection, the time, or a knob, button or key. It takes a few minutes, writes nothing on the FM-1, and gives a text to paste.
+**First [test your FM-1](/self-test/)**, if it is about the connection, the sound, the time, or a knob, button or key. It takes about five minutes, writes nothing on the FM-1, and gives a text to paste. To say how the test went, also when all is well, paste it in [a beta report](https://github.com/spippoli/strudelino/issues/new?template=beta-report.yml).
 
-[Open an issue on GitHub](https://github.com/spippoli/strudelino/issues/new), in English if you can. It is public. Write:
+For any other problem, [open an issue on GitHub](https://github.com/spippoli/strudelino/issues/new), in English if you can. Both are public: leave out names and serial numbers. Without an account there, answer where you read about Strudelino. Write:
 
 - **what you did, what happened**, and what you expected
 - **the code**, as short as it can be and still go wrong

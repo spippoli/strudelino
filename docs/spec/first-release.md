@@ -222,14 +222,14 @@ Details: [ADR 0009](../adr/0009-install-from-our-own-page.md), [ADR 0007](../adr
 Details: [documentation, examples and beta](https://github.com/spippoli/strudelino/issues/37).
 
 Six pages (Start; Install, update, leave; Play; Reference; Examples; Problems), eight CC0 example patterns, a guided
-self-test page with a report to paste, and a short video filmed by the user. The install page shows what the FM-1 remembers of a
+self-test page with a report to paste, and a short video filmed by the user ([plan](../video.md)). The install page shows what the FM-1 remembers of a
 crash, until it is switched off, to paste in an issue.
 
 The self-test is at `/self-test/`, and other pages lead to it. It speaks to the Device with the Library's own code, and writes nothing on it. The firmware
 does not report its flash chip: `fm1-base` reads it at every start and keeps only whether it is one that it knows, and leaves it out of the identity on purpose, as
 The Firmware Hub's installer then finds no FM-1. So the page asks the tester, who can read it in a backup made with M-Flasher.
 It finds the number for `lino.latencyMs()` by ear, with the Library's own clocks, and asks for the cable last: a computer may move its sound to an FM-1 that is plugged in, and Chrome then needs
-most of a minute to say again when that sound is heard. The report is pasted by hand in the "Beta report" form on GitHub. What comes after the controls is tested in the simulator only.
+most of a minute to say again when that sound is heard. The report is pasted by hand in the "Beta report" form on GitHub.
 
 The documentation must state these limits:
 
@@ -393,9 +393,24 @@ install does **not** go on after the FM-1 was switched off, against what `fm1-ba
 - That the Hub resumes our interrupted installs: its page has the code for it. To be tried once we are listed.
 - The release workflows, until the first tag: they were checked piece by piece on a computer, never run on GitHub. The one that puts the page online ran on 2026-12-27.
 
+**Stage 7**
+
+Tried by the user on their FM-1 by 2026-12-28, on Linux, before the check of the stage ([its steps](../../bench/README.md#stage-7-the-site-the-examples-and-the-self-test)): the eight
+examples, approved by ear; the drawing of the panel; the self-test in two sittings, with Chrome and with Brave (0 of 807 messages lost, the clock within 0.06 ms, 48
+controls, delay 0 ms by ear, the cable out and back); and the crash report, without a crash. Still open:
+
+- The self-test when the computer plays through the FM-1.
+- A crash report from an FM-1 that crashed.
+- The pages with a real screen reader. Tests check them with axe, the keyboard and a zoom of 200 %.
+- A keyboard in the MIDI jack.
+
 **Stages 7 and 8**
+
 - Flash chip `0x856014`, any FM-1 other than the user's, and how many have a faulty second core.
 - Windows, macOS, Edge, Bluetooth and USB sound cards.
+- The port's name on Windows. Chrome shows the name that Windows gives, and Windows puts `2- ` before that of a second unit of the same model
+  ([Microsoft](https://microsoft.github.io/MIDI/kb/how-midi1-port-names-are-generated/)). The Library looks for a name that *begins* with `Strudelino FM-1`, so it
+  would not find `2- Strudelino FM-1`. Whether one FM-1 alone gets it, in another USB socket, is not known.
 - The rules of the places where the beta is announced.
 
 ## Out of scope

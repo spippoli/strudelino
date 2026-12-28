@@ -126,6 +126,8 @@ minute are in `ORDER`, and `tests/tester.ts` has what their tests share. The rep
 - `npm test`: the builder, every page in Chrome, the install page on a simulated FM-1, and the self-test with the firmware in the simulator. Needs `make setup package simulator` in `firmware/`, and a C compiler.
   `STOCK=~/Downloads/FM-1.fwsc` uses M-VAVE's real V16 instead of a stand-in: never commit that file.
 
+Every page, and every step that a script draws, goes through `look()` in `tests/site.ts`: the width, the order of the headings and axe, light and dark, on a computer and on a
+phone. A new page is checked by itself, a new step of a script calls it. The same words in links lead to the same place on a page, and say where without the text around them.
 - `npm run test:wrong`: installs, updates and returns that are cut at random, again and again, then finished by someone who presses the button that the page offers.
   `RUNS=48 SEED=100` for more.
 
@@ -139,7 +141,7 @@ The scripts that end a stage with a check on the user's FM-1, and the session's 
 to a real FM-1. `frames.py` checks that our frames are read in the USB interrupt: run it again after any `fm1-base`
 update. `silent.py` runs every measure that makes no sound, and `listen.py` leads what is to be heard. `panel.py` asks for every key, button and encoder,
 and shows every light and screen. `strudel.ts hands` plays a song for the hands on the Device, and `strudel.ts feel` changes how its knobs feel (`FEEL` in
-`library/src/knobs.ts`). `node bench/install.mjs` builds two test versions and serves their install pages, for stage 6, and `flash.py` says whether a backup holds a whole package. `plain.py` measures what the FM-1 does without the Library, and `strudel.ts stock` plays it with stock `.midi()`. `load.py costs OUT --sim` measures every row of `COSTS` in the simulator, where it must equal the table: a new row needs
+`library/src/knobs.ts`). `node bench/site.mjs` opens the whole site as if all were published, with links that play the Library built here, for stage 7. `node bench/install.mjs` builds two test versions and serves their install pages, for stage 6, and `flash.py` says whether a backup holds a whole package. `plain.py` measures what the FM-1 does without the Library, and `strudel.ts stock` plays it with stock `.midi()`. `load.py costs OUT --sim` measures every row of `COSTS` in the simulator, where it must equal the table: a new row needs
 its measure there (`test_bench.py` checks it).
 
 ### Protocol, in `protocol/`

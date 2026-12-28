@@ -27,14 +27,14 @@ and is kept before it is changed (`keep_voice` in `notes.c`, `undo.c`). State th
 in a store as the filters' (`sides.c`), not in `struct voice`, where a byte takes 48.
 
 What comes after the voices is planned by `after_voices()` in `costs.c` and shared out by `share_after()` in `notes.c`: they must agree. The songs with
-everything on are in `tests/dense_songs.py`, for `test_dense.py`, which also checks the guide's table of how many notes fit, and for `bench/load.py`.
+everything on are in `tests/dense_songs.py`, for `test_dense.py`, which also checks the Reference page's table of how many notes fit, and for `bench/load.py`.
 
 The simulator's processor takes the time that `costs.c` says: `slow PERCENT` makes it slower, to test late blocks (`test_late.py`).
 A test that lifts the ceiling, to hear every note, also needs `guard 0`.
 
 A new simulator script goes in `firmware/tests/*.txt`, with its check in `test_simulator.py`. The protocol's tests are in `test_link.py`: they drive the simulator's `--serve` mode, as a computer drives an FM-1, and read `protocol/examples.json` through `tests/protocol.py`. Timed notes are tested in `test_notes.py`, with scripts that record what the Device plays. The commands scripts can use are listed at the top of `fm1-base/host/plat_host.c`, and ours at `app_host_cmd` in `link.c`. What the screen shows is tested in `test_screen.py`, the knobs without Strudel in `test_alone.py`, and plain MIDI in `test_stock.py`. Approved screens and sounds are in `firmware/tests/approved/`: changing one needs the user's approval.
 
-`test_sound.py` measures the reference sounds, listed in `reference_sounds.py`, against `limits.py`, whose numbers equal the spec's. A sound that misses a limit is improved: the limit never moves. Every new sound of the Synth adds its entry to `REFERENCES`. The whole sounds of the guide come from
+`test_sound.py` measures the reference sounds, listed in `reference_sounds.py`, against `limits.py`, whose numbers equal the spec's. A sound that misses a limit is improved: the limit never moves. Every new sound of the Synth adds its entry to `REFERENCES`. The whole sounds of the Reference page come from
 `whole.json`, and `test_whole.py` checks that they play complete. The tables in `oscillators.c` come from `firmware/tools/`: `fit_round_jump.py` for the jumps and corners, `fit_pink.py` for the pink noise; that in `lowpass.c` from `fit_halfband.py`. A new sound is a wave there, and a name in `SOUNDS`, in `library/src/notes.ts`.
 
 Everything that costs processor time has a row in `COSTS`, in `firmware/costs.c`, marked `MEASURED` or `ESTIMATED`. It counts
@@ -71,7 +71,7 @@ where the budget plans it (`voice_cost()`, and `load_at()` in `notes.c`) and, in
 - `npm run test:everything`: the built file on the live strudel.cc with the firmware in the simulator: a minute of knobs, buttons, keys and typing at
   random over a dense song, then a pulled cable, a restarted Device, a second tab and a slow page. `MINUTES=5 SEED=1` for more. Needs what
   `test:live-device` needs. `tests/hands.ts` has what the tests with hands on the Device share.
-- `npm run guide-sounds`: after a change to a sound in section 17 of `docs/usage.md`, or to how the Library sends notes: writes
+- `npm run guide-sounds`: after a change to a sound in "Sounds to start from" of `site/pages/reference.md`, or to how the Library sends notes: writes
   `firmware/tests/whole.json`, what the live strudel.cc and the built Library make of those lines. The firmware's tests play
   and measure it, and `test:live-device` fails if it is old. Needs the network and a build first.
 - `npm run test:published`: after a publication, the live strudel.cc loads this version from jsDelivr and unpkg.com, and both give the local build. Needs the network. How to publish: `library/PUBLISHING.md`.
@@ -93,6 +93,10 @@ top of `markdown.ts`: `{{if firmware}}`, `{{LIBRARY}}`, `{{example NAME}}`, code
 
 An example is a file in `examples/`, CC0, and `{{example NAME}}` in `pages/examples.md`: the page has no copy of its code. It begins with Strudel's own tags
 (`// @title … @by Strudelino @license CC0-1.0`) and the import line with `{{LIBRARY}}`. A new or changed one needs the user's ear.
+
+`pages/reference.md` is the one text about sounds and controls, and the tests read it: a new control, sound or Kit gets its row there. `library/tests/reference.test.ts`
+compares its tables with the Library's and with `protocol.md`, `test:live` tries its names and every pattern on strudel.cc, `test:live-device` plays them, and `test_dense.py`
+measures how many notes fit. On it a blank line in the code divides one pattern from the next, and comments have their own line.
 
 - `npm ci`: once per clone or worktree. Needs Node 24 or later.
 - `npm run check`: types.

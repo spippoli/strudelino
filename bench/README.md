@@ -118,8 +118,8 @@ the same folder for every step, outside the repo.
 | 4 | By ear | `PY bench/listen.py list`, then `PY bench/listen.py play STEP OUT`, in their order. `level` comes first, with MASTER at zero: nothing after it is louder. Before each sound it says what comes and for how long, and at the end it asks. After the answer to an A or B, `PY bench/listen.py key STEP OUT`. If `sides` tells that the lead is bad, or there is none, add `--computer 0.2` and leave out `noise` |
 | 5 | The same from Strudel | `PY bench/load.py set OUT`, then `node bench/strudel.ts song OUT`: drums, FM, delay, reverb, fuzz and ducking from the live strudel.cc. It ends when its window is closed |
 
-Then, without the FM-1: `OUT/table.json` goes into `firmware/costs.c`, its rows marked `MEASURED`, the simulator's tests run again, and the guide's table
-of how many notes play at once follows them (`test_dense.py` fails until it does). The FM-1 goes back to the backup, or to the package without
+Then, without the FM-1: `OUT/table.json` goes into `firmware/costs.c`, its rows marked `MEASURED`, the simulator's tests run again, and the Reference page's
+table of how many notes play at once follows them (`test_dense.py` fails until it does). The FM-1 goes back to the backup, or to the package without
 switches: another write, with its own go-ahead. Results go in the issue, and the spec's "Not verified yet" list is updated.
 
 Run on 2026-12-26, twice: drums and reverb cost two to three times their estimates and blocks were late on two cores, so they were made
@@ -158,8 +158,8 @@ What to try with the hands, in the song of step 7:
 - **The keys** play `lead`, that ends with `.keys()`. **PRESETS** goes to the other Parts, and to the drums.
 - Hold a key and, one at a time: close the page, pull the cable, switch the FM-1 off and on. No note hangs, and it plays again.
 
-Then, without the FM-1, as after stage 3: the costs measured go into `firmware/costs.c`, the simulator's tests run again, and the guide's
-table follows them. The FM-1 goes back to the package without switches: another write, with its own go-ahead.
+Then, without the FM-1, as after stage 3: the costs measured go into `firmware/costs.c`, the simulator's tests run again, and the Reference
+page's table follows them. The FM-1 goes back to the package without switches: another write, with its own go-ahead.
 
 ## Stage 5: on its own and back
 

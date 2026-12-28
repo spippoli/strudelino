@@ -106,7 +106,7 @@ STEPS = [
     Step("sides", "Is the lead good? A bell on one side, then on the other, then on both",
          [Sound(says, 1.5, [(0, 1, "fm", 76, 0.5, {**BELL, "pan": pan})]) for says, pan in (("left", 0), ("right", 1), ("both", 0.5))],
          "Left, then right, then both? If all three come from both sides, the lead is bad: go on through the computer"),
-    Step("patterns", "The six patterns with their drums, as in the guide", [whole(n) for n in PATTERNS],
+    Step("patterns", "The six patterns with their drums, as on the Reference page", [whole(n) for n in PATTERNS],
          "Is each one good? Which one is not?"),
     Step("stabs", "The six stabs", [whole(n) for n in STABS], "Is each one good? Which one is not?"),
     Step("leads", "The five leads", [whole(n) for n in LEADS], "Is each one good? Which one is not?"),

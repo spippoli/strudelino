@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The whole sounds of the usage guide (whole.json, section 17 of docs/usage.md) on the Device as it is, with its budget: they
+"""The whole sounds of the site's Reference page (whole.json, from "Sounds to start from") on the Device as it is, with its budget: they
 play complete. How they sound is in test_sound.py."""
 import unittest
 from concurrent.futures import ThreadPoolExecutor

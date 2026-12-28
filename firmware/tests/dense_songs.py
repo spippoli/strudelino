@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Five dense songs, four bars each: drums and four Parts, with everything the Device has. The four of the prototype in
-https://github.com/spippoli/strudelino/issues/30 play the same patterns, with the sounds as the usage guide has them
+https://github.com/spippoli/strudelino/issues/30 play the same patterns, with the sounds as the Reference page has them
 (whole.json); the last one puts every control on every Part. For the budget's tests, and for bench/load.py on the FM-1.
 
 A song is a list of (seconds, part, sound, pitch, duration, controls), and of (seconds, "duck", orbit, attack, depth)."""

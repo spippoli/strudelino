@@ -5,7 +5,7 @@
  * firmware, on 2026-12-26 (https://github.com/spippoli/strudelino/issues/134), rounded. It measures the low-passes, the
  * distortion, the fuzz and the drums whole, with TWICE, CLIP, HIT and ONCE in them: only those sums are certain, and how they are
  * shared out is ESTIMATED. Some rows stay above what the last measure gave: REVERB 860, FUZZ 700, DISTORT 155, HIT_DISTORT 95,
- * FOLLOW 20. One stays below: SECOND 220 to 270. With that the guide's techno stab would lose held notes, and no block of the dense
+ * FOLLOW 20. One stays below: SECOND 220 to 270. With that the Reference page's techno stab would lose held notes, and no block of the dense
  * songs needs it. With the firmware of stage 5, on 2026-12-27 (https://github.com/spippoli/strudelino/issues/176), more stay below: FOLLOW 55,
  * DELAY_MOVE 145, REVERB 950, CLAP 325, SECOND 245. With them a filtered supersaw chord would lose a note, and again no block was late without.
  *

@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The pages that are written as text, in pages/*.md. Markdown, and five things of ours:
+// The pages that are written as text, in pages/*.md. Markdown, and six things of ours:
 //   {{LIBRARY}}                     the version of the Library that is published. A page that shows it when there is none does not build
 //   {{if firmware}} … {{else}} … {{end}}   what to say with a published firmware, and without. Also {{if library}}, and {{if nothing}}: neither is published
 //   ```strudel                      code with a link that opens it on strudel.cc
+//   ```js open                      code without the line that loads the Library, for who has it already. With a published one, a link opens both on strudel.cc.
+//                                   `js open NAME` when a heading has two: the link is called as the heading, or NAME
 //   {{example NAME}}                the code of examples/NAME.js, with that link. Without a published Library, the code without the line that loads it, and no link
 //   [text](/install/#leave)         a page of this site, from its front page, wherever the link is
 import { Marked, type Tokens } from 'marked';
@@ -70,13 +72,18 @@ export interface Written {
   body: string;
 }
 
-/** `root` leads from the page to the front page: '' or '../'. */
-export function write(text: string, root: string): Written {
+/** The line that loads this version of the Library, for `js open`. */
+const loads = (version: string) => `await import('https://cdn.jsdelivr.net/npm/strudelino@${version}')\n`;
+
+/** `root` leads from the page to the front page: '' or '../'. `library`: the version that is published. */
+export function write(text: string, root: string, library?: string): Written {
+  let under = ''; // the last heading
   const ours = (href: string) => (href.startsWith('/') ? `${root}${href.slice(1)}` || './' : href);
   const marked = new Marked({
     renderer: {
       heading({ tokens, depth }) {
-        return `<h${depth} id="${escape(anchor(plain(tokens)))}">${this.parser.parseInline(tokens)}</h${depth}>\n`;
+        under = plain(tokens);
+        return `<h${depth} id="${escape(anchor(under))}">${this.parser.parseInline(tokens)}</h${depth}>\n`;
       },
       link({ href, tokens }) {
         return `<a href="${escape(ours(href))}">${this.parser.parseInline(tokens)}</a>`;
@@ -88,13 +95,15 @@ export function write(text: string, root: string): Written {
       code({ text, lang }) {
         // (long lines scroll, also with the keyboard)
         const code = `<pre tabindex="0" role="group" aria-label="Code"><code>${escape(text)}</code></pre>\n`;
-        if (lang !== 'strudel') return code;
-        const title = /@title (.*?)(?= @|$)/m.exec(text)?.[1]; // (as Strudel reads it: a page with many links says which is which)
-        return `<div class="strudel">${code}<p><a class="button" href="${onStrudel(`${text}\n`)}" target="_blank" rel="noopener">Open in Strudel${title ? `<span class="unseen">: ${escape(title)}</span>` : ''}</a></p></div>\n`;
+        const open = /^js open(?: (.+))?$/.exec(lang ?? '');
+        if (open ? !library : lang !== 'strudel') return code;
+        const title = open ? (open[1] ?? under) : /@title (.*?)(?= @|$)/m.exec(text)?.[1]; // (as Strudel reads it: a page with many links says which is which)
+        return `<div class="strudel">${code}<p><a class="button" href="${onStrudel(`${open ? loads(library!) : ''}${text}\n`)}" target="_blank" rel="noopener">Open in Strudel${title ? `<span class="unseen">: ${escape(title)}</span>` : ''}</a></p></div>\n`;
       },
       table(token) {
         const row = (cells: Tokens.TableCell[], tag: string) => `<tr>${cells.map((c) => `<${tag}>${this.parser.parseInline(c.tokens)}</${tag.split(' ')[0]}>`).join('')}</tr>\n`;
-        return `<div class="wide"><table>\n<thead>\n${row(token.header, 'th scope="col"')}</thead>\n<tbody>\n${token.rows.map((r) => row(r, 'td')).join('')}</tbody>\n</table></div>\n`;
+        // (as the code: a wide one scrolls, also with the keyboard)
+        return `<div class="wide" tabindex="0" role="group" aria-label="${escape(under ? `Table: ${under}` : 'Table')}"><table>\n<thead>\n${row(token.header, 'th scope="col"')}</thead>\n<tbody>\n${token.rows.map((r) => row(r, 'td')).join('')}</tbody>\n</table></div>\n`;
       },
       html({ text }) {
         if (/^\s*(<!--.*?-->\s*)*$/s.test(text)) return '';

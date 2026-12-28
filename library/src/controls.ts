@@ -2,7 +2,7 @@
 // The controls of a note's value, as Strudel's patterns give them, into the ones the Device plays, in the units of
 // protocol/protocol.md (section 8): Strudel's rules for level, pan and envelope (superdough.mjs and getADSRValues in
 // helpers.mjs, superdough). Aliases and colon forms need nothing here: Strudel has turned them into these names.
-// To play one more control: a rule in PLAYED.
+// To play one more control: a rule in PLAYED, and a row on the Reference page (site/pages/reference.md).
 
 import { DUCKING, LAST_ORBIT } from './ducks.ts';
 import { LONGEST, SYNC } from './effects.ts';
@@ -18,7 +18,7 @@ export const OURS = ['drift', 'fuzz'] as const;
 
 const HIGHEST_CUTOFF = 20000; // Hz: Strudel's, for a filter and for the top of its envelope
 
-interface Rule {
+export interface Rule {
   /** the names in a note's value */
   from: readonly string[];
   /**
@@ -47,7 +47,7 @@ const FILTERS = ['12db', 'ladder', '24db'] as const;
 /** Strudel's limits for the volume after a distortion (worklets.mjs). */
 const volume = (level: number) => Math.min(1, Math.max(0.001, level));
 
-const PLAYED: readonly Rule[] = [
+export const PLAYED: readonly Rule[] = [
   {
     from: ['postgain'],
     to: ([postgain = 1], curve, _cps, fed) => {

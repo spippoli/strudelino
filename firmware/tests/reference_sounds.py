@@ -276,7 +276,7 @@ DRUM_LOOPS = [
 
 # --------------------------------------------------------------------- whole ---
 # The six patterns, the six stabs and the five leads that were chosen in the two issues above, with their drums, delay and
-# reverb, as section 17 of docs/usage.md writes them: whole.json is what strudel.cc and the Library make of those lines. What
+# reverb, as site/pages/reference.md writes them: whole.json is what strudel.cc and the Library make of those lines. What
 # is approved is their first half: two bars.
 WHOLE = json.loads((HERE / "whole.json").read_text())
 WHOLE_KINDS = {"fuzz": "with fuzz", "fm": "FM"}

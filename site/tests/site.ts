@@ -47,10 +47,10 @@ function pretend() {
   };
 }
 
-/** Builds the site with this package, or without, from the root as site-deploy.yml does. Gives its folder. */
-export function buildSite(name: string, file?: string): string {
+/** Builds the site with this package and this version of the Library, or without, from the root as site-deploy.yml does. Gives its folder. */
+export function buildSite(name: string, file?: string, library?: string): string {
   const out = join(DIR, name);
-  execFileSync('node', [here('../build.mjs'), '--out', out, ...(file ? ['--package', file] : [])], { stdio: 'pipe', cwd: here('../..') });
+  execFileSync('node', [here('../build.mjs'), '--out', out, ...(file ? ['--package', file] : []), ...(library ? ['--library', library] : [])], { stdio: 'pipe', cwd: here('../..') });
   return out;
 }
 

@@ -72,16 +72,21 @@ The real firmware in the simulator is the reference Device. `tests/fake-device.t
 A page internal that the Library starts to use goes in `NEEDS`, in `src/load.ts`, or in `SLIDER_NEEDS`, in `src/sliders.ts`, if notes can play without it.
 `tests/editor.ts` is the page's editor without a browser: CodeMirror's real text and undo, for the tests of what changes the code. A control that Strudel lacks goes in `OURS`, in `src/controls.ts`: the Library checks that its name is free, and registers it.
 
-### Install page, in `site/`
+### Site, in `site/`
 
-The page that installs, updates and leaves the firmware (`docs/adr/0009-install-from-our-own-page.md`), on `fm1-base`'s update code (`web/fm1ota.js`), unmodified.
-`site-deploy.yml` puts it on GitHub Pages with the highest published firmware: <https://spippoli.github.io/strudelino/install/>. Nothing is published yet, so it installs nothing.
+The pages that are text, in `site/pages/*.md`, with Start as the front page, and the install page, which installs, updates and leaves the firmware
+(`docs/adr/0009-install-from-our-own-page.md`), on `fm1-base`'s update code (`web/fm1ota.js`), unmodified. `site-deploy.yml` puts them on GitHub Pages with the highest
+published firmware and Library: <https://spippoli.github.io/strudelino/>. Nothing is published yet, so there is nothing to install and no import line.
+
+A new page is a text in `pages/` and a row in `PAGES`, in `build.mjs`, which is the navigation too: only pages that exist. What a text can have besides Markdown is at the
+top of `markdown.ts`: `{{if firmware}}`, `{{LIBRARY}}`, code with a link to strudel.cc. No HTML. A page never shows a version that is not published.
 
 - `npm ci`: once per clone or worktree. Needs Node 24 or later.
 - `npm run check`: types.
-- `npm run build -- --package FILE.fwsc`: builds `dist/`, with the package that the page installs. Without one, the page offers no install.
+- `npm run build -- --package FILE.fwsc --library X.Y.Z`: builds `dist/`, with the package that the install page installs and the version in the import lines. Without
+  them the pages say that there is none. It fails on a link or an anchor of ours that leads nowhere, also those to files of this repository on GitHub.
 - `npm run serve`: the built page at `http://127.0.0.1:8000/install/`. **It can write to a real FM-1 that is connected**, once its button is pressed.
-- `npm test`: the page in Chrome, on a simulated FM-1. Needs `make setup package` in `firmware/`, and a C compiler.
+- `npm test`: the builder, every page in Chrome, and the install page on a simulated FM-1. Needs `make setup package` in `firmware/`, and a C compiler.
   `STOCK=~/Downloads/FM-1.fwsc` uses M-VAVE's real V16 instead of a stand-in: never commit that file.
 
 - `npm run test:wrong`: installs, updates and returns that are cut at random, again and again, then finished by someone who presses the button that the page offers.

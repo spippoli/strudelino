@@ -1,18 +1,66 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
-/* The colours are those of the Device's screen (firmware/screen.c). */
+/* One style for every page. The colours are those of the Device's screen (firmware/screen.c). */
 :root { color-scheme: light dark; --paper: light-dark(#fff6ec, #16130f); --ink: light-dark(#2b211a, #f4eadd); --soft: light-dark(#6b5a4c, #b7a795);
-  --button: light-dark(#b23f16, #ff8a55); --on-button: light-dark(#fff, #24100a); --line: light-dark(#d9c7b4, #46392e); --bad: #ff9a88; }
+  --button: light-dark(#b23f16, #ff8a55); --on-button: light-dark(#fff, #24100a); --line: light-dark(#d9c7b4, #46392e); --bad: #ff9a88;
+  --red: #ff6b5e; --amber: #ffc14d; --green: #5fd38d; --blue: #5db7ff; /* the Device's four knobs */
+  --side: max(20px, 50vw - 540px); }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.55 Barlow, system-ui, sans-serif; overflow-wrap: break-word; }
-header, main, footer { max-width: 720px; margin: 0 auto; padding: 0 20px; }
-header { padding-top: 40px; }
-header > p:first-child { margin: 0; }
+nav, .experimental, .opening, .text, .install main, footer { padding-inline: var(--side); }
+.text > *, .install main > * { max-width: 720px; }
+main header { padding-top: 40px; }
 h1, h2, h3, #screen { font-family: "Barlow Semi Condensed", system-ui, sans-serif; }
 h1 { font-size: clamp(34px, 7vw, 48px); line-height: 1.05; margin: 4px 0 12px; }
 h2 { font-size: 28px; line-height: 1.15; margin: 56px 0 12px; }
 h3 { font-size: 21px; margin: 28px 0 8px; }
 a { color: inherit; text-underline-offset: 2px; }
+.skip { position: absolute; left: 8px; top: -60px; z-index: 1; padding: 10px 16px; background: var(--paper); }
+.skip:focus { top: 8px; }
+
+.experimental { margin: 0; padding-block: 7px; background: var(--amber); color: #24100a; font-size: 15px; line-height: 1.35; }
+nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0 32px; font-family: "Barlow Semi Condensed", system-ui, sans-serif; font-weight: 600; font-size: 19px; }
+nav b { display: flex; align-items: center; gap: 10px; font-size: 22px; padding: 10px 0; }
+nav ul { display: flex; flex-wrap: wrap; gap: 0 24px; margin: 0; padding: 0; list-style: none; }
+nav li { margin: 0; }
+nav a { display: flex; align-items: center; min-height: 44px; border-block: 4px solid transparent; text-decoration: none; }
+nav a:hover { text-decoration: underline; }
+nav a[aria-current] { border-bottom-color: var(--button); }
+
+/* What a page opens with. On Start it is the Device's screen: black, with a row for each way in, as the screen has one for each knob. */
+.opening { padding-top: 40px; }
+.start .opening { padding-block: clamp(32px, 5vw, 64px); background: #000; color: #fff; }
+.start .opening > div { display: grid; gap: 0 64px; }
+.start h1 { font-size: clamp(38px, 5.4vw, 60px); margin: 0 0 16px; }
+.start .opening p { margin: 0 0 28px; font-size: 19px; max-width: 34em; }
+.start .opening p:has(img) { order: 1; margin: 12px 0 0; }
+.start .opening img { display: block; width: 100%; max-width: 480px; }
+.start .opening ol { margin: 0; padding: 0; list-style: none; counter-reset: row; font-family: "Barlow Semi Condensed", system-ui, sans-serif; color: #b9b9c0; }
+.start .opening li { position: relative; counter-increment: row; min-height: 72px; margin: 0 0 10px; padding: 9px 12px 14px 64px; border-bottom: 8px solid #24242a; background: #101013; }
+.start .opening li::before { content: counter(row); position: absolute; inset: 0 auto -8px 0; width: 46px; display: grid; place-items: center; background: var(--red); color: #000; font-size: 28px; font-weight: 700; }
+.start .opening li + li::before { background: var(--amber); }
+.start .opening li a { display: block; color: #fff; font-size: 25px; line-height: 1.15; font-weight: 700; text-decoration: none; }
+.start .opening li a::after { content: ""; position: absolute; inset: 0 0 -8px; }
+.start .opening li:hover { background: #34363b; }
+.start .opening a:focus-visible { outline: 0; }
+.start .opening a:focus-visible::after { outline: 3px solid #79adff; outline-offset: 2px; }
+@media (min-width: 960px) {
+  .start .opening > div { grid-template-columns: minmax(0, 1fr) 480px; grid-template-rows: auto auto 1fr; }
+  .start .opening img { image-rendering: pixelated; } /* two pixels for each of the Device's */
+  .start .opening p:has(img) { order: 0; grid-area: 1 / 2 / 4; margin: 0; align-self: center; }
+  .start .text { display: grid; grid-template-columns: 260px minmax(0, 720px); gap: 0 32px; }
+  .start .text > * { grid-column: 2; margin-block: 0 16px; } /* (margins do not collapse in a grid) */
+  .start .text > h2 { grid-column: 1; margin-top: 56px; }
+  .start .text > h2 + * { margin-top: 60px; }
+}
+
+img { max-width: 100%; }
+.wide { overflow-x: auto; }
+code { font: .9em ui-monospace, monospace; }
+pre { margin: 12px 0 16px; padding: 16px 18px; border-radius: 6px; background: #000; color: #fff; font: 15px/1.45 ui-monospace, monospace; white-space: pre-wrap; } /* a long line goes on below: nothing to scroll */
+pre code { font: inherit; }
+.strudel p { margin: 12px 0 24px; }
+.button { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 24px; border-radius: 6px; background: var(--button); color: var(--on-button); font-weight: 600; text-decoration: none; }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 #screen { background: #000; color: #fff; border-radius: 10px; padding: 22px 24px; margin: 24px 0 20px; font-size: 24px; line-height: 1.3; min-height: 150px;
@@ -29,6 +77,7 @@ progress::-moz-progress-bar { background: #ff6a5a; }
 
 button, input, select { font: inherit; }
 button { min-height: 44px; padding: 8px 24px; border: 2px solid var(--button); border-radius: 6px; background: var(--button); color: var(--on-button); font-weight: 600; cursor: pointer; }
+input[type=file] { max-width: 100%; }
 button.quiet { background: none; color: var(--ink); }
 button:disabled { opacity: .45; cursor: default; }
 :focus-visible { outline: 3px solid light-dark(#1f6fd1, #79adff); outline-offset: 2px; }
@@ -36,7 +85,7 @@ button:disabled { opacity: .45; cursor: default; }
 .tick input { flex: none; width: 20px; height: 20px; margin: 3px 0 0; accent-color: var(--button); }
 #port-list { list-style: none; padding: 0; }
 #port-list li { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--line); }
-ol { padding-left: 1.3em; }
+ol, ul { padding-left: 1.3em; }
 li { margin: 0 0 14px; }
 li p { margin: 10px 0 0; }
 #official-status:empty { display: none; }
@@ -44,9 +93,10 @@ li p { margin: 10px 0 0; }
 table { width: 100%; border-collapse: collapse; }
 thead th { font-size: 14px; color: var(--soft); }
 th, td { text-align: left; vertical-align: top; padding: 12px 16px 12px 0; border-bottom: 1px solid var(--line); }
-tbody th { width: 38%; font-weight: 400; }
-@media (max-width: 560px) { thead { display: none; } tbody th, tbody td { display: block; width: auto; } tbody th { border: 0; padding-bottom: 0; font-weight: 600; } tbody td { padding-top: 4px; } }
-pre { max-height: 16em; overflow: auto; margin: 8px 0; padding: 10px; border: 1px solid var(--line); font: 13px/1.45 ui-monospace, monospace; white-space: pre-wrap; }
-pre:empty::after { content: "Nothing yet."; color: var(--soft); }
+#wrong tbody th { width: 38%; font-weight: 400; }
+@media (max-width: 560px) { #wrong thead { display: none; } #wrong tbody th, #wrong tbody td { display: block; width: auto; } #wrong tbody th { border: 0; padding-bottom: 0; font-weight: 600; } #wrong tbody td { padding-top: 4px; } }
+#log { max-height: 16em; overflow: auto; margin: 8px 0; padding: 10px; border: 1px solid var(--line); border-radius: 0; background: none; color: inherit; font-size: 13px; }
+#log:empty::after { content: "Nothing yet."; color: var(--soft); }
 footer { margin-top: 64px; padding-bottom: 40px; color: var(--soft); font-size: 14px; }
-@media (forced-colors: active) { #screen { border: 1px solid; } }
+footer p { max-width: 720px; }
+@media (forced-colors: active) { #screen, .button, pre, .start .opening li { border: 1px solid; } nav a[aria-current] { border-bottom-color: LinkText; } }

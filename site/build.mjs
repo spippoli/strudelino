@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Builds the site into dist/: the install page with the package it installs, which is checked here too.
-//   node build.mjs --package FILE.fwsc
+// Builds the site into dist/: the pages of pages/*.md, and the install page with the package it installs, which is checked here too. A link or an anchor of
+// ours that leads nowhere stops it.
+//   node build.mjs --package FILE.fwsc --library X.Y.Z
+// The package and the version are those that are published. Without them the pages say that there are none.
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,13 +10,29 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { build } from 'esbuild';
 import { productOf, sha256hex } from '../firmware/fm1-base/web/fm1pkg.js';
+import { pick } from './library.mjs';
+import { dead } from './links.ts';
+import { escape, choose, write } from './markdown.ts';
 import { bootloader, ours } from './src/packages.ts';
 import { versionOf } from './src/found.ts';
+
+/**
+ * The pages, in the order of the navigation. `at` is the page's address. `from` is its text, in pages/. The install page has none: it is src/install.html.
+ * Only what exists goes here.
+ */
+const PAGES = [
+  { name: 'Start', at: '', from: 'start.md' },
+  { name: 'Install', at: 'install/' },
+];
+/** The Device's screens that the pages show, as /screens/NAME.png: the approved ones of the firmware's tests, so they are what the Device draws. */
+const SCREENS = ['four_sliders'];
 
 const BASE = '../firmware/fm1-base/web/';
 const from = process.cwd();
 process.chdir(import.meta.dirname);
-const { values } = parseArgs({ options: { package: { type: 'string' }, out: { type: 'string', default: `${import.meta.dirname}/dist` } } });
+const { values } = parseArgs({ options: { package: { type: 'string' }, library: { type: 'string' }, out: { type: 'string', default: `${import.meta.dirname}/dist` } } });
+const { library } = values;
+if (library !== undefined && pick([library]) !== library) throw new Error(`"${library}" is not a published version of the Library: X.Y.Z or X.Y.Z-beta.N`);
 const out = resolve(from, values.out);
 rmSync(out, { recursive: true, force: true });
 mkdirSync(`${out}/install`, { recursive: true });
@@ -53,18 +71,49 @@ await build({
     js: '// SPDX-License-Identifier: AGPL-3.0-or-later AND MPL-2.0\n// The parts marked firmware/fm1-base/ are fm1-base\'s, unmodified: https://github.com/charlesvestal/fm1-base, MPL-2.0.\n// The source of the rest: https://github.com/spippoli/strudelino/tree/main/site',
   },
 });
-const html = readFileSync('src/install.html', 'utf8').replace('{{PACKAGE}}', () => JSON.stringify(meta)).replace('{{BOOTLOADER}}', () => JSON.stringify(boot));
-writeFileSync(`${out}/install/index.html`, html);
-for (const file of ['style.css', 'icon.svg']) copyFileSync(`src/${file}`, `${out}/install/${file}`);
+
+/** Puts the values in the template's {{NAMES}}. */
+const fill = (template, values) => template.replace(/\{\{([A-Z]+)\}\}/g, (_, name) => {
+  if (values[name] === undefined) throw new Error(`the template has {{${name}}}, and nothing to put there`);
+  return values[name];
+});
+const src = (file) => readFileSync(`src/${file}`, 'utf8');
+for (const page of PAGES) {
+  const ROOT = page.at && '../';
+  const links = PAGES.map((p) => `<li><a href="${ROOT}${p.at}"${p === page ? ' aria-current="page"' : ''}>${p.name}</a></li>`.replace('href=""', 'href="./"'));
+  const TOP = fill(src('top.html'), { ROOT, PAGES: links.join('') }).trimEnd();
+  let html;
+  if (page.from) {
+    let written;
+    try {
+      written = write(choose(readFileSync(`pages/${page.from}`, 'utf8'), { firmware: !!meta, library }), ROOT);
+    } catch (e) {
+      throw new Error(`pages/${page.from}: ${e.message}`);
+    }
+    const { title, description, opening, body } = written;
+    html = fill(src('page.html'), {
+      ROOT, TOP, NAME: page.name.toLowerCase(), OPENING: opening, BODY: body,
+      TITLE: escape(page.at ? `${title} - Strudelino` : `Strudelino: ${title}`), DESCRIPTION: escape(description),
+    });
+  } else {
+    html = fill(src('install.html'), { ROOT, TOP, PACKAGE: JSON.stringify(meta), BOOTLOADER: JSON.stringify(boot) });
+  }
+  mkdirSync(`${out}/${page.at}`, { recursive: true });
+  writeFileSync(`${out}/${page.at}index.html`, html);
+}
+for (const file of ['style.css', 'icon.svg']) copyFileSync(`src/${file}`, `${out}/${file}`);
+mkdirSync(`${out}/screens`);
+for (const name of SCREENS) copyFileSync(`../firmware/tests/approved/${name}.png`, `${out}/screens/${name}.png`);
 cpSync(`${BASE}fonts`, `${out}/fonts`, { recursive: true });
 copyFileSync('LICENSE', `${out}/install/LICENSE.txt`);
 copyFileSync('../firmware/fm1-base/LICENSE', `${out}/install/LICENSE-fm1-base.txt`);
 
-// The Library and old addresses lead to the install page. So does the front page, until the documentation has one.
-const redirect = readFileSync('src/redirect.html', 'utf8');
+// The address for old firmware, which published versions of the Library have (ADR 0009).
 mkdirSync(`${out}/update`);
-writeFileSync(`${out}/update/index.html`, redirect.replaceAll('{{TO}}', '../install/'));
-writeFileSync(`${out}/index.html`, redirect.replaceAll('{{TO}}', 'install/'));
+writeFileSync(`${out}/update/index.html`, src('redirect.html').replaceAll('{{TO}}', '../install/'));
+
+const wrong = dead(out, '..');
+if (wrong.length) throw new Error(`links that lead nowhere:\n  ${wrong.join('\n  ')}`);
 
 // The words that a screen reader says for the FM-1's screen (firmware/words.tsv). Each firmware names the file it was built with, so the files of every version
 // that was tagged stay, with those of this commit.
@@ -77,4 +126,4 @@ for (const ref of [undefined, ...git('tag', '--list', 'firmware-v*').split('\n')
 }
 rmSync(work, { recursive: true });
 writeFileSync(`${out}/.nojekyll`, '');
-console.log(`${out}/install/: ${meta ? `${meta.product}, ${meta.size} bytes, SHA-256 ${meta.sha256}` : 'without a package'}`);
+console.log(`${out}: the Library ${library ?? 'not published'}. The install page ${meta ? `${meta.product}, ${meta.size} bytes, SHA-256 ${meta.sha256}` : 'without a package'}`);

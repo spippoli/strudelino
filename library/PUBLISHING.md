@@ -44,6 +44,8 @@ The workflow's name, `library-release.yml`, is part of what npm trusts: to renam
 
    GitHub then checks that the live strudel.cc loads the version from jsDelivr and from unpkg.com, and that both, and the release, have the same bytes as the build. It tries
    for a quarter of an hour, since the two need some minutes. If the Library was made the latest release by mistake, it gives the label back to the firmware.
+   The workflow `site-deploy` puts the version in the import line of [the site](https://spippoli.github.io/strudelino/), when it is the highest stable one, or the highest beta
+   before there is a stable one.
 
 ## If it stops half-way
 

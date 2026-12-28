@@ -24,6 +24,7 @@ Needs Node 24 with `npm ci` and `npm run build` in `library/`, `make setup packa
 | `woke.py` | what the time of the notes does when the computer sleeps, from the trace of `strudel.ts hands --trace` |
 | `plain.py` | without the Library: plain MIDI, its delay, what gets lost, and the hardest use |
 | `install.mjs` | nothing by itself: it builds two test versions and serves the install page of each, for stage 6 |
+| `site.mjs` | nothing by itself: it shows the site as it will be once all is published, whose links play the Library built here, for stage 7 |
 | `flash.py` | whether a full backup of the FM-1 holds the whole firmware of a package. It reads two files, not the FM-1 |
 | `tell.py` | moves the switches of the package for the checks while Strudel plays, and reads the load |
 
@@ -259,6 +260,38 @@ Between the steps, without writing anything:
 m-bootloader is not in this list: it writes the part of the flash that a normal install never touches. Trying it is a choice of its own, at the end and with its own go-ahead.
 
 At the end the FM-1 stays on 0.0.2, or goes back to the first backup, as its owner prefers. Results go in the issue, and the spec's "Not verified yet" list is updated.
+
+## Stage 7: the site, the examples and the self-test
+
+Issue [#221](https://github.com/spippoli/strudelino/issues/221), with the list of what waits for the user. **No install**: the FM-1 stays on the 0.0.2 of stage 6.
+
+Before the session, from the last branch of the stack: `npm ci` in `site/`, `npm ci` and `npm run build` in `library/`, `make setup` and `make release VERSION=0.0.2` in
+`firmware/`. Then this, left running:
+
+```sh
+node bench/site.mjs --package firmware/build/strudelino-0.0.2.fwsc
+```
+
+It opens a Chrome window with the site as it will be once the firmware and the Library are published. Its links open the live strudel.cc, which gets the Library built here. The
+FM-1 is on USB, and nothing else uses it. The script was tried with `--sim`, which needs no FM-1.
+
+| | Acceptance criterion | How | |
+|--:|---|---|---|
+| 1 | The eight examples, by ear | Examples, in that window: each button, then Ctrl+Enter | Approved on 2026-12-27: [the small ones](https://github.com/spippoli/strudelino/issues/212), [the songs](https://github.com/spippoli/strudelino/issues/213). Only one that changed since is heard again |
+| 2 | The drawing of the panel is the FM-1 | Play, beside the FM-1 | [Compared on 2026-12-27](https://github.com/spippoli/strudelino/issues/216) |
+| 3 | The self-test: connection, minute, controls | `/self-test/`, up to the last key. MASTER low | [Done on 2026-12-28](https://github.com/spippoli/strudelino/issues/218), Chrome: nothing lost, 48 controls |
+| 4 | The self-test: sound, delay, cable | the same page: "Skip the minute", "Skip the rest", then to the end | [Done on 2026-12-28](https://github.com/spippoli/strudelino/issues/219), Brave: 0 ms, and the cable came back |
+| 5 | The delay when the computer plays through the FM-1 | Choose the FM-1 as the computer's sound output, then as step 4, up to the clicks. Answer "the FM-1 itself". About 30 ms late are expected | To do, if wanted: a known case, never tried with this page |
+| 6 | The self-test in one go, and its report makes sense | The page from the top, then read the report as someone who was not there: does it say what went well, and what did not? | To do: steps 3 and 4 were two sittings |
+| 7 | The pages, read | Start, Install, Play, Reference, Examples, Problems, from top to bottom, then Start on a phone's width. **On Install read only: its button writes** | To do. The choices to weigh are in the issue |
+| 8 | The crash report | Install, "After a crash", "Read the crash report" | [Done on 2026-12-28](https://github.com/spippoli/strudelino/issues/219): no crash. One that is real was never read |
+| 9 | The video | [The plan](../docs/video.md) | To do |
+
+To see the site as a visitor does before anything is published: `node site/build.mjs`, then `node site/serve.ts 8001`.
+
+In a crash report `late 1` alone is no fault: the one late block comes from the start-up, and is there right after the FM-1 is switched on, before anything has played.
+
+Results go in the issue, and the spec's "Not verified yet" list is updated.
 
 ## The first seconds after play
 

@@ -145,7 +145,8 @@ version.
 ```
 
 The Library sends a hello when it finds the Device. It looks for the output and input whose names start with
-`Strudelino FM-1`, and follows them for as long as the page is open, without a reload:
+`Strudelino FM-1`, also after the number that Windows gives to a second unit, as in `2- Strudelino FM-1`, and
+follows them for as long as the page is open, without a reload:
 
 - at the first evaluation
 - when the Device's ports appear: a cable plugged back in, or a Device plugged in after the page found none at load

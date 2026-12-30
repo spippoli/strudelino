@@ -7,6 +7,11 @@
  * list (web/fm1ports.js at the pinned commit). Other gear is never asked.
  */
 const NAMES = /fm-?1(?!\d)|felucca|\bota\b|composite|sinco|usb-midi|optimist|sloop|melodee|loom-?8/i;
+/**
+ * What Windows puts before the name of a second unit of the same model: `2- `, or `2 - ` in some of Microsoft's own examples
+ * (https://microsoft.github.io/MIDI/kb/how-midi1-port-names-are-generated/).
+ */
+export const UNIT = /^\d+ ?- /;
 /** It answers nothing there. */
 const BLUETOOTH = /bluetooth/i;
 
@@ -57,8 +62,8 @@ export function told(id: string, port: string): Other | undefined {
   if (official && official[1] !== '99') return { firmware: `the official firmware (V${Number(official[1])})` }; // (99 is another installer's)
   if (/^FM1_(OFFICIAL_OPEN|COMMUNITY_\d+)$/.test(id)) return { firmware: 'FM1 Open' };
   if (!/^FM-1_\d+$/.test(id)) return undefined;
-  // Many share the start of an identity, but most name their port after themselves. Systems add " MIDI 1" and the like.
-  const name = port.replace(/\s+((MIDI|Port)\s*)?\d+$/i, '').replace(/\s*\bFM-?1$/i, '').trim();
+  // Many share the start of an identity, but most name their port after themselves. Systems add " MIDI 1" and the like, and Windows a "2- " before it.
+  const name = port.replace(UNIT, '').replace(/\s+((MIDI|Port)\s*)?\d+$/i, '').replace(/\s*\bFM-?1$/i, '').trim();
   return { firmware: name && !/^(composite|sinco|usb-midi|ota)/i.test(name) ? `"${name}"` : 'another firmware' };
 }
 

@@ -155,5 +155,6 @@ test('an identity of ours, a damaged answer and text that is not one say nothing
   assert.equal(told('FM-1_546', 'FM-1'), undefined);
   assert.equal(told('FM-1_099', 'FM-1')?.firmware, 'another firmware', "m-bootloader's installer");
   assert.equal(told('KEYS_12', 'usb-midi'), undefined);
+  assert.equal(told('FM-1_123', '2- J6 FM-1')?.firmware, '"J6"', "without Windows's number of the unit");
   for (const data of [QUERY, [0xf0, 0xf7], [0xf0, 1, 2, 3], [0x90, 60, 100], []]) assert.equal(identity(Uint8Array.from(data)), undefined);
 });

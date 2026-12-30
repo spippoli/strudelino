@@ -409,8 +409,8 @@ controls, delay 0 ms by ear, the cable out and back); and the crash report, with
 - Flash chip `0x856014`, any FM-1 other than the user's, and how many have a faulty second core.
 - Windows, macOS, Edge, Bluetooth and USB sound cards.
 - The port's name on Windows. Chrome shows the name that Windows gives, and Windows puts `2- ` before that of a second unit of the same model
-  ([Microsoft](https://microsoft.github.io/MIDI/kb/how-midi1-port-names-are-generated/)). The Library looks for a name that *begins* with `Strudelino FM-1`, so it
-  would not find `2- Strudelino FM-1`. Whether one FM-1 alone gets it, in another USB socket, is not known.
+  ([Microsoft](https://microsoft.github.io/MIDI/kb/how-midi1-port-names-are-generated/)). The Library finds `2- Strudelino FM-1` too, with ports made up in its tests: never
+  tried on Windows. Whether one FM-1 alone gets that name, in another USB socket, is not known.
 - The rules of the places where the beta is announced.
 
 ## Out of scope

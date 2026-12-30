@@ -628,6 +628,44 @@ test('with two Devices the first is used and the log says so, and the one in use
   assert.ok(a!.output.sent > 0 && !c!.output.sent, 'then the first of the others');
 });
 
+/** Ports with these names, and how many messages each output was sent. */
+function named(ins: string[], outs: string[]) {
+  const port = (name: string) => ({
+    name, state: 'connected', sent: 0, addEventListener() {}, removeEventListener() {}, open: async () => {}, send() { this.sent++; },
+  });
+  const map = (names: string[]) => new Map(names.map((name, k) => [String(k), port(name)]));
+  const inputs = map(ins), outputs = map(outs);
+  return {
+    midi: async () => ({ inputs, outputs }) as unknown as MIDIAccess,
+    sent: () => [...outputs.values()].filter((output) => output.sent).map(({ name }) => name),
+  };
+}
+
+test('a Device is found under the names that Windows gives to more units of a model, and other gear is not', async (t) => {
+  for (const name of ['2- Strudelino FM-1', '2 - Strudelino FM-1', '12- Strudelino FM-1', 'Strudelino FM-1']) {
+    await t.test(name, async (t) => {
+      const ports = named([name], [name]);
+      const { device } = await start(t, ports.midi);
+      assert.equal(device.state, 'looking');
+      assert.deepEqual(ports.sent(), [name]);
+    });
+  }
+  for (const name of ['2- J6', 'My Strudelino FM-1', '- Strudelino FM-1', '2 Strudelino FM-1']) {
+    await t.test(`not ${name}`, async (t) => {
+      const { device } = await start(t, named([name], [name]).midi);
+      assert.equal(device.state, 'absent');
+    });
+  }
+});
+
+test('the output is that of the same Device as the input, in whatever order the ports come', async (t) => {
+  const names = ['2- Strudelino FM-1', 'Strudelino FM-1'];
+  const ports = named(names, names.toReversed());
+  const { log } = await start(t, ports.midi);
+  assert.deepEqual(ports.sent(), ['2- Strudelino FM-1']);
+  assert.deepEqual(log, ['[lino] 2 Devices are connected: only the first one plays.']);
+});
+
 test('a page that measures is told of every frame before it is acted on, counts the bundles, and reads the clock', async (t) => {
   const fake = new FakeDevice();
   const heard: string[] = [];

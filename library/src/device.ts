@@ -7,12 +7,13 @@ import { Clock } from './clock.ts';
 import type { Duck } from './ducks.ts';
 import { Front, type Hands } from './front.ts';
 import type { Why } from './notice.ts';
-import { Others } from './other.ts';
+import { Others, UNIT } from './other.ts';
 import * as protocol from './protocol.ts';
 import { Silence } from './silence.ts';
 
 /** The Device's MIDI ports are named so (fm1.toml's usb_product), with what the system adds after it. */
 export const PORT_NAME = 'Strudelino FM-1';
+const ours = (name?: string | null) => !!name?.replace(UNIT, '').startsWith(PORT_NAME);
 const WELCOME_WAIT_MS = 500;
 const HELLO_RETRIES = 3;
 const TICKS_PER_MS = 4;
@@ -312,13 +313,14 @@ export function connect(options: Options): Measured {
   function follow(access: MIDIAccess) {
     if (closed) return; // (closing a port is a change too)
     const all = <T extends MIDIPort>(ports: ReadonlyMap<string, T>) =>
-      [...ports.values()].filter((port) => port.name?.startsWith(PORT_NAME) && (port.state ?? 'connected') === 'connected');
+      [...ports.values()].filter((port) => ours(port.name) && (port.state ?? 'connected') === 'connected');
     const inputs = all(access.inputs), outputs = all(access.outputs);
     others.look(access, !inputs.length && !outputs.length);
-    // (the one in use stays, whatever else is plugged in)
+    // (the one in use stays, whatever else is plugged in. The two lists can have two Devices in a different order: the output is the input's)
+    const from = inputs.find((port) => port === input) ?? inputs[0];
     const found = {
-      input: inputs.find((port) => port === input) ?? inputs[0],
-      output: outputs.find((port) => port === output) ?? outputs[0],
+      input: from,
+      output: outputs.find((port) => port === output) ?? outputs.find((port) => port.name === from?.name) ?? outputs[0],
     };
     const many = Math.min(inputs.length, outputs.length);
     if (many > 1 && many > devices) log(`${many} Devices are connected: only the first one plays.`);
